@@ -93,18 +93,24 @@
     // The language-toggle IIFE below is kept inline because it touches
     // other module state (i18nModule, uiSpecsModule) that loads later.
     (function() {
+      // "中文 / English" -> [zh, en], split on the FIRST " / " only (same rule as
+      // shared/bilingual.split_dual) so English containing " / " is kept whole.
+      function splitDualText(raw) {
+        const text = String(raw);
+        const index = text.indexOf(' / ');
+        if (index < 0) return [text, text];
+        return [text.slice(0, index).trim(), text.slice(index + 3).trim()];
+      }
+      window.splitDualText = splitDualText;
+
       // Language toggle
       function applyDualText(root) {
         const scope = root || document;
         const lang = (window.i18nModule && window.i18nModule.getLang && window.i18nModule.getLang()) || (localStorage.getItem('datalab_lang') || 'zh');
         scope.querySelectorAll && scope.querySelectorAll('[data-dual-text]').forEach(el => {
           const raw = el.getAttribute('data-dual-text') || el.textContent || '';
-          const parts = raw.split(' / ');
-          if (parts.length >= 2) {
-            el.textContent = (lang === 'zh' ? parts[0] : parts[1]).trim();
-          } else {
-            el.textContent = raw;
-          }
+          const [zh, en] = splitDualText(raw);
+          el.textContent = lang === 'zh' ? zh : en;
         });
       }
       window.applyDualText = applyDualText;
