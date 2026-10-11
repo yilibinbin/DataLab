@@ -8,7 +8,7 @@ from typing import Callable, TypeAlias
 from mpmath import mp
 
 from shared.bilingual import _dual_msg
-from shared.fitting_uncertainty import covariance_scale_factor, error_scaling_mode
+from shared.fitting_uncertainty import covariance_scale_factor, error_scaling_mode, uses_known_sigma
 from shared.precision import precision_guard
 
 from .hp_fitter import FitResult, combine_error_components
@@ -351,6 +351,7 @@ def fit_linear_model(
                 residuals_mp,
                 weight_vec,
                 free_param_count=cols,
+                known_sigma=uses_known_sigma(error_scaling),
             )
 
             jtj_mp = design.T * design

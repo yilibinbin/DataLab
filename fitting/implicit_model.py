@@ -16,7 +16,7 @@ from fitting.constraints import ParameterState
 from fitting.hp_fitter import FitResult, combine_error_components
 from fitting.statistics import compute_fit_statistics
 from shared.bilingual import _dual_msg
-from shared.fitting_uncertainty import covariance_scale_factor, error_scaling_mode
+from shared.fitting_uncertainty import covariance_scale_factor, error_scaling_mode, uses_known_sigma
 from shared.precision import precision_guard
 from shared.uncertainty import parse_numeric_value
 
@@ -772,17 +772,18 @@ def _solve_observed_linear_least_squares(
         for i in range(row_count)
     ]
     residuals = [fitted_curve[i] - targets[i] for i in range(row_count)]
+    error_scaling = error_scaling_mode(
+        weighted=bool(weights),
+        scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
+    )
     statistics = compute_fit_statistics(
         targets,
         residuals,
         weights,
         free_param_count=col_count,
+        known_sigma=uses_known_sigma(error_scaling),
     )
 
-    error_scaling = error_scaling_mode(
-        weighted=bool(weights),
-        scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
-    )
     covariance, stat_errors, cov_warning = _linear_covariance(
         design=design,
         free_params=free_params,

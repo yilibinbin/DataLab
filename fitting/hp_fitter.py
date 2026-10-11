@@ -8,7 +8,7 @@ from typing import Callable, Sequence
 from mpmath import mp
 
 from shared.bilingual import _dual_msg
-from shared.fitting_uncertainty import covariance_scale_factor, error_scaling_mode
+from shared.fitting_uncertainty import covariance_scale_factor, error_scaling_mode, uses_known_sigma
 from shared.parallel_backend import ParallelMapExecutor
 from shared.parallel_config import ParallelWorkload
 from shared.precision import precision_guard
@@ -264,6 +264,7 @@ def _compute_statistics(
     targets: Sequence[mp.mpf],
     free_param_count: int,
     weights: list[mp.mpf] | None,
+    known_sigma: bool = False,
 ) -> tuple[
     list[mp.mpf], list[mp.mpf], mp.mpf, mp.mpf, mp.mpf, mp.mpf, mp.mpf, mp.mpf, int
 ]:
@@ -280,6 +281,7 @@ def _compute_statistics(
         weights,
         free_param_count=free_param_count,
         validate_weights=True,
+        known_sigma=known_sigma,
     )
     return (
         fitted,
@@ -684,7 +686,13 @@ def fit_custom_model(
                         bic,
                         dof,
                     ) = _compute_statistics(
-                        current_model, solved_params, observations, current_targets, free_param_count, applied_weights
+                        current_model,
+                        solved_params,
+                        observations,
+                        current_targets,
+                        free_param_count,
+                        applied_weights,
+                        uses_known_sigma(error_scaling),
                     )
                     covariance, stat_errors, cov_warning = _compute_covariance(
                         current_model,

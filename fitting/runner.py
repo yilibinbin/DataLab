@@ -10,7 +10,7 @@ from typing import Any
 from mpmath import mp
 
 from shared.bilingual import _dual_msg
-from shared.fitting_uncertainty import error_scaling_mode
+from shared.fitting_uncertainty import error_scaling_mode, uses_known_sigma
 
 from .constraints import ParameterState, build_parameter_state
 from .hp_fitter import (
@@ -549,6 +549,7 @@ def _fit_with_scipy_least_squares(
         targets,
         len(parameter_state.free_params),
         [mp.mpf(str(weight)) for weight in scipy_weights] if scipy_weights is not None else None,
+        uses_known_sigma(error_scaling),
     )
     covariance, stat_errors, cov_warning = _compute_covariance(
         model,

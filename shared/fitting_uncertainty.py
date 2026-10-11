@@ -32,6 +32,11 @@ def covariance_scale_factor(mode: str, chi2: mp.mpf, dof: int) -> mp.mpf:
     return chi2 / dof if dof > 0 else mp.nan
 
 
+def uses_known_sigma(mode: str) -> bool:
+    """AIC/BIC use the known-sigma (chi^2) likelihood exactly when errors are absolute."""
+    return mode == ERROR_SCALING_ABSOLUTE_SIGMA
+
+
 @dataclass(frozen=True)
 class FitUncertaintyState:
     data_sigmas: tuple[mp.mpf | None, ...]
