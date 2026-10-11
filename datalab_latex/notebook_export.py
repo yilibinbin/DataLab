@@ -21,16 +21,61 @@ and shares the parameter-substitution utilities.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from mpmath import mp
+
+from shared.bilingual import _dual_msg
+from shared.precision import precision_guard
+
 __all__ = ["build_notebook", "write_notebook"]
+
+# Working precision used when the caller passes none and the export runs
+# outside a higher ``precision_guard`` (matches the CLI/web default).
+_DEFAULT_PRECISION = 50
+# Values are embedded in generated code, so only plain numeric literals pass.
+_NUMBER_LITERAL_RE = re.compile(
+    r"[+-]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|inf|nan)"
+)
+
+
+def _decimal_literal(value: object, digits: int) -> str:
+    """Spell ``value`` as decimal text without passing through binary64."""
+    if isinstance(value, bool):
+        text = ""
+    elif isinstance(value, str):
+        text = value.strip()
+    elif isinstance(value, int):
+        text = str(value)
+    elif isinstance(value, float):
+        text = repr(float(value))
+    elif hasattr(value, "_mpf_"):
+        text = str(mp.nstr(value, digits))
+    else:
+        try:
+            text = str(mp.nstr(mp.mpf(value), digits))
+        except (TypeError, ValueError):
+            text = ""
+    if not _NUMBER_LITERAL_RE.fullmatch(text):
+        raise ValueError(
+            _dual_msg(
+                f"Notebook 导出只接受数值，收到 {value!r}。",
+                f"Notebook export only accepts numeric values, got {value!r}.",
+            )
+        )
+    return text
+
+
+def _mpf_expr(text: str) -> str:
+    return f"mp.mpf({json.dumps(text)})"
 
 
 def _markdown_summary(
     title: str,
     model_label: str,
-    params: Mapping[str, float],
+    params: Mapping[str, str],
     n_points: int,
 ) -> list[str]:
     """Lines of markdown for the summary cell. Returned as a list so
@@ -50,7 +95,7 @@ def _markdown_summary(
         "| --- | --- |\n",
     ]
     for name, value in params.items():
-        lines.append(f"| `{name}` | `{float(value):.6g}` |\n")
+        lines.append(f"| `{name}` | `{value}` |\n")
     lines.append("\n")
     lines.append(
         "Re-run the code cell below to reproduce the fit with DataLab's "
@@ -61,10 +106,11 @@ def _markdown_summary(
 
 
 def _code_reproduce_fit(
-    xs: list[float],
-    ys: list[float],
+    xs: list[str],
+    ys: list[str],
     model_id: str,
-    params: Mapping[str, float],
+    params: Mapping[str, str],
+    precision: int,
 ) -> list[str]:
     """Lines of Python that refit the data. Uses DataLab's public API
     (``fitting.auto_models.fit_linear_model``) so the notebook stays
@@ -74,38 +120,45 @@ def _code_reproduce_fit(
     If the caller passed a friendly alias (``"linear"``), the code cell
     maps it to the identifier before looking it up — matches the CLI's
     alias handling.
+
+    Values are decimal literals turned into ``mp.mpf`` inside the
+    precision guard, so the replay sees exactly the exported digits.
     """
-    params_repr = ", ".join(f"{k!r}: {float(v):.12g}" for k, v in params.items())
+    params_repr = ", ".join(f"{k!r}: {_mpf_expr(v)}" for k, v in params.items())
     return [
         "# Reproducible DataLab fit\n",
+        "from mpmath import mp\n",
+        "\n",
         "from fitting.auto_models import AUTO_MODELS, fit_linear_model\n",
         "from shared.precision import precision_guard\n",
         "\n",
-        f"xs = {xs!r}\n",
-        f"ys = {ys!r}\n",
+        f"PRECISION = {precision}  # decimal digits of the exported fit\n",
         f"model_id = {model_id!r}\n",
-        "expected_params = {" + params_repr + "}\n",
         "\n",
         "by_id = {d.identifier: d for d in AUTO_MODELS}\n",
         "alias = {'linear': 'M1', 'quadratic': 'M2', 'cubic': 'M3',\n",
         "         'log': 'M4', 'inverse': 'M5', 'exponential': 'M7'}\n",
         "definition = by_id[alias.get(model_id.lower(), model_id)]\n",
         "\n",
-        "with precision_guard(50):\n",
-        "    result = fit_linear_model(definition, xs, ys, precision=50)\n",
-        "print(result.params)\n",
+        "with precision_guard(PRECISION):\n",
+        "    xs = [" + ", ".join(_mpf_expr(v) for v in xs) + "]\n",
+        "    ys = [" + ", ".join(_mpf_expr(v) for v in ys) + "]\n",
+        "    expected_params = {" + params_repr + "}\n",
+        "    result = fit_linear_model(definition, xs, ys, precision=PRECISION)\n",
+        "    print(result.params)\n",
     ]
 
 
-def _code_plot(xs: list[float], ys: list[float]) -> list[str]:
+def _code_plot(xs: list[str], ys: list[str]) -> list[str]:
     return [
         "# Quick plot — data + fit preview\n",
         "import matplotlib\n",
         'matplotlib.use("Agg")  # headless-safe; drop if running interactively\n',
         "import matplotlib.pyplot as plt\n",
         "\n",
-        f"xs = {xs!r}\n",
-        f"ys = {ys!r}\n",
+        "# Plotting only needs binary64; the exact values live in the fit cell.\n",
+        f"xs = [float(v) for v in {xs!r}]\n",
+        f"ys = [float(v) for v in {ys!r}]\n",
         "\n",
         "plt.figure(figsize=(8, 5))\n",
         'plt.scatter(xs, ys, label="data")\n',
@@ -136,24 +189,31 @@ def _markdown_cell(source: list[str]) -> dict[str, Any]:
 
 def build_notebook(
     title: str,
-    xs: Iterable[float],
-    ys: Iterable[float],
+    xs: Iterable[object],
+    ys: Iterable[object],
     model_label: str,
-    params: Mapping[str, float],
+    params: Mapping[str, object],
     include_plot: bool = False,
+    precision: int | None = None,
 ) -> dict[str, Any]:
     """Build an nbformat-4 dict for a DataLab fit.
 
     Parameters
     ----------
     title: markdown H1 title
-    xs, ys: parallel numeric sequences (must have equal length)
+    xs, ys: parallel numeric sequences (must have equal length); decimal
+        strings, ints, floats or ``mp.mpf`` values
     model_label: human-readable or identifier (both accepted)
     params: {param_name: value}
     include_plot: if True, append a code cell with a matplotlib quick plot
+    precision: working precision (decimal digits) of the exported fit; by
+        default the export-time ``mp.dps``, but at least 50 digits
     """
-    xs_list = [float(v) for v in xs]
-    ys_list = [float(v) for v in ys]
+    requested = precision if precision is not None else max(_DEFAULT_PRECISION, mp.dps)
+    with precision_guard(requested) as digits:
+        xs_list = [_decimal_literal(v, digits) for v in xs]
+        ys_list = [_decimal_literal(v, digits) for v in ys]
+        param_texts = {name: _decimal_literal(v, digits) for name, v in params.items()}
     if not xs_list or not ys_list:
         raise ValueError("notebook export requires non-empty xs and ys")
     if len(xs_list) != len(ys_list):
@@ -162,8 +222,8 @@ def build_notebook(
         )
 
     cells = [
-        _markdown_cell(_markdown_summary(title, model_label, params, len(xs_list))),
-        _code_cell(_code_reproduce_fit(xs_list, ys_list, model_label, params)),
+        _markdown_cell(_markdown_summary(title, model_label, param_texts, len(xs_list))),
+        _code_cell(_code_reproduce_fit(xs_list, ys_list, model_label, param_texts, digits)),
     ]
     if include_plot:
         cells.append(_code_cell(_code_plot(xs_list, ys_list)))
