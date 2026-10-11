@@ -24,6 +24,7 @@ from data_extrapolation_latex_latest import ExtrapolationOptions, _precision_gua
 from extrapolation_methods import PowerLawConfig
 from shared.extrapolation_engine import parse_extrapolation_string
 from shared.formula_export import inline_formula_summary_or_none
+from shared.ui_specs import power_law_default_x_values
 
 from .common import (
     _core_failure_message,
@@ -104,9 +105,10 @@ def _render_latex(
 
 
 def _build_power_config(form, mp_precision: int | None) -> PowerLawConfig:
-    x1 = form.get("x1") or "1"
-    x2 = form.get("x2") or "2"
-    x3 = form.get("x3") or "3"
+    default_x1, default_x2, default_x3 = power_law_default_x_values()
+    x1 = form.get("x1") or default_x1
+    x2 = form.get("x2") or default_x2
+    x3 = form.get("x3") or default_x3
     exponent_override = form.get("power_exponent") or None
     initial_guess = form.get("power_seed") or None
     seed_guesses_raw = (form.get("power_seed_guesses") or "").strip()

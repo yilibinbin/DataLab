@@ -282,6 +282,23 @@ POWER_LAW_PARAMS = form_section(
     visible_when=VisibilityRule.equals("method", "power_law"),
 )
 
+
+def power_law_default_x_values() -> tuple[str, str, str]:
+    """Default x1/x2/x3 of ``POWER_LAW_PARAMS`` as exact decimal text.
+
+    The desktop prefill, the web form prefill and the web backend fallback all
+    use this, so the same data yields the same power-law limit in both UIs.
+    """
+    defaults: dict[str, Any] = {field.key: field.default_value for field in POWER_LAW_PARAMS.fields}
+
+    def _text(value: Any) -> str:
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return str(value)
+
+    return (_text(defaults["x1"]), _text(defaults["x2"]), _text(defaults["x3"]))
+
+
 # Richardson Method Parameters — mpmath's mp.richardson(seq) takes no tunable
 # knobs, so (like shanks/wynn) this section carries no fields. The former "p"
 # control was silently ignored by the backend (audit F4).
@@ -1113,6 +1130,7 @@ __all__ = [
 
     # Parameter groups
     "POWER_LAW_PARAMS",
+    "power_law_default_x_values",
     "RICHARDSON_PARAMS",
     "LEVIN_U_PARAMS",
     "CUSTOM_FORMULA_PARAMS",
