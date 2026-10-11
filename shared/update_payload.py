@@ -11,6 +11,7 @@ import json
 import os
 import platform
 import re
+import socket
 import ssl
 import tempfile
 import time
@@ -26,6 +27,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - source installs may rely on system CA
     certifi = None  # type: ignore[assignment]
 
+from shared.process_identity import pid_is_alive, process_start_time
 from shared.update_checker import ReleaseInfo, is_newer_version, normalize_version_tag
 from shared.update_signing import (
     UpdateSignatureError,
@@ -48,6 +50,14 @@ _PLATFORM_SUFFIXES = {
 }
 _DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 _LOCK_ACQUIRE_ATTEMPTS = 5
+# Upper bound on how long any holder may keep the lock; must exceed the
+# download total deadline plus verification so a live download is never broken.
+UPDATE_LOCK_STALE_SECONDS = 60 * 60
+# Unparseable lock content may be a holder that has created but not yet
+# written the file; only treat it as stale after this grace period.
+_CORRUPT_LOCK_GRACE_SECONDS = 30.0
+_LOCK_START_TIME_TOLERANCE_SECONDS = 1.0
+_LOCK_TOKEN_RE = re.compile(r"^(\d+):(\d+)$")
 
 
 class UpdatePayloadError(ValueError):
@@ -97,6 +107,13 @@ class _LockSnapshot:
     st_ino: int
     st_mtime_ns: int
     content: bytes
+
+
+@dataclass(frozen=True)
+class _LockOwner:
+    pid: int
+    host: str | None
+    start_time: float | None
 
 
 def current_platform_key() -> str:
@@ -395,12 +412,77 @@ def _same_lock_snapshot(left: _LockSnapshot, right: _LockSnapshot) -> bool:
     )
 
 
+def _parse_lock_owner(content: bytes) -> _LockOwner | None:
+    """Parse ``"<pid>:<ns>[\\n<json metadata>]"``; ``None`` means corrupt."""
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    first_line, newline, metadata_text = text.partition("\n")
+    match = _LOCK_TOKEN_RE.fullmatch(first_line)
+    if match is None:
+        return None
+    pid = int(match.group(1))
+    if not newline:
+        # Legacy token written before host/start-time metadata existed.
+        return _LockOwner(pid=pid, host=None, start_time=None)
+    try:
+        metadata = json.loads(metadata_text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(metadata, dict):
+        return None
+    host = metadata.get("host")
+    start_time = metadata.get("start_time")
+    if not isinstance(host, str):
+        return None
+    if start_time is not None and (
+        isinstance(start_time, bool) or not isinstance(start_time, (int, float))
+    ):
+        return None
+    return _LockOwner(
+        pid=pid,
+        host=host,
+        start_time=float(start_time) if start_time is not None else None,
+    )
+
+
+def _lock_owner_is_gone(owner: _LockOwner) -> bool:
+    if owner.host is not None and owner.host != socket.gethostname():
+        # PIDs are only meaningful on the host that recorded them.
+        return False
+    if not pid_is_alive(owner.pid):
+        return True
+    if owner.start_time is None:
+        return False
+    current_start = process_start_time(owner.pid)
+    if current_start is None:
+        return False
+    return abs(current_start - owner.start_time) > _LOCK_START_TIME_TOLERANCE_SECONDS
+
+
 class UpdateCacheLock:
-    def __init__(self, stale_after_seconds: int = 6 * 60 * 60) -> None:
+    def __init__(self, stale_after_seconds: float = UPDATE_LOCK_STALE_SECONDS) -> None:
         self._stale_after_seconds = stale_after_seconds
         self._path = update_cache_dir() / ".update.lock"
         self._acquired = False
         self._token = f"{os.getpid()}:{time.time_ns()}"
+
+    def _is_stale(self, snapshot: _LockSnapshot) -> bool:
+        age_seconds = time.time() - (snapshot.st_mtime_ns / 1_000_000_000)
+        if age_seconds > self._stale_after_seconds:
+            return True
+        owner = _parse_lock_owner(snapshot.content)
+        if owner is None:
+            return age_seconds > _CORRUPT_LOCK_GRACE_SECONDS
+        return _lock_owner_is_gone(owner)
+
+    def _content(self) -> str:
+        metadata = {
+            "host": socket.gethostname(),
+            "start_time": process_start_time(os.getpid()),
+        }
+        return f"{self._token}\n{json.dumps(metadata)}"
 
     def __enter__(self) -> UpdateCacheLock:
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -413,8 +495,7 @@ class UpdateCacheLock:
                 except FileNotFoundError:
                     continue
 
-                age_seconds = time.time() - (observed.st_mtime_ns / 1_000_000_000)
-                if age_seconds <= self._stale_after_seconds:
+                if not self._is_stale(observed):
                     raise UpdatePayloadError("update already in progress") from exc
 
                 try:
@@ -424,8 +505,7 @@ class UpdateCacheLock:
                 if not _same_lock_snapshot(observed, current):
                     raise UpdatePayloadError("update already in progress") from exc
 
-                age_seconds = time.time() - (current.st_mtime_ns / 1_000_000_000)
-                if age_seconds <= self._stale_after_seconds:
+                if not self._is_stale(current):
                     raise UpdatePayloadError("update already in progress") from exc
 
                 try:
@@ -438,7 +518,7 @@ class UpdateCacheLock:
             raise UpdatePayloadError("update already in progress")
 
         with os.fdopen(fd, "w", encoding="utf-8") as file:
-            file.write(self._token)
+            file.write(self._content())
         self._acquired = True
         return self
 
