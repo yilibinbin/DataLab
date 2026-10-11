@@ -862,7 +862,7 @@ def _residual_tolerance(system: RootExpressionSystem, precision: int) -> mp.mpf:
     with precision_guard(precision, clamp_min=MIN_MPMATH_DPS, clamp_max=MAX_MPMATH_DPS):
         target_scale = max((abs(value) for value in system.nominal_inputs.values()), default=mp.mpf("1"))
         target_scale = max(mp.mpf("1"), target_scale)
-        return mp.mpf(str(max(1e-10, 100 * math.sqrt(float(mp.eps))))) * target_scale
+        return 100 * mp.sqrt(mp.eps) * target_scale
 
 
 def _scan_residual_tolerance(
