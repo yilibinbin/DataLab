@@ -42,6 +42,8 @@ $PY -m pytest -q -p no:cacheprovider tests/test_xxx.py::test_name     # 单个�
 - Node：`/opt/homebrew/bin/node`（v26）。可用 `node --check file.js` 做语法检查；JS 纯函数可由 Python 测试通过 `subprocess` 调 node 执行（`shutil.which("node")` 为空时 `pytest.skip`）。禁止引入 npm 依赖。
 - 没有浏览器自动化工具。DOM 行为用两种方式测：(a) Flask 测试客户端渲染 HTML，再用 `html.parser` 断言结构/属性；(b) 把逻辑抽成纯函数，用 node 执行。
 - 全量测试单进程要 17 分钟，**你不需要跑全量**，协调者会在合并后跑。你要跑的是“相关测试”（见第 6 节）。
+- **这台机器同时运行 10 个 lane（12 核 / 24 GB）。** pytest 并行最多 `-n 2`；不要启动常驻服务器或长时间后台进程；Web 测试一律用 Flask 测试客户端，不要监听端口。
+- **路径纪律：** 你的会话默认工作目录可能是协调者的集成 worktree（`.worktrees/full-debug-20261011`），**不是**你的 lane worktree。读/写/编辑文件一律使用以你的 lane worktree 开头的**绝对路径**；shell 命令一律设置工作目录为你的 lane worktree（或 `cd` 进去）；git 命令用 `git -C <你的 worktree>`。绝不修改 `full-debug-20261011` 或其他 `fd-*` 目录下的文件。
 
 ## 4. 每个条目的工作流程（TDD + 系统化调试）
 
@@ -74,8 +76,8 @@ $PY -m pytest -q -p no:cacheprovider tests/test_xxx.py::test_name     # 单个�
 # 1) 你新增/修改的测试
 $PY -m pytest -q -p no:cacheprovider tests/test_fd_<lane>_*.py
 # 2) 相关测试：所有引用了你改动模块的测试文件
-grep -lE "<模块名1>|<模块名2>" tests/*.py | xargs $PY -m pytest -q -p no:cacheprovider -n 3
-#    （若 xdist 引起 Qt 问题，去掉 -n 3 串行跑）
+grep -lE "<模块名1>|<模块名2>" tests/*.py | xargs $PY -m pytest -q -p no:cacheprovider -n 2
+#    （若 xdist 引起 Qt 问题，去掉 -n 2 串行跑）
 # 3) 静态检查
 $PY -m ruff check <你改动的 .py 文件>
 $PY -m mypy shared fitting extrapolation_methods datalab_latex   # 仅当改了这四个包
