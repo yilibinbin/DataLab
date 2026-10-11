@@ -418,6 +418,7 @@
       'errors.units_unsupported_on_web': '当前模式下不支持启用单位运算（Web 端为只读单位标注）。',
       'errors.help_load_failed': '加载帮助信息失败。',
       'errors.help_not_found': '未找到帮助信息。',
+      'errors.ui_specs_load_failed': '界面参数加载失败：方法参数与帮助可能不可用，请刷新页面重试。',
       'errors.unknown': '发生未知错误。',
 
       // Spreadsheet editor
@@ -837,6 +838,7 @@
       'errors.units_unsupported_on_web': 'Active unit evaluation is not supported in this mode (web units are display-only).',
       'errors.help_load_failed': 'Failed to load help information.',
       'errors.help_not_found': 'Help information not found.',
+      'errors.ui_specs_load_failed': 'Failed to load UI parameters: method options and help may be unavailable. Please reload the page.',
       'errors.unknown': 'An unknown error occurred.',
 
       // Spreadsheet editor

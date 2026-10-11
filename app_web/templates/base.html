@@ -23,6 +23,10 @@
   <script defer src="{{ url_for('static', filename='js/formula-preview.js') }}"></script>
   <!-- Double-submit guard for the compute forms (disables submit + shows busy). -->
   <script defer src="{{ url_for('static', filename='js/form-submit.js') }}"></script>
+  <!-- Shared UI-spec runtime (window.uiSpecsModule): method-selector panels and
+       the "?" help dialog used by every page. Not async: it must not miss
+       DOMContentLoaded, and it reads the language from i18n.js above. -->
+  <script defer src="{{ url_for('static', filename='ui_specs.js') }}"></script>
 </head>
 <body class="theme-dark" id="body-root">
   <header class="topbar">

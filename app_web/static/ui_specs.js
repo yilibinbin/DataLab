@@ -22,6 +22,13 @@ let isInitialized = false;  // Prevent duplicate initialization
 const UI_SPECS_CACHE_VERSION = '2025-12-13.1';
 const HELP_SPECS_CACHE_VERSION = '2025-12-15.1';
 
+// Methods whose parameter panels are server-rendered in the template.
+const TEMPLATE_PANEL_METHODS = new Set(['power_law', 'custom']);
+
+const UI_SPECS_ERROR_KEY = 'errors.ui_specs_load_failed';
+const UI_SPECS_ERROR_FALLBACK = '界面参数加载失败：方法参数与帮助可能不可用，请刷新页面重试。 / '
+    + 'Failed to load UI parameters: method options and help may be unavailable. Please reload the page.';
+
 function _debugPerfEnabled() {
     try {
         return localStorage.getItem('datalab_debug_perf') === '1' || !!window.DATALAB_DEBUG_PERF;
@@ -90,7 +97,7 @@ function _getServerFormValue(name) {
 }
 
 // Initialize on page load (only once)
-document.addEventListener('DOMContentLoaded', async function() {
+async function initUiSpecs() {
     if (isInitialized) {
         console.log('[UI Specs] Already initialized, skipping...');
         return;
@@ -123,17 +130,67 @@ document.addEventListener('DOMContentLoaded', async function() {
                 // Render current method dynamic panel once specs are ready
                 onMethodChange();
             } catch (error) {
-                console.error('[UI Specs] Deferred initialization failed:', error);
+                showUiSpecsInitError(error);
             }
         });
 
         isInitialized = true;
         console.log('[UI Specs] Initialization complete');
     } catch (error) {
-        console.error('[UI Specs] Initialization failed:', error);
-        // Fall back to existing hardcoded UI
+        // The template blocks keep working; tell the user the dynamic part did not.
+        showUiSpecsInitError(error);
     }
-});
+}
+
+/**
+ * Report a UI-spec initialization failure on the page (translated through
+ * i18n, bilingual fallback) in addition to the console, so it is never silent.
+ */
+function showUiSpecsInitError(error) {
+    console.error('[UI Specs] Initialization failed:', error);
+    const methodSelect = document.getElementById('method');
+    if (!methodSelect || !methodSelect.parentNode) return;
+
+    let notice = document.getElementById('ui-specs-error');
+    if (!notice) {
+        notice = document.createElement('div');
+        notice.id = 'ui-specs-error';
+        notice.className = 'flash error';
+        notice.setAttribute('role', 'alert');
+        notice.setAttribute('data-i18n', UI_SPECS_ERROR_KEY);
+        const container = document.getElementById('dynamic-params-container');
+        if (container && container.parentNode) {
+            container.parentNode.insertBefore(notice, container);
+        } else {
+            methodSelect.parentNode.insertBefore(notice, methodSelect.nextSibling);
+        }
+    }
+    const i18n = window.i18nModule;
+    const translated = i18n && typeof i18n.t === 'function' ? i18n.t(UI_SPECS_ERROR_KEY) : '';
+    notice.textContent = translated && translated !== UI_SPECS_ERROR_KEY ? translated : UI_SPECS_ERROR_FALLBACK;
+}
+
+function clearUiSpecsInitError() {
+    const notice = document.getElementById('ui-specs-error');
+    if (notice && notice.parentNode) notice.parentNode.removeChild(notice);
+}
+
+/**
+ * Pure: whether a template block (data-methods="a, b") belongs to methodKey.
+ */
+function blockShowsForMethod(methodsAttr, methodKey) {
+    return String(methodsAttr || '').split(',').map((m) => m.trim()).includes(methodKey);
+}
+
+/**
+ * Pure: the shared parameter specs rendered dynamically for a method
+ * (template-rendered methods get none).
+ */
+function dynamicParamSpecs(specs, methodKey) {
+    if (TEMPLATE_PANEL_METHODS.has(methodKey)) return [];
+    const params = specs && specs.param_specs ? specs.param_specs[methodKey] : null;
+    return Array.isArray(params) ? params : [];
+}
 
 /**
  * Load UI specifications from backend API
@@ -254,9 +311,8 @@ function onMethodChange() {
     });
 
     // Show legacy blocks that match
-    document.querySelectorAll(`[data-methods*="${selectedMethod}"]`).forEach(block => {
-        const methods = (block.dataset.methods || '').split(',').map(m => m.trim());
-        if (methods.includes(selectedMethod)) {
+    document.querySelectorAll('[data-methods]').forEach(block => {
+        if (blockShowsForMethod(block.dataset.methods, selectedMethod)) {
             block.style.display = 'block';
         }
     });
@@ -300,22 +356,16 @@ function renderParameterPanel(methodKey) {
 
     _perfMark(`ui-specs:params:${methodKey}:start`);
 
-    // Avoid duplicating legacy panels that already exist in templates.
-    const skipDynamic = new Set(['power_law', 'custom']);
-    if (skipDynamic.has(methodKey)) {
-        container.innerHTML = '';
-        _perfMark(`ui-specs:params:${methodKey}:end`);
-        _perfMeasure(`ui-specs:params:${methodKey}`, `ui-specs:params:${methodKey}:start`, `ui-specs:params:${methodKey}:end`);
-        return;
-    }
-
-    const params = uiSpecs.param_specs[methodKey];
+    // Template-rendered methods (power_law, custom) get no duplicate panel.
+    const params = dynamicParamSpecs(uiSpecs, methodKey);
 
     // Clear existing content
     container.innerHTML = '';
 
-    if (!params || params.length === 0) {
-        console.log('[UI Specs] No parameters for method:', methodKey);
+    if (params.length === 0) {
+        console.log('[UI Specs] No dynamic parameters for method:', methodKey);
+        _perfMark(`ui-specs:params:${methodKey}:end`);
+        _perfMeasure(`ui-specs:params:${methodKey}`, `ui-specs:params:${methodKey}:start`, `ui-specs:params:${methodKey}:end`);
         return;
     }
 
@@ -757,10 +807,11 @@ async function onLanguageChange(newLang) {
     // Reload UI specs in new language and rerender dynamic panel
     try {
         await loadUISpecs();
+        clearUiSpecsInitError();
         addMethodHelpButton();
         onMethodChange();
     } catch (error) {
-        console.error('[UI Specs] Failed to reload on language change:', error);
+        showUiSpecsInitError(error);
     }
 }
 
@@ -779,3 +830,11 @@ window.uiSpecsModule = {
         console.log('[UI Specs] Cache cleared');
     }
 };
+
+// Deferred scripts run after parsing, before DOMContentLoaded; if this file is
+// ever executed later than that, initialize immediately instead of never.
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initUiSpecs);
+} else {
+    initUiSpecs();
+}
