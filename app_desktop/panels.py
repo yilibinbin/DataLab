@@ -1564,6 +1564,24 @@ def _refresh_manual_table_summary_from_model(self) -> None:
     _update_data_summary(self)
 
 
+def _mark_manual_table_dirty(self) -> None:
+    """Flag the workspace unsaved after a user edit of the manual table.
+
+    Structure and bulk edits do not go through ``itemChanged`` (and clear /
+    load block the table's signals), so they must mark the workspace
+    explicitly. ``_mark_workspace_dirty`` ignores calls made while a
+    workspace is being restored.
+    """
+    mark_dirty = getattr(self, "_mark_workspace_dirty", None)
+    if callable(mark_dirty):
+        mark_dirty()
+
+
+def _manual_table_snapshot(self) -> tuple[int, int, str]:
+    table = self.manual_table
+    return table.rowCount(), table.columnCount(), _serialize_table(self)
+
+
 def _add_table_column(self):
     """Append a new column to the manual data table."""
     table = self.manual_table
@@ -1578,12 +1596,14 @@ def _add_table_column(self):
     # without this the new column shows up at narrow default width
     # and the visible columns become uneven.
     _apply_equal_column_stretch(table)
+    _mark_manual_table_dirty(self)
 
 
 def _add_table_row(self):
     """Append a new row to the manual data table."""
     table = self.manual_table
     table.setRowCount(table.rowCount() + 1)
+    _mark_manual_table_dirty(self)
 
 
 def _remove_table_row(self):
@@ -1597,6 +1617,7 @@ def _remove_table_row(self):
     current = table.rowCount()
     if current > 1:
         table.setRowCount(current - 1)
+        _mark_manual_table_dirty(self)
 
 
 def _remove_table_column(self):
@@ -1614,6 +1635,7 @@ def _remove_table_column(self):
         # remaining columns share the freed width unevenly without
         # an explicit re-apply. Cheap to call regardless.
         _apply_equal_column_stretch(table)
+        _mark_manual_table_dirty(self)
 
 
 def _view_toggle_label(self, current_index: int) -> str:
@@ -1729,6 +1751,7 @@ def _load_text_into_table(self, text: str):
         model.blockSignals(previous_model_blocked)
         table.blockSignals(previous_table_blocked)
     _update_data_summary(self)
+    _mark_manual_table_dirty(self)
 
 
 def _update_data_summary(self):
@@ -2124,6 +2147,7 @@ def _on_root_uncertainty_method_changed(self) -> None:
 def _clear_table(self):
     """Clear all data in the manual table."""
     table = self.manual_table
+    before = _manual_table_snapshot(self)
     mode = self.mode_combo.currentData() if hasattr(self, "mode_combo") else None
     column_count = 1 if mode == "root_solving" else 3
     model = table.model()
@@ -2139,6 +2163,8 @@ def _clear_table(self):
         model.blockSignals(previous_model_blocked)
         table.blockSignals(previous_table_blocked)
     _update_data_summary(self)
+    if _manual_table_snapshot(self) != before:
+        _mark_manual_table_dirty(self)
 
 
 class _TablePasteFilter(QObject):
