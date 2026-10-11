@@ -203,7 +203,6 @@ def compute_statistics(
         weights: list[tuple[mp.mpf, mp.mpf]] = []
         consistency_terms: list[tuple[mp.mpf, mp.mpf]] = []
         used_values: list[mp.mpf] = []
-        epsilon = mp.power(10, -max(8, mp.dps // 2))
         for value, sigma in zip(values_mp, sigmas_norm):
             if sigma is None:
                 dropped += 1
@@ -222,7 +221,7 @@ def compute_statistics(
                         "Negative uncertainty encountered; data invalid.",
                     )
                 )
-            if mp.fabs(sigma) <= epsilon:
+            if sigma == 0:
                 zero_sigma_values.append(mp.mpf(value))
                 continue
             value_mp = mp.mpf(value)
