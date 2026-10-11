@@ -32,7 +32,15 @@
 | L7b Web 可靠性与完整性 | `L7b-web-reliability.md` | `fd/l7b-web-reliability` | `fd-l7b` |
 | L9 更新器 | `L9-desktop-updater.md` | `fd/l9-updater` | `fd-l9` |
 
-Wave 2：L8（Web 高级统计、SSE 进度前端、协作前端、协作开关、能力矩阵）——在 Wave 1 合并后编写规格。
+## Wave 2（Wave 1 全部合并后，基于集成分支）
+
+| Lane | 规格文件 | 内容 |
+|---|---|---|
+| L8a | `L8a-web-advanced-stats.md` | Web 五个高级统计工作流；共享表格解析/请求构建/规格常量 |
+| L8b | `L8b-web-streaming-progress.md` | 五个计算页的流式进度与取消；双语错误显示修复 |
+| L8c | `L8c-web-collaboration.md` | 协作开关、后端补齐、协作前端、文档 |
+
+Wave 2 前协调者预备工作：在 `base.html` 加入 `<meta name="csrf-token">`（L8b、L8c 共用）。能力矩阵文档由协调者在最后统一撰写。
 
 ## 协调者集成任务（Wave 1 合并后）
 
