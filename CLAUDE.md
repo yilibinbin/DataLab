@@ -37,7 +37,8 @@ pytest --cov=. --cov-report=term-missing   # coverage
 ruff check .                               # select = E,F,W
 mypy shared fitting extrapolation_methods datalab_latex   # strict only on these four
 
-# Native bundles (PyInstaller; spec is hand-tuned — do not regenerate)
+# Native bundles (PyInstaller via CLI flags; the scripts never read DataLab.spec,
+# which is a hand-maintained mirror — keep both in sync, UPX stays off)
 ./build_mac_data_gui.sh                    # macOS → dist app
 ./build_windows_data_gui.ps1              # Windows (preferred; .bat is legacy)
 

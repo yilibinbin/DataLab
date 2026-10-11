@@ -382,6 +382,9 @@ foreach ($module in $qtExcludes) {
 $commonArgs = @(
     "--noconfirm",
     "--clean",
+    # UPX-packed binaries trip antivirus heuristics and break Authenticode
+    # signing, so never use it even when a upx binary is on PATH.
+    "--noupx",
     "--paths", $projectRoot,
     # certifi provides the CA bundle used by the frozen update checker.
     "--hidden-import", "certifi",

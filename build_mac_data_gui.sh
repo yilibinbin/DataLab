@@ -330,11 +330,14 @@ TARGET_ARCH_FLAG=()
 if [[ -n "${PYINSTALLER_TARGET_ARCH:-}" ]]; then
   TARGET_ARCH_FLAG=(--target-arch "$PYINSTALLER_TARGET_ARCH")
 fi
+# --noupx: UPX-packed binaries trip antivirus heuristics and break codesign /
+# notarisation, so never use it even when a upx binary is on PATH.
 pyinstaller "$ENTRY_FILE" \
   --name "$APP_NAME" \
   --windowed \
   --noconfirm \
   --clean \
+  --noupx \
   "${ICON_FLAG[@]}" \
   "${TARGET_ARCH_FLAG[@]}" \
   "${DOCS_DATA_FLAGS[@]}" \
