@@ -44,7 +44,8 @@ from datalab_latex.latex_tables_statistics_matrix import generate_statistics_mat
 
 from .parallel_preferences import current_parallel_config_from_widgets
 from .result_csv_spec import result_csv_filename, result_csv_headers
-from .workers_core import _mp_precision_guard, _safe_read_text
+from .workers_core import CalcResult, _mp_precision_guard, _safe_read_text
+from .workers_statistics import StatisticsWorkflowJob, execute_statistics_workflow_job
 
 
 def _statistics_batch_value_columns(batches: list[Mapping[str, object]]) -> list[str]:
@@ -286,6 +287,15 @@ class WindowStatisticsMixin:
             self._append_log(message)
 
     def _run_statistics_mode(self, generate_latex: bool, output_path: str):
+        job = self._prepare_statistics_mode(generate_latex, output_path)
+        if job is not None:
+            self._show_statistics_workflow_result(execute_statistics_workflow_job(job))
+
+    def _prepare_statistics_mode(self, generate_latex: bool, output_path: str) -> StatisticsWorkflowJob | None:
+        """Collect an advanced workflow's inputs into a job that run_calculation computes off-thread.
+
+        The standard workflow is still computed and displayed in place and returns None.
+        """
         precision = self._read_precision()
         with _mp_precision_guard(precision):
             self._set_fit_output_precision(precision)
@@ -304,33 +314,30 @@ class WindowStatisticsMixin:
                 else "standard"
             )
             if workflow_mode == TIME_SERIES_WORKFLOW_MODE:
-                self._run_statistics_time_series_mode(
+                return self._prepare_statistics_time_series_job(
                     value_columns_text=value_columns_text,
                     precision=precision,
                     generate_latex=generate_latex,
                     output_path=output_path,
                 )
-                return
             if workflow_mode == MATRIX_WORKFLOW_MODE:
-                self._run_statistics_matrix_mode(
+                return self._prepare_statistics_matrix_job(
                     value_columns_text=value_columns_text,
                     precision=precision,
                     generate_latex=generate_latex,
                     output_path=output_path,
                 )
-                return
             if workflow_mode == GROUPED_WORKFLOW_MODE:
-                self._run_statistics_grouped_mode(
+                return self._prepare_statistics_grouped_job(
                     value_columns_text=value_columns_text,
                     precision=precision,
                     generate_latex=generate_latex,
                     output_path=output_path,
                     sigma_col=sigma_col,
                 )
-                return
             headers, rows, sigma_rows = self._collect_fitting_dataset(precision_hint=precision)
             if workflow_mode == "bootstrap_confidence_intervals":
-                self._run_statistics_bootstrap_mode(
+                return self._prepare_statistics_bootstrap_job(
                     headers=headers,
                     rows=rows,
                     sigma_rows=sigma_rows,
@@ -339,16 +346,14 @@ class WindowStatisticsMixin:
                     generate_latex=generate_latex,
                     output_path=output_path,
                 )
-                return
             if workflow_mode == "hypothesis_tests":
-                self._run_statistics_hypothesis_mode(
+                return self._prepare_statistics_hypothesis_job(
                     headers=headers,
                     rows=rows,
                     precision=precision,
                     generate_latex=generate_latex,
                     output_path=output_path,
                 )
-                return
             stats_units_config = self._collect_statistics_units_config()
             column_groups = build_multi_column_statistics_requests(
                 headers=headers,
@@ -457,8 +462,21 @@ class WindowStatisticsMixin:
                 )
             self._append_log(f"统计平均 LaTeX 已写入: {output_path}")
             self._load_latex_into_editor(output_path)
+        return None
 
-    def _run_statistics_grouped_mode(
+    def _show_statistics_workflow_result(self, result: CalcResult) -> None:
+        job: StatisticsWorkflowJob = result.payload["job"]
+        show = {
+            TIME_SERIES_WORKFLOW_MODE: self._show_statistics_time_series_result,
+            MATRIX_WORKFLOW_MODE: self._show_statistics_matrix_result,
+            GROUPED_WORKFLOW_MODE: self._show_statistics_grouped_result,
+            "bootstrap_confidence_intervals": self._show_statistics_bootstrap_result,
+            "hypothesis_tests": self._show_statistics_hypothesis_result,
+        }[job.workflow_mode]
+        with _mp_precision_guard(job.precision):
+            show(job, result.payload["payloads"])
+
+    def _prepare_statistics_grouped_job(
         self,
         *,
         value_columns_text: str,
@@ -466,7 +484,7 @@ class WindowStatisticsMixin:
         generate_latex: bool,
         output_path: str,
         sigma_col: str,
-    ) -> None:
+    ) -> StatisticsWorkflowJob:
         source_text = self._statistics_source_text()
         headers, raw_rows = _statistics_raw_table_preserving_cells(source_text)
         value_columns = _statistics_column_names(value_columns_text)
@@ -501,23 +519,23 @@ class WindowStatisticsMixin:
         }
         if stats_units_config is not None:
             inputs["units"] = stats_units_config
-        statistics_service = create_core_session_service()
-        envelope = statistics_service.submit(
-            ComputeJobRequest(
-                mode=JobMode.STATISTICS,
-                inputs=inputs,
-                options=JobOptions(
-                    precision_digits=precision,
-                    uncertainty_digits=self._uncertainty_digits_value(),
-                    parallel=self._parallel_options_mapping(),
-                ),
-                request_id="desktop-statistics-grouped",
-            )
+        request = ComputeJobRequest(
+            mode=JobMode.STATISTICS,
+            inputs=inputs,
+            options=JobOptions(
+                precision_digits=precision,
+                uncertainty_digits=self._uncertainty_digits_value(),
+                parallel=self._parallel_options_mapping(),
+            ),
+            request_id="desktop-statistics-grouped",
         )
-        if envelope.status is not ResultStatus.SUCCEEDED:
-            payload = envelope.payload if isinstance(envelope.payload, Mapping) else {}
-            raise ValueError(str(payload.get("message") or "Grouped statistics failed."))
-        payload = dict(deepcopy(envelope.payload))
+        return StatisticsWorkflowJob(
+            GROUPED_WORKFLOW_MODE, (request,), "Grouped statistics failed.", precision, generate_latex, output_path
+        )
+
+    def _show_statistics_grouped_result(self, job: StatisticsWorkflowJob, payloads: list[dict[str, object]]) -> None:
+        payload = payloads[0]
+        precision, generate_latex, output_path = job.precision, job.generate_latex, job.output_path
         figure_paths: list[Path] = []
         figure_metadata: list[dict[str, object]] = []
         render_plots = bool(getattr(self, "generate_plots_checkbox", None) and self.generate_plots_checkbox.isChecked())
@@ -567,14 +585,14 @@ class WindowStatisticsMixin:
             self._append_log(f"分组统计 LaTeX 已写入: {output_path}")
             self._load_latex_into_editor(output_path)
 
-    def _run_statistics_matrix_mode(
+    def _prepare_statistics_matrix_job(
         self,
         *,
         value_columns_text: str,
         precision: int,
         generate_latex: bool,
         output_path: str,
-    ) -> None:
+    ) -> StatisticsWorkflowJob:
         source_text = self._statistics_source_text()
         headers, raw_rows = _statistics_raw_table_preserving_cells(source_text)
         value_columns = _statistics_column_names(value_columns_text)
@@ -604,23 +622,23 @@ class WindowStatisticsMixin:
         }
         if stats_units_config is not None:
             inputs["units"] = stats_units_config
-        statistics_service = create_core_session_service()
-        envelope = statistics_service.submit(
-            ComputeJobRequest(
-                mode=JobMode.STATISTICS,
-                inputs=inputs,
-                options=JobOptions(
-                    precision_digits=precision,
-                    uncertainty_digits=self._uncertainty_digits_value(),
-                    parallel=self._parallel_options_mapping(),
-                ),
-                request_id="desktop-statistics-matrix",
-            )
+        request = ComputeJobRequest(
+            mode=JobMode.STATISTICS,
+            inputs=inputs,
+            options=JobOptions(
+                precision_digits=precision,
+                uncertainty_digits=self._uncertainty_digits_value(),
+                parallel=self._parallel_options_mapping(),
+            ),
+            request_id="desktop-statistics-matrix",
         )
-        if envelope.status is not ResultStatus.SUCCEEDED:
-            payload = envelope.payload if isinstance(envelope.payload, Mapping) else {}
-            raise ValueError(str(payload.get("message") or "Covariance/correlation matrix failed."))
-        payload = dict(deepcopy(envelope.payload))
+        return StatisticsWorkflowJob(
+            MATRIX_WORKFLOW_MODE, (request,), "Covariance/correlation matrix failed.", precision, generate_latex, output_path
+        )
+
+    def _show_statistics_matrix_result(self, job: StatisticsWorkflowJob, payloads: list[dict[str, object]]) -> None:
+        payload = payloads[0]
+        precision, generate_latex, output_path = job.precision, job.generate_latex, job.output_path
         figure_paths: list[Path] = []
         figure_metadata: list[dict[str, object]] = []
         render_plots = bool(getattr(self, "generate_plots_checkbox", None) and self.generate_plots_checkbox.isChecked())
@@ -746,14 +764,14 @@ class WindowStatisticsMixin:
         ]
         return [img_path], metadata
 
-    def _run_statistics_time_series_mode(
+    def _prepare_statistics_time_series_job(
         self,
         *,
         value_columns_text: str,
         precision: int,
         generate_latex: bool,
         output_path: str,
-    ) -> None:
+    ) -> StatisticsWorkflowJob:
         source_text = self._statistics_source_text()
         headers, raw_rows = _statistics_raw_table_preserving_cells(source_text)
         value_columns = _statistics_column_names(value_columns_text)
@@ -797,13 +815,7 @@ class WindowStatisticsMixin:
         lang = "en" if self._is_en() else "zh"
         source_row_ids = [str(index) for index in range(1, len(raw_rows) + 1)]
         time_labels = [row[header_index[time_column]] for row in raw_rows] if time_column else []
-        statistics_service = create_core_session_service()
-        columns: list[object] = []
-        combined_payload: dict[str, object] | None = None
-        diagnostics: list[object] = []
-        diagnostics_seen: set[str] = set()
-        combined_sigma_columns: dict[str, object] = {}
-        combined_uncertainty_assumptions: dict[str, object] = {}
+        requests: list[ComputeJobRequest] = []
         stats_units_config = self._collect_statistics_units_config()
         for column_index, value_column in enumerate(value_columns, 1):
             value_index = header_index[value_column]
@@ -892,7 +904,7 @@ class WindowStatisticsMixin:
                         if hasattr(self, "stats_time_series_denominator_combo")
                         else "sample"
                     )
-            envelope = statistics_service.submit(
+            requests.append(
                 ComputeJobRequest(
                     mode=JobMode.STATISTICS,
                     inputs=inputs,
@@ -904,10 +916,20 @@ class WindowStatisticsMixin:
                     request_id=f"desktop-statistics-time-series-c{column_index}",
                 )
             )
-            if envelope.status is not ResultStatus.SUCCEEDED:
-                payload = envelope.payload if isinstance(envelope.payload, Mapping) else {}
-                raise ValueError(str(payload.get("message") or "Time-series statistics failed."))
-            payload = dict(deepcopy(envelope.payload))
+        return StatisticsWorkflowJob(
+            TIME_SERIES_WORKFLOW_MODE, tuple(requests), "Time-series statistics failed.", precision, generate_latex, output_path
+        )
+
+    def _show_statistics_time_series_result(self, job: StatisticsWorkflowJob, payloads: list[dict[str, object]]) -> None:
+        precision, generate_latex, output_path = job.precision, job.generate_latex, job.output_path
+        value_columns = [str(request.inputs["value_column"]) for request in job.requests]
+        columns: list[object] = []
+        combined_payload: dict[str, object] | None = None
+        diagnostics: list[object] = []
+        diagnostics_seen: set[str] = set()
+        combined_sigma_columns: dict[str, object] = {}
+        combined_uncertainty_assumptions: dict[str, object] = {}
+        for payload in payloads:
             if combined_payload is None:
                 combined_payload = payload
             payload_columns = payload.get("columns")
@@ -1073,7 +1095,7 @@ class WindowStatisticsMixin:
             )
         return dict(zip(value_columns, sigma_columns, strict=True))
 
-    def _run_statistics_hypothesis_mode(
+    def _prepare_statistics_hypothesis_job(
         self,
         *,
         headers: Sequence[str],
@@ -1081,7 +1103,7 @@ class WindowStatisticsMixin:
         precision: int,
         generate_latex: bool,
         output_path: str,
-    ) -> None:
+    ) -> StatisticsWorkflowJob:
         value_column = _statistics_first_column_name(
             self.stats_value_column_edit.text() if hasattr(self, "stats_value_column_edit") else "",
             default="A",
@@ -1155,23 +1177,23 @@ class WindowStatisticsMixin:
                 inputs["expected_probabilities"] = tuple(expected_values)
             else:
                 inputs["expected_counts"] = tuple(expected_values)
-        statistics_service = create_core_session_service()
-        envelope = statistics_service.submit(
-            ComputeJobRequest(
-                mode=JobMode.STATISTICS,
-                inputs=inputs,
-                options=JobOptions(
-                    precision_digits=precision,
-                    uncertainty_digits=self._uncertainty_digits_value(),
-                    parallel=self._parallel_options_mapping(),
-                ),
-                request_id="desktop-statistics-hypothesis",
-            )
+        request = ComputeJobRequest(
+            mode=JobMode.STATISTICS,
+            inputs=inputs,
+            options=JobOptions(
+                precision_digits=precision,
+                uncertainty_digits=self._uncertainty_digits_value(),
+                parallel=self._parallel_options_mapping(),
+            ),
+            request_id="desktop-statistics-hypothesis",
         )
-        if envelope.status is not ResultStatus.SUCCEEDED:
-            payload = envelope.payload if isinstance(envelope.payload, Mapping) else {}
-            raise ValueError(str(payload.get("message") or "Hypothesis test failed."))
-        payload = dict(deepcopy(envelope.payload))
+        return StatisticsWorkflowJob(
+            "hypothesis_tests", (request,), "Hypothesis test failed.", precision, generate_latex, output_path
+        )
+
+    def _show_statistics_hypothesis_result(self, job: StatisticsWorkflowJob, payloads: list[dict[str, object]]) -> None:
+        payload = payloads[0]
+        precision, generate_latex, output_path = job.precision, job.generate_latex, job.output_path
         snapshot = build_statistics_result_snapshot(
             "statistics_hypothesis_test",
             payload,
@@ -1211,7 +1233,7 @@ class WindowStatisticsMixin:
             self._append_log(f"假设检验 LaTeX 已写入: {output_path}")
             self._load_latex_into_editor(output_path)
 
-    def _run_statistics_bootstrap_mode(
+    def _prepare_statistics_bootstrap_job(
         self,
         *,
         headers: Sequence[str],
@@ -1221,7 +1243,7 @@ class WindowStatisticsMixin:
         precision: int,
         generate_latex: bool,
         output_path: str,
-    ) -> None:
+    ) -> StatisticsWorkflowJob:
         column_groups = build_multi_column_statistics_requests(
             headers=headers,
             rows=rows,
@@ -1251,9 +1273,7 @@ class WindowStatisticsMixin:
         trim_fraction = self.stats_trim_fraction_edit.text().strip() if hasattr(self, "stats_trim_fraction_edit") else ""
         sample_mode = "sample" if self.stats_sample_checkbox.isChecked() else "population"
         stats_units_config = self._collect_statistics_units_config()
-        statistics_service = create_core_session_service()
-        combined_payload: dict[str, object] | None = None
-        columns: list[object] = []
+        requests: list[ComputeJobRequest] = []
         for column_group in column_groups:
             for core_batch in column_group.batches:
                 inputs: dict[str, object] = {
@@ -1273,7 +1293,7 @@ class WindowStatisticsMixin:
                     inputs["seed"] = seed
                 if target == "trimmed_mean" and trim_fraction:
                     inputs["trim_fraction"] = trim_fraction
-                envelope = statistics_service.submit(
+                requests.append(
                     ComputeJobRequest(
                         mode=JobMode.STATISTICS,
                         inputs=inputs,
@@ -1285,15 +1305,20 @@ class WindowStatisticsMixin:
                         request_id=f"desktop-statistics-bootstrap-c{column_group.column_index}-b{core_batch.index}",
                     )
                 )
-                if envelope.status is not ResultStatus.SUCCEEDED:
-                    payload = envelope.payload if isinstance(envelope.payload, Mapping) else {}
-                    raise ValueError(str(payload.get("message") or "Bootstrap statistics failed."))
-                payload = dict(deepcopy(envelope.payload))
-                if combined_payload is None:
-                    combined_payload = payload
-                payload_columns = payload.get("columns")
-                if isinstance(payload_columns, Sequence) and not isinstance(payload_columns, (str, bytes, bytearray)):
-                    columns.extend(deepcopy(list(payload_columns)))
+        return StatisticsWorkflowJob(
+            "bootstrap_confidence_intervals", tuple(requests), "Bootstrap statistics failed.", precision, generate_latex, output_path
+        )
+
+    def _show_statistics_bootstrap_result(self, job: StatisticsWorkflowJob, payloads: list[dict[str, object]]) -> None:
+        precision, generate_latex, output_path = job.precision, job.generate_latex, job.output_path
+        combined_payload: dict[str, object] | None = None
+        columns: list[object] = []
+        for payload in payloads:
+            if combined_payload is None:
+                combined_payload = payload
+            payload_columns = payload.get("columns")
+            if isinstance(payload_columns, Sequence) and not isinstance(payload_columns, (str, bytes, bytearray)):
+                columns.extend(deepcopy(list(payload_columns)))
         if combined_payload is None or not columns:
             raise ValueError(_dual_msg("统计列中没有数据。", "No data in the statistics column."))
         combined_payload["columns"] = columns

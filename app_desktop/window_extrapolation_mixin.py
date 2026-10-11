@@ -22,7 +22,8 @@ from .workers_core import (
     _safe_resolve_path,
     CalcJob,
 )
-from .workers_qt import CalcWorker, RootSolvingWorker
+from .workers_qt import CalcWorker, RootSolvingWorker, StatisticsWorkflowWorker
+from .workers_statistics import STATISTICS_WORKFLOW_RESULT_MODE
 from .result_csv_spec import result_csv_filename, result_csv_headers
 
 _DIRECT_STATISTICS_WORKFLOWS = {
@@ -390,8 +391,13 @@ class WindowExtrapolationMixin:
             if mode == "statistics":
                 workflow_mode = _combo_current_data(self, "stats_workflow_combo", "standard")
                 if workflow_mode in _DIRECT_STATISTICS_WORKFLOWS:
-                    self._run_statistics_mode(generate_latex, output_path)
-                    self.tabs.setCurrentIndex(self.result_tab_index)
+                    worker = StatisticsWorkflowWorker(self._prepare_statistics_mode(generate_latex, output_path))
+                    worker.finished_ok.connect(self._on_calc_finished)
+                    worker.failed.connect(self._on_calc_failed)
+                    worker.finished.connect(self._on_calc_thread_done)
+                    worker.cancelled.connect(self._on_worker_cancelled)
+                    self._calc_worker = worker
+                    self._start_worker_with_workbench_result_state(worker)
                     return
                 headers, rows, sigma_rows, segments, _ = self._collect_batched_fitting_dataset(precision_hint=self._peek_user_precision())
                 dataset = (headers, rows, sigma_rows)
@@ -603,6 +609,8 @@ class WindowExtrapolationMixin:
                         sigmas=sigmas,
                         render_plots=render_plots,
                     )
+            elif result.mode == STATISTICS_WORKFLOW_RESULT_MODE:
+                self._show_statistics_workflow_result(result)
             if latex_path:
                 self._load_latex_into_editor(latex_path)
             if result.warnings:

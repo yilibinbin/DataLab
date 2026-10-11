@@ -39,6 +39,7 @@ from .workers_core import (
     _execute_calc_job,
     _safe_read_text,
 )
+from .workers_statistics import execute_statistics_workflow_job
 
 
 class _StopRequested(Exception):
@@ -275,6 +276,13 @@ class CalcWorker(QThread):
             stop_checker=self._check_cancelled,
             emit_log=self.log_ready.emit,
         )
+
+
+class StatisticsWorkflowWorker(CalcWorker):
+    """Run an advanced statistics workflow job with CalcWorker's signals and stop semantics."""
+
+    def _run_job(self) -> CalcResult:
+        return execute_statistics_workflow_job(self.job, stop_checker=self._check_cancelled)
 
 
 class FitWorker(QThread):
@@ -798,6 +806,7 @@ __all__ = [
     "FittingComparisonWorker",
     "FitWorker",
     "RootSolvingWorker",
+    "StatisticsWorkflowWorker",
     "_LatexCompileOutcome",
     "_LatexCompileWorker",
     "_LatexEngineRun",
