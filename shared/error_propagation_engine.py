@@ -4,7 +4,7 @@ import ast
 import math
 import random
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any, cast
 
 from mpmath import mp
@@ -17,6 +17,7 @@ from shared.derivatives import (
     numerical_second_partial_derivative,
 )
 from shared.expression_engine import _mp, _normalize_expression, safe_eval
+from shared.error_propagation_symbols import reject_symbol_conflicts
 from shared.distribution_summary import build_monte_carlo_distribution_summary
 from shared.uncertainty import UncertainValue
 
@@ -32,6 +33,25 @@ def _normalize_header_to_symbol(header: str, index: int) -> str:
     if base[0].isdigit():
         base = f"c_{base}"
     return base.strip("_") or f"col_{index + 1}"
+
+
+def _build_symbol_table(headers: list[str], constant_names: Iterable[str]) -> tuple[list[str], dict[str, str]]:
+    """Return canonical column symbols and x1/x2 aliases; reject ambiguous names."""
+    canonical_vars: list[str] = []
+    alias_map: dict[str, str] = {}
+    seen: set[str] = set()
+    for i, header in enumerate(headers):
+        symbol = _normalize_header_to_symbol(header, i)
+        base = symbol
+        counter = 2
+        while symbol in seen:
+            symbol = f"{base}_{counter}"
+            counter += 1
+        seen.add(symbol)
+        canonical_vars.append(symbol)
+        alias_map[f"x{i + 1}"] = symbol
+    reject_symbol_conflicts(canonical_vars, alias_map, constant_names)
+    return canonical_vars, alias_map
 
 
 def _apply_aliases(formula: str, alias_map: dict[str, str]) -> str:
@@ -78,19 +98,7 @@ def detect_used_error_propagation_inputs(
     constants: dict[str, UncertainValue],
     formula_str: str,
 ) -> tuple[list[str], list[str]]:
-    canonical_vars: list[str] = []
-    alias_map: dict[str, str] = {}
-    seen: set[str] = set()
-    for i, header in enumerate(headers):
-        symbol = _normalize_header_to_symbol(header, i)
-        base = symbol
-        counter = 2
-        while symbol in seen:
-            symbol = f"{base}_{counter}"
-            counter += 1
-        seen.add(symbol)
-        canonical_vars.append(symbol)
-        alias_map[f"x{i + 1}"] = symbol
+    canonical_vars, alias_map = _build_symbol_table(headers, constants.keys())
 
     rewritten_formula = _apply_aliases(formula_str or "", alias_map)
     referenced = _extract_referenced_names(rewritten_formula)
@@ -120,19 +128,7 @@ def apply_formula_to_data(
     cancellation_checker: Callable[[], None] | None = None,
 ) -> list[UncertainValue]:
     results: list[UncertainValue] = []
-    canonical_vars: list[str] = []
-    alias_map: dict[str, str] = {}
-    seen: set[str] = set()
-    for i, header in enumerate(headers):
-        symbol = _normalize_header_to_symbol(header, i)
-        base = symbol
-        counter = 2
-        while symbol in seen:
-            symbol = f"{base}_{counter}"
-            counter += 1
-        seen.add(symbol)
-        canonical_vars.append(symbol)
-        alias_map[f"x{i + 1}"] = symbol
+    canonical_vars, alias_map = _build_symbol_table(headers, constants.keys())
 
     rewritten_formula = _apply_aliases(formula_str, alias_map)
     if warnings is not None:
@@ -346,6 +342,15 @@ def error_propagation(
         raise ValueError(_dual_msg("误差传递需要至少一个输入变量。", "Error propagation requires at least one input variable."))
     if len(values) != len(variables) or len(uncertainties) != len(variables):
         raise ValueError(_dual_msg("公式输入的变量/数值/不确定度数量不匹配。", "Mismatched variables/values/uncertainties lengths."))
+    duplicate_names = sorted({name for name in variables if variables.count(name) > 1})
+    if duplicate_names:
+        joined = ", ".join(duplicate_names)
+        raise ValueError(
+            _dual_msg(
+                f"误差传递变量名重复，数值与不确定度无法对应到同一输入：{joined}",
+                f"Duplicate error-propagation variable names; values and uncertainties would not refer to one input: {joined}",
+            )
+        )
     sigma_vec = [_safe_sigma(sigma) for sigma in uncertainties]
     if method_key == "monte_carlo":
         return _monte_carlo_propagation(
