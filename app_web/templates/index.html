@@ -146,7 +146,7 @@
           <span data-i18n="checkbox.useDcolumn">使用 dcolumn 对齐数值</span>
         </label>
         <div class="inline-field">
-          <span class="inline-label" data-i18n="extrap.groupSizeLabel">分组位数</span>
+          <label class="inline-label" for="latex_group_size" data-i18n="extrap.groupSizeLabel">分组位数</label>
           <input
             id="latex_group_size"
             name="latex_group_size"
@@ -165,6 +165,7 @@
           <input type="checkbox" name="use_caption" value="1" {% if use_caption_checked %}checked{% endif %} data-caption-checkbox>
           <span data-i18n="checkbox.useCaption">使用标题</span>
         </label>
+        <label class="visually-hidden" for="caption" data-i18n="label.tableCaption">表格标题</label>
         <input
           id="caption"
           name="caption"

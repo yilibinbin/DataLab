@@ -67,6 +67,7 @@
       'label.default': '默认',
       'label.latexTable': 'LaTeX 表格',
       'label.pdfFallback': '若预览不可用，请下载 PDF 查看。',
+      'label.tableCaption': '表格标题',
 
       // Common checkboxes
       'checkbox.useFile': '使用文件输入',
@@ -492,6 +493,7 @@
       'label.default': 'Default',
       'label.latexTable': 'LaTeX Table',
       'label.pdfFallback': 'If preview is unavailable, please download the PDF.',
+      'label.tableCaption': 'Table caption',
 
       // Common checkboxes
       'checkbox.useFile': 'Use file input',
