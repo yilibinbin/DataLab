@@ -8,6 +8,7 @@ from fd_l5a_support import FAKE_DOM_JS, STATIC_ROOT, node_check
 
 JS_FILES = [
     STATIC_ROOT / "ui_specs.js",
+    STATIC_ROOT / "js" / "i18n.js",
     FAKE_DOM_JS,
 ]
 
