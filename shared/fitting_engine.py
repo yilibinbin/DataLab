@@ -53,6 +53,7 @@ class DirectFitInput:
     label: str = ""
     custom_constants: Mapping[str, str] | None = None
     refine_with_mcmc: bool = False
+    scale_errors_by_reduced_chi2: bool = False
 
 
 @dataclass(frozen=True)
@@ -103,6 +104,7 @@ def execute_direct_fit(fit_input: DirectFitInput, *, verbose: bool = False) -> D
                 precision=fit_input.precision,
                 weights=None if fit_input.weights is None else list(fit_input.weights),
                 data_sigmas=list(fit_input.sigma_series),
+                scale_errors_by_reduced_chi2=fit_input.scale_errors_by_reduced_chi2,
             )
             expression = str(fit_result.details.get("expression", expression))
             logs.append(f"{definition.label} 完成。")
@@ -243,6 +245,7 @@ def _execute_custom_like_fit(fit_input: DirectFitInput) -> DirectFitOutput:
             precision=fit_input.precision,
             weights=None if fit_input.weights is None else list(fit_input.weights),
             data_sigmas=list(fit_input.sigma_series),
+            scale_errors_by_reduced_chi2=fit_input.scale_errors_by_reduced_chi2,
         )
     else:
         spec = build_model_specification(expr, var_names, parameter_names, None)
@@ -255,6 +258,7 @@ def _execute_custom_like_fit(fit_input: DirectFitInput) -> DirectFitOutput:
             precision=fit_input.precision,
             weights=None if fit_input.weights is None else list(fit_input.weights),
             data_sigmas=list(fit_input.sigma_series),
+            scale_errors_by_reduced_chi2=fit_input.scale_errors_by_reduced_chi2,
         )
     return DirectFitOutput(
         fit_result=fit_result,

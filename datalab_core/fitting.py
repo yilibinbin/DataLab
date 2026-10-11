@@ -47,6 +47,7 @@ def build_fitting_request(
     auto_identifier: str | None = None,
     weighted: bool = False,
     refine_with_mcmc: bool = False,
+    scale_errors_by_reduced_chi2: bool = False,
     label: str = "",
     is_multidim: bool | None = None,
     implicit_definition: Mapping[str, Any] | object | None = None,
@@ -147,6 +148,10 @@ def build_fitting_request(
         "auto_identifier": _optional_text(auto_identifier, field_name="auto_identifier"),
         "weighted": _validate_bool(weighted, field_name="weighted"),
         "refine_with_mcmc": _validate_bool(refine_with_mcmc, field_name="refine_with_mcmc"),
+        "scale_errors_by_reduced_chi2": _validate_bool(
+            scale_errors_by_reduced_chi2,
+            field_name="scale_errors_by_reduced_chi2",
+        ),
         "label": _text_value(label, field_name="label"),
         "is_multidim": bool(len(normalized_variable_map) > 1) if is_multidim is None else _validate_bool(is_multidim, field_name="is_multidim"),
         "implicit_definition": normalized_implicit_definition,
@@ -417,6 +422,10 @@ def _direct_fit_input_from_request(
             digit_hint=precision,
         ),
         refine_with_mcmc=_validate_bool(inputs.get("refine_with_mcmc", False), field_name="refine_with_mcmc"),
+        scale_errors_by_reduced_chi2=_validate_bool(
+            inputs.get("scale_errors_by_reduced_chi2", False),
+            field_name="scale_errors_by_reduced_chi2",
+        ),
     )
 
 

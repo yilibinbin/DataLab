@@ -51,6 +51,7 @@ def build_fitting_comparison_request(
     uncertainty_digits: int | None = None,
     parallel: Mapping[str, Any] | None = None,
     request_id: str = "fitting-comparison",
+    scale_errors_by_reduced_chi2: bool = False,
 ) -> ComputeJobRequest:
     candidate_payloads = _candidate_payload_sequence(
         candidates,
@@ -75,6 +76,7 @@ def build_fitting_comparison_request(
         pade_m=1,
         pade_n=1,
         weighted=weighted,
+        scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
         label="",
         custom_constants={},
         weights=weights,
@@ -134,6 +136,7 @@ def run_fitting_comparison(request: ComputeJobRequest) -> ResultEnvelope:
                 str(name): _mp_sequence(values, field_name=f"variable_data.{name}")
                 for name, values in variable_data.items()
             },
+            scale_errors_by_reduced_chi2=request.inputs.get("scale_errors_by_reduced_chi2") is True,
         )
         keep_digits = max(int(precision) + 10, 30)
         payload = serialize_fitting_comparison_result(result, keep_digits=keep_digits)
@@ -163,6 +166,7 @@ def _compare_candidate_payloads(
     weights: list[mp.mpf] | None,
     data_sigmas: list[mp.mpf | None] | None,
     variable_data: Mapping[str, Sequence[mp.mpf]],
+    scale_errors_by_reduced_chi2: bool = False,
 ) -> FitComparisonResult:
     entries: list[FitComparisonEntry] = []
     rows: list[FitComparisonRow] = []
@@ -223,6 +227,7 @@ def _compare_candidate_payloads(
             weights=weights,
             data_sigmas=data_sigmas,
             variable_data=variable_data,
+            scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
         )
         entries.append(replace(single.entries[0], order=order))
         rows.append(replace(single.rows[0], order=order))
