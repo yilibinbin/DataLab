@@ -607,6 +607,10 @@ tbody tr:hover td {
   color: #ffb6b6;
   margin-bottom: 6px;
 }
+/* The pale #ffb6b6 is ~1.6:1 on light surfaces; use a dark red there (≥4.5:1). */
+.theme-light .flash {
+  color: #b42318;
+}
 
 .warning-list {
   background: rgba(247, 178, 103, 0.08);

@@ -68,6 +68,9 @@
       'label.latexTable': 'LaTeX 表格',
       'label.pdfFallback': '若预览不可用，请下载 PDF 查看。',
       'label.tableCaption': '表格标题',
+      'label.pdfPreviewTitle': 'PDF 预览',
+      'feedback.copyFailed': '复制失败：浏览器未允许访问剪贴板。代码已选中，请按 Ctrl+C（Mac 上为 ⌘C）手动复制。',
+      'feedback.pdfPreviewFailed': 'PDF 预览加载失败，请使用上方的“下载 PDF”在系统中查看。',
 
       // Common checkboxes
       'checkbox.useFile': '使用文件输入',
@@ -494,6 +497,9 @@
       'label.latexTable': 'LaTeX Table',
       'label.pdfFallback': 'If preview is unavailable, please download the PDF.',
       'label.tableCaption': 'Table caption',
+      'label.pdfPreviewTitle': 'PDF preview',
+      'feedback.copyFailed': 'Copy failed: the browser blocked clipboard access. The code is now selected; press Ctrl+C (⌘C on Mac) to copy it.',
+      'feedback.pdfPreviewFailed': 'The PDF preview could not be loaded. Use “Download PDF” above to open it in your viewer.',
 
       // Common checkboxes
       'checkbox.useFile': 'Use file input',

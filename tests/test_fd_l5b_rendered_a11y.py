@@ -8,6 +8,7 @@ technology resolves them.
 
 from __future__ import annotations
 
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
@@ -330,3 +331,111 @@ def test_caption_input_has_its_own_translatable_label(client, path):
     checkbox = next(n for n in root.iter() if "data-caption-checkbox" in n.attrs)
     assert _accessible_name(checkbox, root) != _accessible_name(caption, root)
     _assert_i18n_keys_defined(labels[0].get("data-i18n"))
+
+
+# --------------------------------------------------------------------------
+# L5b-6 · A11Y-WEB-STATUS — announced status, visible failures, iframe titles
+# --------------------------------------------------------------------------
+
+
+def _flash_nodes(html: str) -> list[_Node]:
+    return [n for n in _parse(html).iter() if "flash" in n.get("class").split()]
+
+
+def test_error_flash_is_announced_as_an_alert(client):
+    response = _post(client, "/roots", {"root_equations": "", "root_unknowns": "x = 1"})
+    flashes = _flash_nodes(response.get_data(as_text=True))
+    assert flashes, "expected the missing-equations flash message"
+    for node in flashes:
+        assert node.get("role") == "alert", _describe(node)
+
+
+def test_non_error_flash_is_announced_as_a_status(client):
+    # /docs-site flashes an "info" message and redirects to the docs index.
+    response = client.get("/docs-site", follow_redirects=True)
+    flashes = _flash_nodes(response.get_data(as_text=True))
+    assert flashes, "expected the docs-site info flash message"
+    for node in flashes:
+        assert node.get("role") == "status", _describe(node)
+
+
+def test_root_solving_failure_message_is_announced(client, monkeypatch):
+    monkeypatch.setattr(
+        pages,
+        "_run_root_solving",
+        lambda form, *, lang: SimpleNamespace(
+            mode="scalar",
+            mp_precision=30,
+            backend="mpmath",
+            failure="未收敛 / Did not converge",
+            roots=[],
+            warnings=[],
+            latex_text="",
+        ),
+    )
+    response = _post(client, "/roots", _RESULT_POSTS["/roots"])
+    flashes = _flash_nodes(response.get_data(as_text=True))
+    assert flashes
+    for node in flashes:
+        assert node.get("role") == "alert", _describe(node)
+
+
+@pytest.mark.parametrize("path", ("/", "/error", "/fit", "/stats"))
+def test_pdf_preview_iframe_has_a_translatable_title(client, monkeypatch, path):
+    frames = [n for n in _parse(_render_result(client, monkeypatch, path)).iter() if n.tag == "iframe"]
+    assert frames, "a result with a PDF must render the preview iframe"
+    for frame in frames:
+        assert frame.get("title").strip(), _describe(frame)
+        key = frame.get("data-i18n-title")
+        assert key, "the iframe title must follow the UI language"
+        _assert_i18n_keys_defined(key)
+
+
+def test_every_template_iframe_declares_a_title():
+    for template in sorted((ROOT / "app_web" / "templates").glob("*.html")):
+        for frame in (n for n in _parse(template.read_text(encoding="utf-8")).iter() if n.tag == "iframe"):
+            assert frame.get("title").strip() and frame.get("data-i18n-title"), (
+                f"{template.name}: {_describe(frame)}"
+            )
+
+
+@pytest.mark.parametrize("path", FORM_PAGES)
+def test_copy_buttons_route_failures_to_the_visible_notice(client, monkeypatch, path):
+    root = _parse(_render_result(client, monkeypatch, path))
+    buttons = [n for n in root.iter() if n.tag == "button" and "copy-btn" in n.get("class").split()]
+    assert buttons
+    for button in buttons:
+        assert "DataLabFeedback.copyCode(this)" in button.get("onclick"), button.get("onclick")
+    sources = [n.get("src") for n in root.iter() if n.tag == "script"]
+    assert any(src.endswith("/js/feedback.js") for src in sources), "feedback.js must be loaded"
+
+
+@pytest.mark.parametrize("path", ("/", "/error", "/fit", "/stats"))
+def test_pdf_embed_failure_branch_shows_a_visible_notice(client, monkeypatch, path):
+    html = _render_result(client, monkeypatch, path)
+    catches = [body for body in re.findall(r"catch \(e\) \{([^}]*)\}", html) if "PDF" in body]
+    assert catches, "expected the PDF embed error handler"
+    for body in catches:
+        assert "DataLabFeedback.pdfPreviewFailed(container" in body, body
+
+
+def test_feedback_messages_are_translated():
+    _assert_i18n_keys_defined("feedback.copyFailed", "feedback.pdfPreviewFailed", "btn.copied")
+
+
+def test_light_theme_flash_text_is_readable():
+    css = (ROOT / "app_web" / "static" / "style.css").read_text(encoding="utf-8")
+    match = re.search(r"\.theme-light \.flash\s*\{[^}]*color:\s*(#[0-9a-fA-F]{6})", css)
+    assert match, "light theme must override the pale #ffb6b6 flash text"
+    assert _contrast(match.group(1), "#ffffff") >= 4.5
+
+
+def _relative_luminance(hex_color: str) -> float:
+    channels = [int(hex_color.lstrip("#")[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast(first: str, second: str) -> float:
+    high, low = sorted((_relative_luminance(first), _relative_luminance(second)), reverse=True)
+    return (high + 0.05) / (low + 0.05)

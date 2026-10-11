@@ -54,15 +54,18 @@
     {% if messages %}
       <div class="flash-area">
         {% for category, message in messages %}
+          {% set live_role = 'alert' if category == 'error' else 'status' %}
           {% if message and message[:5] == 'i18n:' %}
-            <div class="flash {{ category }}" data-i18n="{{ message[5:] }}">{{ message[5:] }}</div>
+            <div class="flash {{ category }}" role="{{ live_role }}" data-i18n="{{ message[5:] }}">{{ message[5:] }}</div>
           {% else %}
-            <div class="flash {{ category }}">{{ message }}</div>
+            <div class="flash {{ category }}" role="{{ live_role }}">{{ message }}</div>
           {% endif %}
         {% endfor %}
       </div>
     {% endif %}
   {% endwith %}
+  <!-- Visible + announced feedback for copy / PDF-preview failures (window.DataLabFeedback). -->
+  <script defer src="{{ url_for('static', filename='js/feedback.js') }}"></script>
 
   <main class="page">
     {% block content %}{% endblock %}
