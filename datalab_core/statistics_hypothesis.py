@@ -60,6 +60,7 @@ _RESULT_KEYS = {
     "sample_size_a",
     "sample_size_b",
     "category_count",
+    "structural_zero_count",
     "total_observed",
     "expected_source",
     "probability_normalized",
@@ -286,6 +287,7 @@ def validate_statistics_hypothesis_payload(payload: Mapping[str, Any]) -> None:
         key in result
         for key in (
             "category_count",
+            "structural_zero_count",
             "total_observed",
             "expected_source",
             "probability_normalized",
@@ -380,6 +382,10 @@ def validate_statistics_hypothesis_payload(payload: Mapping[str, Any]) -> None:
             result.get("fitted_parameter_count"),
             field_name="result.fitted_parameter_count",
         )
+        structural_zero_count = _nonnegative_int(
+            result.get("structural_zero_count", 0),
+            field_name="result.structural_zero_count",
+        )
         if category_count < 2:
             raise ValueError(_dual_msg("chi_square_gof 的 category_count 必须至少为 2。", "chi_square_gof category_count must be at least 2."))
         if sample_size != category_count:
@@ -388,8 +394,8 @@ def validate_statistics_hypothesis_payload(payload: Mapping[str, Any]) -> None:
         if df_raw is None:
             raise ValueError(_dual_msg("chi_square_gof 结果需要 degrees_of_freedom。", "chi_square_gof result requires degrees_of_freedom."))
         df = _finite_numeric_string(df_raw, field_name="result.degrees_of_freedom")
-        if df != category_count - 1 - fitted_parameter_count or df <= 0:
-            raise ValueError(_dual_msg("chi_square_gof 的 degrees_of_freedom 必须等于 category_count - 1 - fitted_parameter_count 且大于 0。", "chi_square_gof degrees_of_freedom must equal category_count - 1 - fitted_parameter_count and be > 0."))
+        if df != category_count - structural_zero_count - 1 - fitted_parameter_count or df <= 0:
+            raise ValueError(_dual_msg("chi_square_gof 的 degrees_of_freedom 必须等于 category_count - structural_zero_count - 1 - fitted_parameter_count 且大于 0。", "chi_square_gof degrees_of_freedom must equal category_count - structural_zero_count - 1 - fitted_parameter_count and be > 0."))
     _effect_rows(result.get("effect_rows"), field_name="result.effect_rows")
     _diagnostics(payload.get("diagnostics"), field_name="diagnostics")
     if "analysis_rows" in payload:
@@ -950,7 +956,7 @@ def _chi_square_gof_payload(
 
     statistic_terms: list[mp.mpf] = []
     diagnostics: list[dict[str, str]] = []
-    if any(expected_value < 5 for expected_value in expected):
+    if any(expected_value != 0 and expected_value < 5 for expected_value in expected):
         diagnostics.append(
             {
                 "code": "chi_square_expected_count_lt_5",
@@ -958,14 +964,29 @@ def _chi_square_gof_payload(
                 "message": "Some expected counts are below 5; chi-square approximation may be unreliable.",
             }
         )
+    structural_zero_indices: list[int] = []
     for index, (observed_value, expected_value) in enumerate(zip(observed_values, expected)):
         if expected_value == 0 and observed_value > 0:
             raise ValueError(_dual_msg(f"类别 {index} 处观测计数为正，但期望计数为零。", f"expected count is zero for positive observed count at category {index}."))
         if expected_value == 0:
+            structural_zero_indices.append(index)
             continue
         statistic_terms.append(((observed_value - expected_value) ** 2) / expected_value)
+    if structural_zero_indices:
+        joined = ", ".join(str(index) for index in structural_zero_indices)
+        diagnostics.append(
+            {
+                "code": "chi_square_structural_zero_excluded",
+                "severity": "info",
+                "message": _dual_msg(
+                    f"期望与观测计数均为零的结构零类别已从卡方统计量与自由度中排除：类别 {joined}。",
+                    "Structural-zero categories (zero expected and observed counts) were excluded from the "
+                    f"chi-square statistic and degrees of freedom: category {joined}.",
+                ),
+            }
+        )
     statistic = mp.fsum(statistic_terms)
-    df = len(observed_values) - 1 - options.fitted_parameter_count
+    df = len(observed_values) - len(structural_zero_indices) - 1 - options.fitted_parameter_count
     if df <= 0:
         raise ValueError(_dual_msg("chi_square_gof 的自由度必须大于 0。", "chi_square_gof degrees of freedom must be > 0."))
     p_value, backend, backend_version = _chi_square_p_value(
@@ -1004,6 +1025,8 @@ def _chi_square_gof_payload(
         },
         diagnostics=diagnostics,
     )
+    if structural_zero_indices:
+        payload["result"]["structural_zero_count"] = len(structural_zero_indices)
     payload["inputs"]["expected_source"] = expected_source
     payload["inputs"]["fitted_parameter_count"] = options.fitted_parameter_count
     return payload
