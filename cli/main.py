@@ -13,8 +13,10 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import re
 import traceback
+import uuid
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -303,14 +305,43 @@ def run_batch_file(config_path: Path) -> int:
             failures += 1
             continue
 
-        job.output_dir.mkdir(parents=True, exist_ok=True)
         out_path = job.output_dir / f"{job.name}.json"
-        out_path.write_text(
-            json.dumps(result, indent=2), encoding="utf-8"
-        )
+        try:
+            job.output_dir.mkdir(parents=True, exist_ok=True)
+            _write_text_atomic(out_path, json.dumps(result, indent=2))
+        except OSError as exc:
+            _logger.error(
+                "%s",
+                _dual_msg(
+                    f"作业 {job.name!r} 写入 {out_path} 失败：{exc}",
+                    f"Job {job.name!r} failed to write {out_path}: {exc}",
+                ),
+            )
+            failures += 1
+            continue
         _logger.info("  → wrote %s", out_path)
 
     return 0 if failures == 0 else 1
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    """Replace ``path`` with ``text`` without ever exposing a partial file.
+
+    The temp file sits next to the target so ``os.replace`` is an atomic
+    rename; exclusive-create ``open`` keeps the umask-derived permissions of
+    ``Path.write_text``. On any failure the previous file is left untouched.
+    """
+    tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    handle = open(tmp_path, "x", encoding="utf-8")
+    try:
+        with handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def _build_parser() -> argparse.ArgumentParser:
