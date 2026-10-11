@@ -28,15 +28,17 @@
 | L5b Web 无障碍 | `L5b-web-a11y-layout.md` | `fd/l5b-web-a11y` | `fd-l5b` |
 | L6a 桌面数据 | `L6a-desktop-data.md` | `fd/l6a-desktop-data` | `fd-l6a` |
 | L6b 桌面运行 | `L6b-desktop-run-lifecycle.md` | `fd/l6b-desktop-run` | `fd-l6b` |
-| L7 后端安全 | `L7-backend-security.md` | `fd/l7-backend-security` | `fd-l7` |
+| L7a 渲染与编译加固 | `L7a-render-hardening.md` | `fd/l7a-render-hardening` | `fd-l7a` |
+| L7b Web 可靠性与完整性 | `L7b-web-reliability.md` | `fd/l7b-web-reliability` | `fd-l7b` |
 | L9 更新器 | `L9-desktop-updater.md` | `fd/l9-updater` | `fd-l9` |
 
 Wave 2：L8（Web 高级统计、SSE 进度前端、协作前端、协作开关、能力矩阵）——在 Wave 1 合并后编写规格。
 
 ## 协调者集成任务（Wave 1 合并后）
 
-1. 合并顺序：L3 → L4 → L2 → L7 → L1 → L9 → L6a → L6b → L5a → L5b（核心先、前端后），每次合并后跑该 lane 的相关测试。
-2. 已知跨 lane 衔接：L5a 求根 MC 样本数接入 L4 的 Web 上限；模板中精度/样本数输入加服务器下发的 `max`；L5a 与 L5b 若各写了焦点陷阱工具函数则去重；L7 在 `hp_fitter.py` 加的取消检查点与 L2 的协方差改动共存。
+1. 合并顺序：L3 → L4 → L2 → L7a → L7b → L1 → L9 → L6a → L6b → L5a → L5b（核心先、前端后），每次合并后跑该 lane 的相关测试。
+2. 已知跨 lane 衔接：L5a 求根 MC 样本数接入 L4 的 Web 上限；模板中精度/样本数输入加服务器下发的 `max`；L5a 与 L5b 若各写了焦点陷阱工具函数则去重；L7b 在 `hp_fitter.py` 加的取消检查点与 L2 的协方差改动共存；L4 与 L7b 都改 `sse.py` 与部署文档。
+3. 原 L7 因单个子代理任务过大而拆分为 L7a / L7b（规格改为以加固与可靠性为中心的表述）。
 3. 全量 pytest、ruff、mypy、`tools/wheel_smoke.py`。
 4. 统一撰写 `CHANGELOG.md`。
 
