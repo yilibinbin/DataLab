@@ -24,6 +24,7 @@ from .workers_core import (
 )
 from .workers_qt import CalcWorker, RootSolvingWorker, StatisticsWorkflowWorker
 from .workers_statistics import STATISTICS_WORKFLOW_RESULT_MODE
+from .workbench_toolbar import set_toolbar_run_state
 from .result_csv_spec import result_csv_filename, result_csv_headers
 
 _DIRECT_STATISTICS_WORKFLOWS = {
@@ -142,6 +143,7 @@ class WindowExtrapolationMixin:
             self.run_button.setProperty("datalab_run_state", "stop")
             self.run_button.style().unpolish(self.run_button)
             self.run_button.style().polish(self.run_button)
+        set_toolbar_run_state(self, running=True)
 
     def _set_button_to_run_mode(self):
         """Restore the run button to normal run mode."""
@@ -152,6 +154,7 @@ class WindowExtrapolationMixin:
             self.run_button.setProperty("datalab_run_state", "run")
             self.run_button.style().unpolish(self.run_button)
             self.run_button.style().polish(self.run_button)
+        set_toolbar_run_state(self, running=False)
 
     def _stop_current_worker(self):
         """Request all running workers to stop."""
@@ -178,6 +181,18 @@ class WindowExtrapolationMixin:
         self._reset_csv_data(clear_non_tabular_result=True)
 
     # --------------------------------------------------------- Main Action --
+    def _start_calculation_if_idle(self):
+        """Toolbar Run: start a calculation when idle; never stop a running task."""
+        if self._has_running_worker():
+            self._append_log(
+                self._tr(
+                    "已有任务正在运行；请等待其完成或先停止。",
+                    "A task is already running; wait for it to finish or stop it first.",
+                )
+            )
+            return
+        self.run_calculation()
+
     def run_calculation(self):
         # Check if a worker is running - if so, stop it
         if self._has_running_worker():
