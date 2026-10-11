@@ -10,6 +10,7 @@ from typing import Any
 from mpmath import mp
 
 from shared.bilingual import _dual_msg
+from shared.fitting_uncertainty import error_scaling_mode
 
 from .constraints import ParameterState, build_parameter_state
 from .hp_fitter import (
@@ -52,11 +53,28 @@ class FitRunner:
         precision: int = 80,
         weights: list[mp.mpf] | None = None,
         data_sigmas: list[mp.mpf | None] | None = None,
+        scale_errors_by_reduced_chi2: bool = False,
     ) -> FitResult:
         if problem.model_type == "custom":
-            return self._fit_custom(problem, variable_data, target_data, precision, weights, data_sigmas)
+            return self._fit_custom(
+                problem,
+                variable_data,
+                target_data,
+                precision,
+                weights,
+                data_sigmas,
+                scale_errors_by_reduced_chi2,
+            )
         if problem.model_type == "self_consistent":
-            return self._fit_self_consistent(problem, variable_data, target_data, precision, weights, data_sigmas)
+            return self._fit_self_consistent(
+                problem,
+                variable_data,
+                target_data,
+                precision,
+                weights,
+                data_sigmas,
+                scale_errors_by_reduced_chi2,
+            )
         raise ValueError(
             _dual_msg(
                 f"不支持的拟合模型: {problem.model_type}",
@@ -72,6 +90,7 @@ class FitRunner:
         precision: int,
         weights: list[mp.mpf] | None,
         data_sigmas: list[mp.mpf | None] | None,
+        scale_errors_by_reduced_chi2: bool = False,
     ) -> FitResult:
         constants = constants_for_compute(problem)
         parameter_names = infer_parameter_names(
@@ -110,6 +129,7 @@ class FitRunner:
                         target_data,
                         weights=weights,
                         data_sigmas=data_sigmas,
+                        scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
                     )
                     start_norm = _weighted_residual_norm(
                         spec,
@@ -153,6 +173,7 @@ class FitRunner:
             precision=precision,
             weights=weights,
             data_sigmas=data_sigmas,
+            scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
         )
         result.details["optimizer_backend"] = "mpmath_high_precision"
         if fallback_history:
@@ -168,6 +189,7 @@ class FitRunner:
         precision: int,
         weights: list[mp.mpf] | None,
         data_sigmas: list[mp.mpf | None] | None,
+        scale_errors_by_reduced_chi2: bool = False,
     ) -> FitResult:
         definition = problem.implicit_definition
         if not isinstance(definition, ImplicitModelDefinition):
@@ -200,6 +222,7 @@ class FitRunner:
                         precision=precision,
                         weights=weights,
                         data_sigmas=data_sigmas,
+                        scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
                     )
                     result.details["implicit_diagnostics"] = {
                         "points_solved": 0,
@@ -311,6 +334,7 @@ class FitRunner:
             weights=weights,
             data_sigmas=data_sigmas,
             model_factory=_model_factory if output_inversion is not None else None,
+            scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
         )
         diagnostics = getattr(base_spec_holder["spec"], "implicit_diagnostics")
         result.details["implicit_diagnostics"] = {
@@ -463,6 +487,7 @@ def _fit_with_scipy_least_squares(
     *,
     weights: list[mp.mpf] | None,
     data_sigmas: list[mp.mpf | None] | None,
+    scale_errors_by_reduced_chi2: bool = False,
 ) -> _SciPyCandidate:
     import numpy as np
 
@@ -503,6 +528,10 @@ def _fit_with_scipy_least_squares(
     )
     solution = tuple(mp.mpf(str(float(value))) for value in scipy_result.x)
     params = parameter_state.compose(solution)
+    error_scaling = error_scaling_mode(
+        weighted=scipy_weights is not None,
+        scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
+    )
     (
         fitted_curve,
         residuals,
@@ -530,6 +559,7 @@ def _fit_with_scipy_least_squares(
         chi2,
         dof if dof > 0 else 1,
         [mp.mpf(str(weight)) for weight in scipy_weights] if scipy_weights is not None else None,
+        error_scaling,
     )
     stat_errors.update(_dependent_zero_errors(parameter_state, params))
     for name in model.parameters:
@@ -542,6 +572,7 @@ def _fit_with_scipy_least_squares(
         "scipy_success": bool(scipy_result.success),
         "scipy_message": str(scipy_result.message),
         "scipy_cost": float(scipy_result.cost),
+        "error_scaling": error_scaling,
     }
     if scipy_weights is not None:
         details["weighted"] = True

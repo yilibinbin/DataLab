@@ -7,6 +7,30 @@ import mpmath as mp
 
 from shared.bilingual import _dual_msg
 
+# Parameter-error conventions recorded in ``FitResult.details["error_scaling"]``.
+# absolute_sigma: weights are 1/sigma^2 of known measurement errors, cov = (J^T W J)^-1.
+# reduced_chi2:   weighted, but cov = (J^T W J)^-1 * chi^2/dof (relative weights).
+# unweighted:     no weights, cov = (J^T J)^-1 * chi^2/dof (noise from residuals).
+ERROR_SCALING_ABSOLUTE_SIGMA = "absolute_sigma"
+ERROR_SCALING_REDUCED_CHI2 = "reduced_chi2"
+ERROR_SCALING_UNWEIGHTED = "unweighted"
+
+
+def error_scaling_mode(*, weighted: bool, scale_errors_by_reduced_chi2: bool = False) -> str:
+    """Single policy for the parameter-covariance convention of every fit path."""
+    if not weighted:
+        return ERROR_SCALING_UNWEIGHTED
+    if scale_errors_by_reduced_chi2:
+        return ERROR_SCALING_REDUCED_CHI2
+    return ERROR_SCALING_ABSOLUTE_SIGMA
+
+
+def covariance_scale_factor(mode: str, chi2: mp.mpf, dof: int) -> mp.mpf:
+    """Factor multiplying (J^T W J)^-1 to obtain the parameter covariance."""
+    if mode == ERROR_SCALING_ABSOLUTE_SIGMA:
+        return mp.mpf("1")
+    return chi2 / dof if dof > 0 else mp.nan
+
 
 @dataclass(frozen=True)
 class FitUncertaintyState:

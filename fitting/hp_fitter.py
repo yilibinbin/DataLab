@@ -8,6 +8,7 @@ from typing import Callable, Sequence
 from mpmath import mp
 
 from shared.bilingual import _dual_msg
+from shared.fitting_uncertainty import covariance_scale_factor, error_scaling_mode
 from shared.parallel_backend import ParallelMapExecutor
 from shared.parallel_config import ParallelWorkload
 from shared.precision import precision_guard
@@ -317,9 +318,12 @@ def _compute_covariance(
     chi2: mp.mpf,
     dof: int,
     weights: list[mp.mpf] | None,
+    error_scaling: str | None = None,
 ) -> tuple[list[list[mp.mpf]], dict[str, mp.mpf], str | None]:
     if not free_params:
         return [], {}, None
+    if error_scaling is None:
+        error_scaling = error_scaling_mode(weighted=bool(weights))
     n = len(targets)
     k = len(free_params)
     zero = mp.mpf("0")
@@ -349,7 +353,7 @@ def _compute_covariance(
         flagged = [[mp.nan for _ in range(k)] for _ in range(k)]
         cov_warning = "协方差矩阵奇异，参数不确定度不可用。 / Covariance matrix is singular; parameter uncertainties unavailable."
         return flagged, {name: mp.nan for name in free_params}, cov_warning
-    noise = chi2 / dof if dof > 0 else mp.nan
+    noise = covariance_scale_factor(error_scaling, chi2, dof)
     covariance = [[inv[i, j] * noise for j in range(k)] for i in range(k)]
     errors = {
         name: _error_from_variance(covariance[idx][idx])
@@ -537,6 +541,7 @@ def fit_custom_model(
     weights: list[mp.mpf] | None = None,
     data_sigmas: list[mp.mpf | None] | None = None,
     model_factory: Callable[[Sequence[mp.mpf]], ModelSpecification] | None = None,
+    scale_errors_by_reduced_chi2: bool = False,
 ) -> FitResult:
     """Fit a custom (possibly nonlinear/implicit) model to data at high precision.
 
@@ -569,6 +574,12 @@ def fit_custom_model(
             sequence, enabling data-dependent (e.g. implicit) refits during
             systematic estimation. When provided it is used in place of
             ``model``; when None, the parallel seed-solve fast path may apply.
+        scale_errors_by_reduced_chi2: Only meaningful with ``weights``. By
+            default weights are treated as 1/σ² of known (absolute) errors and
+            the covariance is (JᵀWJ)⁻¹; when True it is additionally multiplied
+            by χ²/dof (relative weights). Unweighted fits always estimate the
+            noise from the residuals. The convention is recorded in
+            ``details["error_scaling"]``.
 
     Returns:
         A ``FitResult`` with solved parameters, goodness-of-fit statistics
@@ -636,6 +647,10 @@ def fit_custom_model(
                             "Weights must be positive and finite.",
                         )
                     )
+        error_scaling = error_scaling_mode(
+            weighted=bool(applied_weights),
+            scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
+        )
 
         def _run_once(current_targets: Sequence[mp.mpf], seed_override: tuple[mp.mpf, ...] | None = None) -> _FitComputation:
             current_model = model_factory(current_targets) if model_factory is not None else model
@@ -680,6 +695,7 @@ def fit_custom_model(
                         chi2,
                         dof if dof > 0 else 1,
                         applied_weights,
+                        error_scaling,
                     )
                     dependent_errors = _propagate_dependent_errors(parameter_state, solved_params, covariance)
                     stat_errors.update(dependent_errors)
@@ -691,6 +707,7 @@ def fit_custom_model(
                         "expression": current_model.expression,
                         "dof": int(dof),
                         "covariance_parameters": list(parameter_state.free_params),
+                        "error_scaling": error_scaling,
                     }
                     if dof <= 0:
                         details["dof_warning"] = (
