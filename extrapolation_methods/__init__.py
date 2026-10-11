@@ -4,6 +4,7 @@ from .power_law import (
     PowerLawConfig,
     PowerLawResult,
     PowerLawComputationError,
+    PowerLawDomainError,
     extrapolate_power_law,
 )
 from .accelerators import (
@@ -17,6 +18,7 @@ __all__ = [
     "PowerLawConfig",
     "PowerLawResult",
     "PowerLawComputationError",
+    "PowerLawDomainError",
     "extrapolate_power_law",
     "SequenceAcceleratorConfig",
     "SequenceAcceleratorResult",
