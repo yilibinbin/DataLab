@@ -15,8 +15,11 @@ syntactic parser:
 
    Returns a ``ParseResult`` with headers and rows. Non-numeric cells
    come back as ``None`` rather than being dropped — callers decide
-   whether to surface or skip them. ``MAX_CLIPBOARD_CHARS`` caps input
-   size so an accidental multi-gigabyte paste cannot freeze the UI.
+   whether to surface or skip them. ``rows`` holds binary64 floats;
+   callers that keep pasted values as data must use ``decimal_rows``
+   (exact, locale-normalised decimal text) so high-precision input is
+   not rounded. ``MAX_CLIPBOARD_CHARS`` caps input size so an
+   accidental multi-gigabyte paste cannot freeze the UI.
 
 2. **Name/value tokenizer** — ``parse_name_value_pairs`` is the shared
    ``# comment`` / blank-line tolerant splitter used by the constants
@@ -34,6 +37,7 @@ import csv as _csv
 import enum
 import io as _io
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
@@ -99,6 +103,9 @@ class ParseResult:
     headers: list[str] = field(default_factory=list)
     rows: list[list[Optional[float]]] = field(default_factory=list)
     raw_rows: list[list[str]] = field(default_factory=list)
+    # Locale-normalised decimal text of each numeric cell (``None`` for
+    # non-numeric cells), with every significant digit kept.
+    decimal_rows: list[list[Optional[str]]] = field(default_factory=list)
 
 
 # Unicode whitespace that Office/Numbers embed around cells. We strip
@@ -227,8 +234,13 @@ def _sniff_locale(text: str) -> LocaleHint:
     return LocaleHint.US
 
 
-def _parse_numeric(cell: str, locale: LocaleHint) -> Optional[float]:
-    """Convert one cell to a float or return None on failure.
+def _parse_numeric_cell(cell: str, locale: LocaleHint) -> Optional[tuple[str, float]]:
+    """Return ``(decimal_text, value)`` for a numeric cell, else ``None``.
+
+    ``decimal_text`` is the cell after locale normalisation only (decimal
+    comma → dot, thousands separators dropped, non-ASCII digits folded to
+    ASCII), so it keeps every significant digit the user typed; ``value``
+    is its binary64 approximation.
 
     ``locale`` must be resolved before calling — ``LocaleHint.AUTO``
     is treated as ``US`` (the ``AUTO`` branch exists at the public
@@ -307,7 +319,23 @@ def _parse_numeric(cell: str, locale: LocaleHint) -> Optional[float]:
 
     if math.isinf(value) or math.isnan(value):
         return None
-    return value
+    return _fold_ascii_digits(candidate), value
+
+
+def _parse_numeric(cell: str, locale: LocaleHint) -> Optional[float]:
+    """Convert one cell to a float or return None on failure.
+
+    See ``_parse_numeric_cell`` for the locale rules.
+    """
+    parsed = _parse_numeric_cell(cell, locale)
+    return None if parsed is None else parsed[1]
+
+
+def _fold_ascii_digits(text: str) -> str:
+    """Replace Unicode decimal digits (``\\d`` matches them) with ASCII."""
+    if text.isascii():
+        return text
+    return "".join(str(unicodedata.decimal(ch)) if ch.isdecimal() else ch for ch in text)
 
 
 def _split_row(row_text: str, delimiter: str) -> list[str]:
@@ -444,13 +472,23 @@ def parse_clipboard_tabular(
 
     # Parse every data cell.
     data_rows: list[list[Optional[float]]] = []
+    decimal_rows: list[list[Optional[str]]] = []
     for raw_row in data_rows_raw:
         parsed_row: list[Optional[float]] = []
+        decimal_row: list[Optional[str]] = []
         for cell in raw_row:
-            parsed_row.append(_parse_numeric(cell, effective_locale))
+            parsed = _parse_numeric_cell(cell, effective_locale)
+            parsed_row.append(None if parsed is None else parsed[1])
+            decimal_row.append(None if parsed is None else parsed[0])
         data_rows.append(parsed_row)
+        decimal_rows.append(decimal_row)
 
-    return ParseResult(headers=headers, rows=data_rows, raw_rows=data_rows_raw)
+    return ParseResult(
+        headers=headers,
+        rows=data_rows,
+        raw_rows=data_rows_raw,
+        decimal_rows=decimal_rows,
+    )
 
 
 def parse_name_value_pairs(text_or_lines: str | Iterable[str]) -> list[tuple[str, str]]:
