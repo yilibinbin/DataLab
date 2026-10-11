@@ -159,6 +159,78 @@ def test_focus_styles_use_focus_visible():
     ["a", "button", "input", "select", "textarea", "summary", "[tabindex]", '[contenteditable="true"]'],
 )
 def test_every_focusable_kind_has_a_focus_visible_rule(target):
+    _assert_focus_visible_rule(target)
+
+
+# --------------------------------------------------------------------------
+# L5b-5 · UX-WEB-MOBILE-001 — narrow screens get a scrollable nav strip
+# --------------------------------------------------------------------------
+
+
+def _media_applies(media: str | None, width: int) -> bool:
+    if media is None:
+        return True
+    for bound, limit in re.findall(r"\((max|min)-width:\s*(\d+)px\)", media):
+        if bound == "max" and width > int(limit):
+            return False
+        if bound == "min" and width < int(limit):
+            return False
+    return True
+
+
+def _computed(selector: str, width: int) -> dict[str, str]:
+    """Cascade (source order, equal specificity) of rules that target exactly `selector`."""
+    declarations: dict[str, str] = {}
+    for media, selector_list, rule in _rules():
+        if _media_applies(media, width) and selector in _selectors(selector_list):
+            declarations.update(rule)
+    return declarations
+
+
+def _px_values(value: str) -> list[float]:
+    return [float(v) for v in re.findall(r"(-?\d+(?:\.\d+)?)px", value)]
+
+
+@pytest.mark.parametrize("width", [320, 375, 720, 1024, 1440])
+def test_nav_labels_never_wrap_and_overflow_scrolls(width):
+    link = _computed(".nav a", width)
+    nav = _computed(".nav", width)
+    assert link.get("white-space") == "nowrap", "a CJK label must not break into one character per line"
+    assert link.get("flex-shrink") == "0" or link.get("flex", "").split()[:2] == ["0", "0"], (
+        "nav links must not be squeezed below their label width"
+    )
+    assert nav.get("overflow-x") in ("auto", "scroll"), "the nav must scroll when the labels do not fit"
+    assert nav.get("flex-wrap", "nowrap") == "nowrap"
+
+
+@pytest.mark.parametrize("width", [320, 375])
+def test_narrow_nav_spans_the_header_and_has_touch_sized_targets(width):
+    nav = _computed(".nav", width)
+    assert nav.get("align-self") == "stretch" or nav.get("width") == "100%", (
+        "in the stacked header the strip must be limited to the viewport width so it can scroll"
+    )
+    link = _computed(".nav a", width)
+    assert _px_values(link.get("min-height", "")) and _px_values(link["min-height"])[0] >= 44
+    assert _px_values(link.get("min-width", "")) and _px_values(link["min-width"])[0] >= 44
+
+
+def test_nav_scroll_container_does_not_clip_the_focus_ring():
+    focus = next(
+        rule
+        for media, selector_list, rule in _rules()
+        if media is None and "a:focus-visible" in _selectors(selector_list)
+    )
+    ring = _px_values(focus["outline"])[0] + _px_values(focus.get("outline-offset", "0px"))[0]
+    nav = _computed(".nav", 375)
+    padding = _px_values(nav.get("padding", "0px"))
+    assert padding and min(padding) >= ring, (
+        f"overflow clips at the padding box: nav padding {padding} must be >= the {ring}px focus ring"
+    )
+    # The padding is offset by an equal negative margin so the header layout does not shift.
+    assert _px_values(nav.get("margin", "0px")) == [-p for p in padding]
+
+
+def _assert_focus_visible_rule(target: str) -> None:
     covered = [
         selector
         for media, selector_list, declarations in _rules()
