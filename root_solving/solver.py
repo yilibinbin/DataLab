@@ -10,6 +10,7 @@ from typing import Any
 
 from mpmath import mp
 
+from root_solving.bounds import brackets_sign_change, validate_candidate_bounds
 from root_solving.expression import RootExpressionSystem, build_root_expression_system
 from root_solving.models import (
     RootBackend,
@@ -82,6 +83,8 @@ def _solve_root_problem_with_system(
             candidate = _solve_with_scipy_or_fallback(problem, system, mode)
     else:
         candidate = _solve_mpmath(problem, system, mode)
+    if mode in {"scalar", "system"}:
+        _validate_candidate(system, candidate.values, mode, problem.precision, unknowns=problem.unknowns)
 
     roots = _root_values(system.unknown_names, candidate.values, mode)
     residual_norm = _residual_norm(system, candidate.values, mode)
@@ -188,7 +191,7 @@ def _solve_with_scipy_or_fallback(
 ) -> _Candidate:
     try:
         candidate = _solve_scipy(problem, system, mode)
-        _validate_candidate(system, candidate.values, mode, problem.precision)
+        _validate_candidate(system, candidate.values, mode, problem.precision, unknowns=problem.unknowns)
     except Exception:  # noqa: BLE001
         fallback = _solve_mpmath(problem, system, mode)
         return _Candidate(fallback.values, fallback.backend, (*fallback.warnings, _SCIPY_FALLBACK_WARNING))
@@ -423,7 +426,9 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
             "scipy" if problem.precision <= 16 else "mpmath",
             details=details,
         )
-        _validate_candidate(system, candidate.values, "scan_multiple", problem.precision, scan_config)
+        _validate_candidate(
+            system, candidate.values, "scan_multiple", problem.precision, scan_config, unknowns=problem.unknowns
+        )
         return candidate
 
 
@@ -458,7 +463,7 @@ def _refine_scalar_bracket(
     def function(value: mp.mpf) -> mp.mpf:
         return system.evaluate({unknown_name: value})
 
-    return _finite_mpf(mp.findroot(function, (lower, upper)), "mpmath scan root")
+    return _finite_mpf(mp.findroot(function, (lower, upper), solver="anderson"), "mpmath scan root")
 
 
 def _refine_abs_minimum(
@@ -806,7 +811,10 @@ def _solve_mpmath(problem: RootProblem, system: RootExpressionSystem, mode: Root
             def function(value: mp.mpf) -> mp.mpf:
                 return system.evaluate({unknown.name: value})
 
-            root = mp.findroot(function, guesses if len(guesses) > 1 else guesses[0])
+            if len(guesses) == 2 and brackets_sign_change(function, guesses[0], guesses[1]):
+                root = mp.findroot(function, guesses, solver="anderson")
+            else:
+                root = mp.findroot(function, guesses if len(guesses) > 1 else guesses[0])
             return _Candidate((_finite_mpf(root, "mpmath scalar root"),), "mpmath")
 
         unknown_names = system.unknown_names
@@ -834,9 +842,12 @@ def _validate_candidate(
     mode: RootMode,
     precision: int,
     scan_config: RootScanConfig | None = None,
+    *,
+    unknowns: Sequence[RootUnknown] = (),
 ) -> None:
     if any(not _is_finite_number(value) for value in values):
         raise ValueError("Solver returned a non-finite root.")
+    validate_candidate_bounds(unknowns, values, mode, precision)
     residual_norm = _residual_norm(system, values, mode)
     tolerance = (
         _scan_residual_tolerance(system, precision, scan_config or RootScanConfig())
