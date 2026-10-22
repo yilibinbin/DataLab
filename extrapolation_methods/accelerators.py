@@ -202,6 +202,10 @@ def _run_levin(
                 "error_estimate": err_est,
                 "levin_fallback": "last_value",
                 "deduped_terms": str(removed),
+                "warning": _dual_msg(
+                    "Levin 加速失败，已回退到最后一个输入值。",
+                    "Levin acceleration failed; fell back to the last input value.",
+                ),
             }
             return SequenceAcceleratorResult(value=approx, metadata=metadata)
 

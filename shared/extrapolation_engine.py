@@ -341,6 +341,9 @@ def _compute_row_result(
             method_values,
             SequenceAcceleratorConfig(precision=precision, levin_variant=levin_variant),
         )
+        warning = accel_result.metadata.get("warning")
+        if isinstance(warning, str):
+            _append_option_warning(options, warning, verbose)
         ref_idx = _reference_index_for_result(
             headers,
             row_tuple,
