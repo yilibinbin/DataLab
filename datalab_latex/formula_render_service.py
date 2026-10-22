@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 from dataclasses import dataclass
 from enum import Enum
 from functools import lru_cache
@@ -10,6 +9,7 @@ import re
 from typing import Final
 
 from shared.formula_mathtext_png import render_mathtext_png as _render_mathtext_png
+from shared.formula_latex_export import FUNCTION_LATEX_MAP, _FUNCTION_ALIASES, expression_to_latex
 
 
 class InputLanguage(str, Enum):
@@ -53,24 +53,11 @@ class FormulaPreviewMetadata:
 
 _IDENTIFIER_RE: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _FUNCTION_NAMES: Final = {
-    "sin": r"\sin",
-    "cos": r"\cos",
-    "tan": r"\tan",
-    "sinh": r"\sinh",
-    "cosh": r"\cosh",
-    "tanh": r"\tanh",
-    "asin": r"\arcsin",
-    "acos": r"\arccos",
-    "atan": r"\arctan",
-    "arcsin": r"\arcsin",
-    "arccos": r"\arccos",
-    "arctan": r"\arctan",
-    "log": r"\ln",
-    "ln": r"\ln",
-    "exp": r"\exp",
-    "sqrt": r"\sqrt",
-    "abs": r"\left|",
+    alias: FUNCTION_LATEX_MAP[canonical]
+    for alias, canonical in _FUNCTION_ALIASES.items()
+    if FUNCTION_LATEX_MAP[canonical]
 }
+_FUNCTION_NAMES.update({"abs": r"\left|", "Abs": r"\left|", "power": ""})
 _UNSAFE_LATEX_RE: Final = re.compile(
     r"\\(?:input|include|includeonly|openin|openout|read|write|write18|"
     r"immediate|newcommand|renewcommand|def|edef|gdef|xdef|catcode|"
@@ -206,11 +193,7 @@ def clear_formula_render_cache() -> None:
 
 def format_formula_latex(source: str) -> str:
     """Format a compute formula for LaTeX output without rendering an image."""
-    text = source or ""
-    try:
-        return _format_latex_formula_sympy(text)
-    except Exception:
-        return _format_latex_formula_manual(text)
+    return expression_to_latex(source or "", language="datalab")
 
 
 def render_formula(request: RenderRequest) -> RenderResult:
@@ -348,6 +331,9 @@ def _source_to_latex(source: str, language: InputLanguage) -> str:
     _reject_unsafe_latex_fragments(text)
     _reject_unsafe_latex_environments(text)
     _validate_balanced(text)
+    # Preview syntax intentionally keeps the historical permissive identifier
+    # handling (including CJK names and arbitrary model symbols). The exported
+    # compute-formula API above uses the strict whitelist parser.
     if language is InputLanguage.PYTHON:
         return _convert_expression(text, allow_mathematica=False, allow_python=True)
     if language is InputLanguage.MATHEMATICA:
@@ -432,13 +418,28 @@ def _convert_mathematica_functions(text: str, *, allow_python: bool = True) -> s
             allow_mathematica=True,
             allow_python=allow_python,
         )
-        func = _FUNCTION_NAMES.get(name.lower())
-        if func is None:
+        canonical = _FUNCTION_ALIASES.get(name.lower())
+        func = FUNCTION_LATEX_MAP.get(canonical, "") if canonical else ""
+        if canonical in {"BesselJ", "BesselY"}:
+            parts = [part.strip() for part in body.split(",", 1)]
+            if len(parts) == 2:
+                return f"{func}_{{{parts[0]}}}({parts[1]})"
+        if canonical == "PolyLog":
+            parts = [part.strip() for part in body.split(",", 1)]
+            if len(parts) == 2:
+                return rf"\operatorname{{Li}}_{{{parts[0]}}}({parts[1]})"
+        if canonical == "Power":
+            parts = [part.strip() for part in body.split(",", 1)]
+            if len(parts) == 2:
+                return rf"{{{parts[0]}}}^{{{parts[1]}}}"
+        if canonical is None:
             return f"{_escape_identifier(name)}\\left({body}\\right)"
         if name.lower() == "sqrt":
             return rf"\sqrt{{{body}}}"
         if name.lower() == "abs":
             return rf"\left|{body}\right|"
+        if not func:
+            return f"{_escape_identifier(name)}\\left({body}\\right)"
         return rf"{func}\left({body}\right)"
 
     previous = None
@@ -613,80 +614,13 @@ def _is_identifier(value: str) -> bool:
     return bool(_IDENTIFIER_RE.fullmatch((value or "").strip()))
 
 
-def _reject_unsafe_formula_ast(formula_str: str) -> None:
-    """Reject sandbox-escape gadgets before the formula reaches ``parse_expr``.
-
-    ``parse_expr`` will happily evaluate attribute access (``sqrt(1).__class__``)
-    and subscripting, which are the first rungs of a SymPy sandbox escape.  Mirror
-    the security-critical checks in ``shared.symbolic_math._validate_symbolic_ast``
-    here, but without its capitalized-function whitelist so lowercase names
-    (``sin``/``cos``/…) that this formatter accepts keep working.  ``^`` is a valid
-    formula operator but not valid Python, so translate it to ``**`` for the AST
-    check only — the real parse still applies ``convert_xor`` to the raw string.
-    """
-    try:
-        tree = ast.parse(formula_str.replace("^", "**"), mode="eval")
-    except SyntaxError:
-        # Let parse_expr surface the syntax error with its own message.
-        return
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute | ast.Subscript | ast.Lambda | ast.NamedExpr):
-            raise ValueError("Unsupported formula syntax.")
-        if isinstance(node, ast.Name) and "__" in node.id:
-            raise ValueError("Unsupported formula name.")
-
-
 def _format_latex_formula_sympy(formula_str: str) -> str:
-    """Primary LaTeX formatter for compute formulas.
+    """Compatibility name for the former SymPy formatter.
 
-    Keep this in the shared render service so desktop previews and generated
-    LaTeX output do not grow separate formatter ownership again.  Imports stay
-    local to avoid making ordinary preview-service import do SymPy setup work.
+    The implementation is now the tokenizer-based whitelist converter shared by
+    preview and export paths; no dynamic Python evaluation is involved.
     """
-    _reject_unsafe_formula_ast(formula_str)
-
-    import sympy as sp
-    from sympy.parsing.sympy_parser import convert_xor, parse_expr, standard_transformations
-
-    local_funcs = {
-        "sin": sp.sin,
-        "cos": sp.cos,
-        "tan": sp.tan,
-        "asin": sp.asin,
-        "acos": sp.acos,
-        "atan": sp.atan,
-        "sinh": sp.sinh,
-        "cosh": sp.cosh,
-        "tanh": sp.tanh,
-        "exp": sp.exp,
-        "log": sp.log,
-        "ln": sp.log,
-        "sqrt": sp.sqrt,
-        "abs": sp.Abs,
-        "Abs": sp.Abs,
-        "pi": sp.pi,
-        "Pi": sp.pi,
-        "e": sp.E,
-        "E": sp.E,
-    }
-    global_dict = {
-        "Symbol": sp.Symbol,
-        "Integer": sp.Integer,
-        "Float": sp.Float,
-        "Rational": sp.Rational,
-        "Add": sp.Add,
-        "Mul": sp.Mul,
-        "Pow": sp.Pow,
-        "Function": sp.Function,
-    }
-    expr = parse_expr(
-        formula_str,
-        local_dict=local_funcs,
-        global_dict=global_dict,
-        transformations=standard_transformations + (convert_xor,),
-        evaluate=False,
-    )
-    return str(sp.latex(expr, mul_symbol="dot"))
+    return expression_to_latex(formula_str, language="datalab")
 
 
 def _format_latex_formula_manual(formula_str: str) -> str:

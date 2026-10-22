@@ -134,7 +134,9 @@ def compile_latex_safe(
         return None
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        tex_path = Path(tmpdir) / f"{label}.tex"
+        # Keep the on-disk name constant. ``label`` is user-facing text and may
+        # contain spaces or path separators; it must never influence a path.
+        tex_path = Path(tmpdir) / "document.tex"
         tex_path.write_text(tex_text, encoding="utf-8")
 
         # Build command with security flags
@@ -155,6 +157,17 @@ def compile_latex_safe(
                 'timeout': LATEX_TIMEOUT,
                 'text': True,
             }
+            proc_env = os.environ.copy()
+            proc_env["openin_any"] = "p"
+            proc_env["openout_any"] = "p"
+            proc_env["shell_escape"] = "f"
+            # LuaTeX/luaotfload needs a writable font cache. Keep both cache
+            # roots inside the isolated working directory so paranoid kpathsea
+            # mode does not fall back to a user-global cache.
+            proc_env["TEXMFVAR"] = tmpdir
+            proc_env["TEXMFCONFIG"] = tmpdir
+            proc_env.pop("TEXMFOUTPUT", None)
+            proc_kwargs["env"] = proc_env
 
             # Add resource limits on POSIX systems
             if HAS_RESOURCE and hasattr(subprocess, 'Popen'):
@@ -215,17 +228,15 @@ def _extract_latex_error(log: str) -> str:
     if not log:
         return "Unknown error"
 
-    # Look for common error patterns
+    # Return only the first explicit TeX error line. Context lines may contain
+    # paths or other source text and are not suitable for a user-facing summary.
     lines = log.splitlines()
 
-    for i, line in enumerate(lines):
+    for line in lines:
         if line.startswith("!"):
-            # LaTeX error line, get next few lines for context
-            error_lines = [line] + lines[i+1:min(i+4, len(lines))]
-            return " ".join(error_lines)[:200]
+            return line[:200]
 
-    # Fallback: return last few lines
-    return " ".join(lines[-5:])[:200]
+    return "Unknown error"
 
 
 def validate_latex_content(tex_text: str) -> tuple[bool, list[str]]:

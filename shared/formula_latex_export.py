@@ -5,10 +5,14 @@ from __future__ import annotations
 import ast
 from collections.abc import Mapping
 from dataclasses import dataclass
+import io
 import re
-from typing import Final
+import tokenize
+from typing import Final, NoReturn
 
+from shared.bilingual import _dual_msg
 from shared.expression_registry import normalize_expression as _normalize_datalab_expression
+from shared.expression_registry import allowed_function_names
 
 
 _IDENTIFIER_RE: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -28,22 +32,80 @@ _LOWERCASE_GREEK: Final = frozenset(
     }
 )
 _UPPERCASE_GREEK: Final = frozenset({"gamma", "delta", "theta", "lambda", "pi", "sigma", "omega"})
+FUNCTION_LATEX_MAP: Final[dict[str, str]] = {
+    "Sin": r"\sin",
+    "Cos": r"\cos",
+    "Tan": r"\tan",
+    "Asin": r"\arcsin",
+    "Acos": r"\arccos",
+    "Atan": r"\arctan",
+    "Sinh": r"\sinh",
+    "Cosh": r"\cosh",
+    "Tanh": r"\tanh",
+    "Asinh": r"\operatorname{asinh}",
+    "Acosh": r"\operatorname{acosh}",
+    "Atanh": r"\operatorname{atanh}",
+    "Exp": r"\exp",
+    "Log": r"\ln",
+    "Ln": r"\ln",
+    "Log10": r"\log_{10}",
+    "Sqrt": r"\sqrt",
+    # These two have structural renderers below; the values keep the allowlist
+    # mapping total and document their canonical LaTeX family.
+    "Power": r"\operatorname{Power}",
+    "Abs": r"\left|",
+    "Erf": r"\operatorname{erf}",
+    "Gamma": r"\Gamma",
+    "Zeta": r"\zeta",
+    "Hyp0f1": r"{}_0F_1",
+    "Hyp1f1": r"{}_1F_1",
+    "Hyp2f1": r"{}_2F_1",
+    "PolyLog": r"\operatorname{Li}",
+    "BesselJ": "J",
+    "BesselY": "Y",
+    "Airy": r"\operatorname{Ai}",
+}
+if set(FUNCTION_LATEX_MAP) != set(allowed_function_names()):
+    raise RuntimeError("Formula LaTeX mapping drifted from the expression allowlist.")
+
+_FUNCTION_BY_LOWER: Final = {name.lower(): name for name in FUNCTION_LATEX_MAP}
 _FUNCTION_COMMANDS: Final = {
-    "sin": r"\sin",
-    "cos": r"\cos",
-    "tan": r"\tan",
-    "sinh": r"\sinh",
-    "cosh": r"\cosh",
-    "tanh": r"\tanh",
-    "asin": r"\arcsin",
-    "acos": r"\arccos",
-    "atan": r"\arctan",
-    "arcsin": r"\arcsin",
-    "arccos": r"\arccos",
-    "arctan": r"\arctan",
-    "log": r"\ln",
-    "ln": r"\ln",
-    "exp": r"\exp",
+    name.lower(): command for name, command in FUNCTION_LATEX_MAP.items() if command
+}
+_FUNCTION_ALIASES: Final = {
+    **_FUNCTION_BY_LOWER,
+    "arcsin": "Asin",
+    "arccos": "Acos",
+    "arctan": "Atan",
+    "sin": "Sin",
+    "cos": "Cos",
+    "tan": "Tan",
+    "sinh": "Sinh",
+    "cosh": "Cosh",
+    "tanh": "Tanh",
+    "asin": "Asin",
+    "acos": "Acos",
+    "atan": "Atan",
+    "asinh": "Asinh",
+    "acosh": "Acosh",
+    "atanh": "Atanh",
+    "exp": "Exp",
+    "log": "Log",
+    "ln": "Ln",
+    "log10": "Log10",
+    "sqrt": "Sqrt",
+    "power": "Power",
+    "abs": "Abs",
+    "erf": "Erf",
+    "gamma": "Gamma",
+    "zeta": "Zeta",
+    "hyp0f1": "Hyp0f1",
+    "hyp1f1": "Hyp1f1",
+    "hyp2f1": "Hyp2f1",
+    "polylog": "PolyLog",
+    "besselj": "BesselJ",
+    "bessely": "BesselY",
+    "airy": "Airy",
 }
 _MATHEMATICA_FUNCTION_ALIASES: Final = {
     "arcsin": "asin",
@@ -70,6 +132,7 @@ class _Rendered:
     text: str
     precedence: int
     simple: bool = False
+    grouped: bool = False
 
 
 def expression_to_latex(
@@ -87,11 +150,17 @@ def expression_to_latex(
 
     normalized = normalize_expression(source, language=language)
     try:
-        tree = ast.parse(normalized, mode="eval")
-    except SyntaxError as exc:
-        message = exc.msg or "invalid syntax"
-        raise FormulaLatexExportError(f"Unsupported formula syntax: {message}.") from exc
-    return _render_node(tree.body, name_latex_overrides or {}).text
+        return _FormulaParser(normalized, name_latex_overrides or {}).parse()
+    except FormulaLatexExportError:
+        raise
+    except tokenize.TokenError as exc:
+        raise FormulaLatexExportError(
+            _dual_msg("公式语法无效。", "Invalid formula syntax.")
+        ) from exc
+    except Exception as exc:  # pragma: no cover - defensive parser boundary
+        raise FormulaLatexExportError(
+            _dual_msg("公式语法不受支持。", "Unsupported formula syntax.")
+        ) from exc
 
 
 def normalize_expression(source: str, *, language: str = "datalab") -> str:
@@ -99,16 +168,180 @@ def normalize_expression(source: str, *, language: str = "datalab") -> str:
 
     text = (source or "").strip()
     if not text:
-        raise FormulaLatexExportError("Formula is empty.")
+        raise FormulaLatexExportError(_dual_msg("公式为空。", "Formula is empty."))
 
     language_key = language.lower()
     if language_key not in {"datalab", "python", "mathematica"}:
-        raise FormulaLatexExportError(f"Unsupported formula language: {language}.")
+        raise FormulaLatexExportError(
+            _dual_msg(f"不支持的公式语言: {language}。", f"Unsupported formula language: {language}.")
+        )
 
     text = text.replace("^", "**")
     if language_key in {"datalab", "mathematica"}:
         text = _normalize_datalab_expression(text)
     return text
+
+
+class _FormulaParser:
+    """Small tokenizer-based expression parser that never invokes Python compile/eval."""
+
+    def __init__(self, source: str, overrides: Mapping[str, str]) -> None:
+        self._overrides = overrides
+        self._tokens = [
+            token
+            for token in tokenize.generate_tokens(io.StringIO(source).readline)
+            if token.type not in {tokenize.ENDMARKER, tokenize.NL, tokenize.NEWLINE}
+        ]
+        self._index = 0
+
+    def parse(self) -> str:
+        if not self._tokens:
+            raise FormulaLatexExportError(_dual_msg("公式为空。", "Formula is empty."))
+        rendered = self._parse_add()
+        if self._index != len(self._tokens):
+            self._unsupported("公式包含不支持的语法。", "Formula contains unsupported syntax.")
+        return rendered.text
+
+    def _peek(self, value: str | None = None) -> tokenize.TokenInfo | None:
+        if self._index >= len(self._tokens):
+            return None
+        token = self._tokens[self._index]
+        if value is None or token.string == value:
+            return token
+        return None
+
+    def _take(self, value: str | None = None) -> tokenize.TokenInfo:
+        token = self._peek(value)
+        if token is None:
+            self._unsupported("公式语法无效。", "Invalid formula syntax.")
+        assert token is not None
+        self._index += 1
+        return token
+
+    def _parse_add(self) -> _Rendered:
+        left = self._parse_mul()
+        while self._peek("+") is not None or self._peek("-") is not None:
+            operator = self._take().string
+            right = self._parse_mul()
+            left_text = self._child_text(left, _PREC_ADD)
+            right_text = self._child_text(right, _PREC_ADD)
+            left = _Rendered(f"{left_text} {operator} {right_text}", _PREC_ADD)
+        return left
+
+    def _parse_mul(self) -> _Rendered:
+        left = self._parse_unary()
+        while self._peek("*") is not None or self._peek("/") is not None:
+            operator = self._take().string
+            if operator == "*" and self._peek("*") is not None:
+                self._unsupported("公式幂运算符无效。", "Invalid formula power operator.")
+            right = self._parse_unary()
+            if operator == "*":
+                left = _Rendered(
+                    f"{self._child_text(left, _PREC_MUL)} \\cdot {self._child_text(right, _PREC_MUL)}",
+                    _PREC_MUL,
+                )
+            else:
+                left = _Rendered(rf"\frac{{{left.text}}}{{{right.text}}}", _PREC_ATOM)
+        return left
+
+    def _parse_unary(self) -> _Rendered:
+        if self._peek("+") is not None or self._peek("-") is not None:
+            operator = self._take().string
+            operand = self._parse_unary()
+            text = operand.text if operand.precedence >= _PREC_UNARY else f"({self._compact(operand.text)})"
+            return _Rendered(f"{operator}{text}", _PREC_UNARY)
+        return self._parse_power()
+
+    def _parse_power(self) -> _Rendered:
+        left = self._parse_primary()
+        if self._peek("**") is None:
+            return left
+        self._take("**")
+        right = self._parse_unary()
+        base = left.text
+        if left.grouped or left.precedence < _PREC_POW:
+            base = f"({self._compact(base)})"
+        return _Rendered(f"{base}^{{{right.text}}}", _PREC_POW)
+
+    def _parse_primary(self) -> _Rendered:
+        token = self._peek()
+        if token is None:
+            self._unsupported("公式缺少操作数。", "Formula is missing an operand.")
+        assert token is not None
+        if token.type == tokenize.NUMBER:
+            self._take()
+            return _Rendered(token.string, _PREC_ATOM, simple=True)
+        if token.type == tokenize.STRING:
+            self._unsupported("不允许字符串字面量。", "String literals are not allowed.")
+        if token.type == tokenize.NAME:
+            name = self._take().string
+            if self._peek("(") is not None:
+                return self._parse_call(name)
+            return _Rendered(self._overrides.get(name, _format_identifier(name)), _PREC_ATOM, simple=True)
+        if token.string == "(":
+            self._take("(")
+            rendered = self._parse_add()
+            self._take(")")
+            return _Rendered(rendered.text, rendered.precedence, rendered.simple, grouped=True)
+        self._unsupported("公式包含不支持的语法。", "Formula contains unsupported syntax.")
+
+    def _parse_call(self, name: str) -> _Rendered:
+        self._take("(")
+        args: list[_Rendered] = []
+        if self._peek(")") is None:
+            while True:
+                args.append(self._parse_add())
+                if self._peek(",") is None:
+                    break
+                self._take(",")
+        self._take(")")
+        canonical = _FUNCTION_ALIASES.get(name.lower())
+        if canonical is None:
+            self._unsupported("不支持的函数调用。", "Unsupported function call.")
+        assert canonical is not None
+        if canonical == "Sqrt":
+            self._require_args(name, args, 1)
+            return _Rendered(rf"\sqrt{{{args[0].text}}}", _PREC_ATOM)
+        if canonical == "Abs":
+            self._require_args(name, args, 1)
+            return _Rendered(rf"\left|{args[0].text}\right|", _PREC_ATOM)
+        if canonical == "Power":
+            self._require_args(name, args, 2)
+            base = (
+                args[0].text
+                if not args[0].grouped and args[0].precedence >= _PREC_POW
+                else f"({self._compact(args[0].text)})"
+            )
+            return _Rendered(f"{base}^{{{args[1].text}}}", _PREC_POW)
+        if canonical in {"BesselJ", "BesselY"}:
+            self._require_args(name, args, 2)
+            return _Rendered(f"{FUNCTION_LATEX_MAP[canonical]}_{{{args[0].text}}}({args[1].text})", _PREC_ATOM)
+        if canonical == "PolyLog":
+            self._require_args(name, args, 2)
+            return _Rendered(rf"\operatorname{{Li}}_{{{args[0].text}}}({args[1].text})", _PREC_ATOM)
+        command = FUNCTION_LATEX_MAP[canonical]
+        rendered_args = ", ".join(arg.text for arg in args)
+        return _Rendered(rf"{command}\left({rendered_args}\right)", _PREC_ATOM)
+
+    def _require_args(self, name: str, args: list[_Rendered], expected: int) -> None:
+        if len(args) != expected:
+            self._unsupported(
+                f"函数 {name} 需要 {expected} 个参数。",
+                f"Function {name} expects {expected} argument(s).",
+            )
+
+    def _child_text(self, rendered: _Rendered, precedence: int) -> str:
+        if rendered.grouped or rendered.precedence < precedence:
+            return f"({self._compact(rendered.text)})"
+        return rendered.text
+
+    @staticmethod
+    def _compact(text: str) -> str:
+        return text.replace(" + ", "+").replace(" - ", "-").replace(" \\cdot ", r"\cdot ")
+
+    @staticmethod
+    def _unsupported(zh: str, en: str) -> NoReturn:
+        raise UnsupportedFormulaSyntaxError(_dual_msg(zh, en))
 
 
 def _render_node(node: ast.AST, name_latex_overrides: Mapping[str, str] | None = None) -> _Rendered:
