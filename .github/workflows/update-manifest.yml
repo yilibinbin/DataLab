@@ -21,7 +21,47 @@ permissions:
   contents: write
 
 jobs:
+  verify-platform-signatures:
+    name: Verify ${{ matrix.platform }} installer signature
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: macOS
+            runner: macos-latest
+            pattern: "DataLab-${{ inputs.version }}-macOS.pkg"
+          - platform: Windows
+            runner: windows-latest
+            pattern: "DataLab-${{ inputs.version }}-Windows-x64.exe"
+    steps:
+      - name: Download release installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          ASSET_PATTERN: ${{ matrix.pattern }}
+        shell: bash
+        run: gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET_PATTERN" --dir "$RUNNER_TEMP"
+
+      - name: Verify macOS installer signature and Gatekeeper assessment
+        if: matrix.platform == 'macOS'
+        env:
+          ASSET_PATTERN: ${{ matrix.pattern }}
+        run: |
+          pkgutil --check-signature "$RUNNER_TEMP/$ASSET_PATTERN"
+          spctl --assess --type install --verbose=2 "$RUNNER_TEMP/$ASSET_PATTERN"
+
+      - name: Verify Windows Authenticode signature
+        if: matrix.platform == 'Windows'
+        env:
+          ASSET_PATTERN: ${{ matrix.pattern }}
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature -FilePath (Join-Path $env:RUNNER_TEMP $env:ASSET_PATTERN)
+          if ($signature.Status -ne 'Valid') { throw "Authenticode signature status is $($signature.Status)" }
+
   generate:
+    needs: verify-platform-signatures
     runs-on: ubuntu-latest
     steps:
       - name: Check out release tooling
