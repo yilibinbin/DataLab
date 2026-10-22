@@ -33,7 +33,7 @@ from .results import (
     analysis_rows_to_json,
 )
 from .session import check_cancelled
-from .statistics_helpers import _bool_option, _string_option
+from .statistics_helpers import _bool_option, _snapshot_clean_text, _string_option
 from .statistics_bootstrap import (
     BOOTSTRAP_PAYLOAD_SCHEMA,
     BOOTSTRAP_WORKFLOW_MODE,
@@ -2728,10 +2728,6 @@ def _snapshot_cell_text(value: Any) -> str:
     if isinstance(value, int | str):
         return str(value)
     return str(value)
-
-
-def _snapshot_clean_text(value: Any) -> str:
-    return value if isinstance(value, str) else ""
 
 
 def _statistics_row_is_outlier_flag(row: AnalysisRow | Mapping[str, Any]) -> bool:
