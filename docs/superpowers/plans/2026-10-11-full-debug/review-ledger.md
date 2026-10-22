@@ -223,3 +223,7 @@ L6a-2…5 ✅。
 ### L9 验收修复后
 - 根因（实现者查明，协调者认可）：完整窗口 Qt 测试读写**真实用户** QSettings 与更新缓存 → 顺序依赖、并发争用真实更新锁；这也是各 lane 反复出现的 `test_qt_window_update_download_runs_in_worker_thread` 偶发失败的原因。修复：`tests/conftest.py` 每测隔离 Qt 用户状态与更新缓存。
 - ACCEPT_WORKERS=0：480 passed → 提交 3f32391、82e1852、81a7d5d。审查 `task-mvjzn20q-g14nob`（astra high）。
+
+### L4 / L7b 修复轮 1 验收
+- L4：accept 3376 passed / 3 failed（`test_implicit_d8_runner_regression…quickly`、`test_implicit_fit_worker_cancellation…subprocess`、`test_update_controller`）→ 单独重跑 3 passed（负载偶发）→ 提交 b65f558、56f06ad、428bb41。复审 `task-mvk04klk-i6k8i9`。
+- L7b：accept 3123 passed / 3 failed（`test_implicit_fit_worker_cancellation`、`test_implicit_model…systematic_refits`、`test_update_controller`）→ 单独重跑 3 passed → 提交 36e770f、bb3c26f、510f72d。复审 `task-mvk04kwt-0wk42m`（含 skinny QR 逐值一致与开销核对）。
