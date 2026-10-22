@@ -1,4 +1,6 @@
 ﻿[CmdletBinding()]
+# Use -Release for distribution builds. It requires a certificate thumbprint,
+# signs produced executables, and rejects any Authenticode status other than Valid.
 param(
     [string]$PythonPath = "",
     [switch]$SkipOneFile,
@@ -11,11 +13,35 @@ param(
     # puts it exactly there.
     [switch]$BundleTinyTeX,
     [switch]$BuildInnoInstaller,
-    [string]$InnoSetupPath = ""
+    [string]$InnoSetupPath = "",
+    [switch]$Release
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+
+function Invoke-AuthenticodeReleaseGate {
+    param([string[]]$Artifacts)
+    $signtool = Get-Command "signtool.exe" -ErrorAction SilentlyContinue
+    if (-not $signtool) {
+        throw "signtool.exe is required with -Release."
+    }
+    $certificate = $env:DATALAB_WINDOWS_CERTIFICATE_THUMBPRINT
+    if (-not $certificate) {
+        throw "DATALAB_WINDOWS_CERTIFICATE_THUMBPRINT is required with -Release."
+    }
+    foreach ($artifact in $Artifacts) {
+        if (-not (Test-Path $artifact -PathType Leaf)) {
+            throw "Release artifact not found for signing: $artifact"
+        }
+        Invoke-WithArgs @($signtool.Source) @("sign", "/sha1", $certificate, "/fd", "SHA256", "/tr", "http://timestamp.digicert.com", "/td", "SHA256", $artifact)
+        $signature = Get-AuthenticodeSignature -FilePath $artifact
+        $isValid = $signature.Status -eq 'Valid'
+        if (-not $isValid) {
+            throw "Authenticode signature is not valid for $artifact: $($signature.Status)"
+        }
+    }
+}
 
 function Invoke-WithArgs {
     param(
@@ -382,6 +408,9 @@ foreach ($module in $qtExcludes) {
 $commonArgs = @(
     "--noconfirm",
     "--clean",
+    # UPX-packed binaries trip antivirus heuristics and break Authenticode
+    # signing, so never use it even when a upx binary is on PATH.
+    "--noupx",
     "--paths", $projectRoot,
     # certifi provides the CA bundle used by the frozen update checker.
     "--hidden-import", "certifi",
@@ -438,5 +467,17 @@ if (-not $SkipOneFile) {
 }
 if ($BuildInnoInstaller) {
     Write-Host ("installer    : {0}" -f (Join-Path $distDir ("DataLab-{0}-Windows-x64.exe" -f $env:DATALAB_APP_VERSION)))
+}
+
+if ($Release) {
+    if ($SkipOneFile) {
+        $releaseArtifacts = @((Join-Path $distDir "$onedirName\$onedirName.exe"))
+    } else {
+        $releaseArtifacts = @((Join-Path $distDir ("{0}.exe" -f $onefileName)))
+    }
+    if ($BuildInnoInstaller) {
+        $releaseArtifacts += Join-Path $distDir ("DataLab-{0}-Windows-x64.exe" -f $env:DATALAB_APP_VERSION)
+    }
+    Invoke-AuthenticodeReleaseGate -Artifacts $releaseArtifacts
 }
 Write-Host "Distribute the contents of dist/ to end users; Python and all dependencies are bundled."

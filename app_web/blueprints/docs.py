@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 from flask import Blueprint, flash, make_response, redirect, render_template, request, url_for
@@ -118,10 +119,13 @@ def docs_page(page: str):
         return maybe_persist_lang_cookie(resp, lang)
 
     md_filename = f"{page}.{lang}.md"
-    docs_dir = ROOT / "docs" / "web"
-    md_path = docs_dir / md_filename
+    docs_dirs = [
+        ROOT / "docs" / "web",
+        Path(sys.prefix) / "share" / "datalab" / "docs" / "web",
+    ]
+    md_path = next((directory / md_filename for directory in docs_dirs if (directory / md_filename).is_file()), None)
 
-    if not md_path.exists():
+    if md_path is None:
         if lang == "en":
             content = (
                 "<h2>This page is not available in English yet.</h2>"

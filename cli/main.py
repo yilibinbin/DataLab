@@ -13,11 +13,15 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
+import re
 import traceback
+import uuid
 from pathlib import Path
 from typing import Optional, Sequence
 
 from cli.batch_config import BatchJob
+from shared.bilingual import _dual_msg
 
 __all__ = ["main", "run_batch_file"]
 
@@ -54,38 +58,104 @@ def _configure_logging(verbose: bool) -> None:
     )
 
 
-def _read_xy_csv(path: Path) -> tuple[list[float], list[float]]:
+_PLAIN_DECIMAL_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+_EXPONENT_SUFFIX_RE = re.compile(r"[eE][+-]?\d+$")
+_DOT_GROUPED_INTEGER_RE = re.compile(r"[+-]?\d{1,3}(?:\.\d{3})+")
+
+
+def _decimal_text(raw: str, parsed: Optional[float]) -> Optional[str]:
+    """Exact decimal spelling of one CSV cell, or ``None`` if it is not a finite number.
+
+    ``parse_clipboard_tabular`` decides how a cell reads (US vs EU separators)
+    but hands back a binary64 ``float``; only the text carries the digits beyond
+    ~17 significant figures. Cells whose separators are locale-ambiguous keep the
+    plain spelling that agrees with the shared parser's reading.
+    """
+    exponent_match = _EXPONENT_SUFFIX_RE.search(raw)
+    exponent = exponent_match.group() if exponent_match else ""
+    mantissa = raw[: len(raw) - len(exponent)]
+    if "," not in mantissa and not _DOT_GROUPED_INTEGER_RE.fullmatch(mantissa):
+        candidates = [raw]
+    elif parsed is None:
+        return None
+    else:
+        candidates = [
+            mantissa.replace(",", "") + exponent,
+            mantissa.replace(".", "").replace(",", ".") + exponent,
+        ]
+    for candidate in candidates:
+        if not _PLAIN_DECIMAL_RE.fullmatch(candidate):
+            continue
+        # A plain literal is finite in mpmath even past the binary64 range,
+        # where the shared parser reports ``None`` (``1e400``).
+        if parsed is None or float(candidate) == parsed:
+            return candidate
+    return None
+
+
+def _read_xy_csv(path: Path) -> tuple[list[str], list[str]]:
     """Minimal CSV reader for the CLI: expects an ``x,y`` header and
     2 numeric columns. Uses ``shared.parsing.parse_clipboard_tabular``
     so the CSV parsing is shared with the desktop's paste flow — one
     parser to maintain.
+
+    Values come back as plain decimal text: callers build ``mp.mpf`` inside
+    the job's ``precision_guard`` so no digit is lost to binary64.
     """
     text = path.read_text(encoding="utf-8")
     from shared.parsing import parse_clipboard_tabular
 
     result = parse_clipboard_tabular(text)
     if len(result.rows) == 0:
-        raise ValueError(f"No data rows found in {path}")
+        raise ValueError(
+            _dual_msg(f"{path} 中没有数据行。", f"No data rows found in {path}")
+        )
     # Accept first two numeric columns; ignore extras.
-    xs: list[float] = []
-    ys: list[float] = []
-    for row in result.rows:
-        if len(row) < 2:
-            continue
-        x_val, y_val = row[0], row[1]
-        if x_val is None or y_val is None:
-            continue
-        xs.append(float(x_val))
-        ys.append(float(y_val))
+    xs: list[str] = []
+    ys: list[str] = []
+    for row_number, (raw_row, parsed_row) in enumerate(
+        zip(result.raw_rows, result.rows), 1
+    ):
+        raw_pair = (list(raw_row) + ["", ""])[:2]
+        if not raw_pair[0] and not raw_pair[1]:
+            continue  # blank filler row (spreadsheet exports end with ",,")
+        parsed_pair = (list(parsed_row) + [None, None])[:2]
+        values: list[str] = []
+        for column, raw, parsed in zip(("x", "y"), raw_pair, parsed_pair):
+            value = _decimal_text(raw, parsed)
+            if value is None:
+                raise ValueError(
+                    _dual_msg(
+                        f"{path}：第 {row_number} 个数据行的 {column} 值 {raw!r} 不是有限数值。",
+                        f"{path}: data row {row_number} has a non-finite or "
+                        f"non-numeric {column} value {raw!r}.",
+                    )
+                )
+            values.append(value)
+        xs.append(values[0])
+        ys.append(values[1])
     if len(xs) < 2:
         raise ValueError(
-            f"{path}: need at least 2 data rows with both x and y numeric"
+            _dual_msg(
+                f"{path}：至少需要 2 个同时含 x 和 y 数值的数据行。",
+                f"{path}: need at least 2 data rows with both x and y numeric",
+            )
         )
     return xs, ys
 
 
+def _serialize_mpf(value: object, precision: int) -> object:
+    from mpmath import mp
+
+    # str(mpf) emits only ambient-mp.dps digits, silently truncating a
+    # high-precision result; nstr at the requested precision preserves it.
+    return mp.nstr(value, precision) if hasattr(value, "_mpf_") else value
+
+
 def _run_fit(job: BatchJob) -> dict[str, object]:
     """Execute a single explicit CLI fit."""
+    from mpmath import mp
+
     from fitting import build_inverse_series_definition, build_polynomial_definition
     from fitting.auto_models import (
         fit_linear_model,
@@ -127,16 +197,21 @@ def _run_fit(job: BatchJob) -> dict[str, object]:
             "UI for this model."
         )
 
-    xs, ys = _read_xy_csv(job.data_path)
+    x_text, y_text = _read_xy_csv(job.data_path)
     with precision_guard(job.precision):
+        xs = [mp.mpf(value) for value in x_text]
+        ys = [mp.mpf(value) for value in y_text]
         fit_result = fit_linear_model(
             definition, xs, ys, precision=job.precision
         )
-
-    params = {k: float(v) for k, v in (fit_result.params or {}).items()}
-    errors = {
-        k: float(v) for k, v in (fit_result.param_errors_stat or {}).items()
-    }
+        params, errors_stat, errors_sys = (
+            {k: _serialize_mpf(v, job.precision) for k, v in (values or {}).items()}
+            for values in (
+                fit_result.params,
+                fit_result.param_errors_stat,
+                fit_result.param_errors_sys,
+            )
+        )
     return {
         "job_name": job.name,
         "operation": "fit",
@@ -146,7 +221,8 @@ def _run_fit(job: BatchJob) -> dict[str, object]:
         "n_points": len(xs),
         "precision": job.precision,
         "params": params,
-        "param_errors_stat": errors,
+        "param_errors_stat": errors_stat,
+        "param_errors_sys": errors_sys,
     }
 
 
@@ -166,25 +242,24 @@ def _run_calc(job: BatchJob) -> dict[str, object]:
     )
     from shared.precision import precision_guard
 
-    xs, ys = _read_xy_csv(job.data_path)
-    if len(ys) < 3:
+    _, y_text = _read_xy_csv(job.data_path)
+    if len(y_text) < 3:
         raise ValueError(
-            f"Job {job.name!r}: calc needs at least 3 points, got {len(ys)}"
+            f"Job {job.name!r}: calc needs at least 3 points, got {len(y_text)}"
         )
 
-    def _serialize_mpf(value: object) -> object:
-        # str(mpf) emits only ambient-mp.dps digits, silently truncating a
-        # high-precision result; nstr at the requested precision preserves it.
-        return mp.nstr(value, job.precision) if hasattr(value, "_mpf_") else value
-
-    # Wrap compute AND serialization in the precision guard so the accelerator
-    # runs at, and the limit/metadata are rendered at, the requested precision
-    # regardless of the ambient mp.dps the CLI process happens to be at.
+    # Wrap parsing, compute AND serialization in the precision guard so the
+    # CSV digits are kept, the accelerator runs at, and the limit/metadata are
+    # rendered at, the requested precision regardless of the ambient mp.dps
+    # the CLI process happens to be at.
     with precision_guard(job.precision):
+        ys = [mp.mpf(value) for value in y_text]
         config = SequenceAcceleratorConfig(precision=job.precision)
         result = apply_sequence_accelerator("wynn_epsilon", ys, config)
-        limit_text = _serialize_mpf(result.value)
-        metadata = {k: _serialize_mpf(v) for k, v in (result.metadata or {}).items()}
+        limit_text = _serialize_mpf(result.value, job.precision)
+        metadata = {
+            k: _serialize_mpf(v, job.precision) for k, v in (result.metadata or {}).items()
+        }
 
     return {
         "job_name": job.name,
@@ -230,14 +305,43 @@ def run_batch_file(config_path: Path) -> int:
             failures += 1
             continue
 
-        job.output_dir.mkdir(parents=True, exist_ok=True)
         out_path = job.output_dir / f"{job.name}.json"
-        out_path.write_text(
-            json.dumps(result, indent=2), encoding="utf-8"
-        )
+        try:
+            job.output_dir.mkdir(parents=True, exist_ok=True)
+            _write_text_atomic(out_path, json.dumps(result, indent=2))
+        except OSError as exc:
+            _logger.error(
+                "%s",
+                _dual_msg(
+                    f"作业 {job.name!r} 写入 {out_path} 失败：{exc}",
+                    f"Job {job.name!r} failed to write {out_path}: {exc}",
+                ),
+            )
+            failures += 1
+            continue
         _logger.info("  → wrote %s", out_path)
 
     return 0 if failures == 0 else 1
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    """Replace ``path`` with ``text`` without ever exposing a partial file.
+
+    The temp file sits next to the target so ``os.replace`` is an atomic
+    rename; exclusive-create ``open`` keeps the umask-derived permissions of
+    ``Path.write_text``. On any failure the previous file is left untouched.
+    """
+    tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    handle = open(tmp_path, "x", encoding="utf-8")
+    try:
+        with handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def _build_parser() -> argparse.ArgumentParser:

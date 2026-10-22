@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from mpmath import mp
+
 from shared.latex_escaping import latex_escape as _canonical_latex_escape
 from shared.error_propagation_engine import (
     apply_formula_to_data,
@@ -174,6 +176,54 @@ def _header_with_unit(label: str, unit: str | None) -> str:
     return f"{clean_label}~[\\texttt{{{_escape_latex_text(unit_text)}}}]"
 
 
+def _non_finite_math(value: object) -> str | None:
+    """Math-mode spelling of inf / -inf / NaN, or ``None`` for anything else."""
+    try:
+        number = mp.mpf(value)
+    except (TypeError, ValueError):
+        return None
+    if mp.isnan(number):
+        return "\\text{NaN}"
+    if mp.isinf(number):
+        return "-\\infty" if number < 0 else "\\infty"
+    return None
+
+
+def _uncertain_value_cell(
+    value: object,
+    sigma: object,
+    *,
+    use_dcolumn: bool,
+    latex_input_decimals: int | None,
+    is_input: bool,
+    latex_group_size: int,
+    uncertainty_digits: int | None,
+) -> str:
+    """Format one table cell; non-finite parts become a ``\\multicolumn``
+    placeholder that neither siunitx nor dcolumn tries to parse."""
+    value_math = _non_finite_math(value)
+    if value_math is not None:
+        placeholder = "NaN" if value_math == "\\text{NaN}" else f"${value_math}$"
+        return f"\\multicolumn{{1}}{{c}}{{{placeholder}}}"
+    sigma_math = _non_finite_math(sigma)
+    formatted = _format_value_for_latex_file(
+        value=value,
+        sigma=None if sigma_math is not None else sigma,
+        use_dcolumn=use_dcolumn,
+        latex_input_decimals=latex_input_decimals,
+        is_input=is_input,
+        latex_group_size=latex_group_size,
+        uncertainty_digits=uncertainty_digits,
+    )
+    if sigma_math is not None:
+        return f"\\multicolumn{{1}}{{c}}{{${formatted} \\pm {sigma_math}$}}"
+    return formatted
+
+
+def _dcolumn_measurable(cells: list[str]) -> list[str]:
+    return [cell for cell in cells if not cell.startswith("\\multicolumn")]
+
+
 def generate_error_propagation_table(
     headers: list[str],
     parsed_data: list[list[UncertainValue]],
@@ -212,9 +262,9 @@ def generate_error_propagation_table(
         for out_idx, src_idx in enumerate(header_indices):
             uncertain_value = row_data[src_idx]
             unc_digits = getattr(uncertain_value, "uncertainty_digits", None)
-            formatted_value = _format_value_for_latex_file(
-                value=uncertain_value.value,
-                sigma=uncertain_value.uncertainty,
+            formatted_value = _uncertain_value_cell(
+                uncertain_value.value,
+                uncertain_value.uncertainty,
                 use_dcolumn=use_dcolumn,
                 latex_input_decimals=precision if precision is not None else None,
                 is_input=True,
@@ -223,9 +273,9 @@ def generate_error_propagation_table(
             )
             formatted_columns[out_idx].append(formatted_value)
             column_lengths[1 + out_idx] = max(column_lengths[1 + out_idx], _string_length_hint(formatted_value))
-        result_formatted = _format_value_for_latex_file(
-            value=result.value,
-            sigma=result.uncertainty,
+        result_formatted = _uncertain_value_cell(
+            result.value,
+            result.uncertainty,
             use_dcolumn=use_dcolumn,
             latex_input_decimals=precision if precision is not None else None,
             is_input=False,
@@ -265,13 +315,13 @@ def generate_error_propagation_table(
         if use_dcolumn:
             data_formats = [
                 calculate_dcolumn_format_for_column(
-                    col_data[start_row:end_row],
+                    _dcolumn_measurable(col_data[start_row:end_row]),
                     f"data_col_{i}",
                 )
                 for i, col_data in enumerate(formatted_columns)
             ]
             result_format = calculate_dcolumn_format_for_column(
-                formatted_result_column[start_row:end_row],
+                _dcolumn_measurable(formatted_result_column[start_row:end_row]),
                 "result_col",
             )
             table_format = "c " + " ".join(data_formats) + " " + result_format
