@@ -722,7 +722,7 @@ function showModal(title, content) {
         modal.setAttribute('aria-labelledby', 'modal-title');
         modal.innerHTML = `
             <div class="modal-content">
-                <button type="button" class="modal-close" aria-label="Close">&times;</button>
+                <button type="button" class="modal-close" data-i18n-aria="help.close">&times;</button>
                 <h2 id="modal-title"></h2>
                 <div id="modal-body"></div>
             </div>
@@ -752,13 +752,16 @@ function showModal(title, content) {
                 return;
             }
             if (event.key !== 'Tab') return;
-            const focusable = [modal.querySelector('.modal-close')];
+            const focusable = Array.from(modal.querySelectorAll(
+                'button, [href], input, select, textarea, [tabindex]'
+            )).filter(el => !el.disabled && !el.hidden && el.tabIndex >= 0);
+            if (!focusable.length) return;
             const current = document.activeElement;
             const index = focusable.indexOf(current);
-            if (event.shiftKey && (index <= 0 || index < 0)) {
+            if (event.shiftKey && index <= 0) {
                 event.preventDefault();
                 focusable[focusable.length - 1].focus();
-            } else if (!event.shiftKey && index === focusable.length - 1) {
+            } else if (!event.shiftKey && (index < 0 || index === focusable.length - 1)) {
                 event.preventDefault();
                 focusable[0].focus();
             }
@@ -780,6 +783,7 @@ function showModal(title, content) {
     bodyDiv.appendChild(pre);
 
     // Show modal
+    if (window.i18nModule) window.i18nModule.applyI18n(modal);
     modal._previousActiveElement = previousActiveElement;
     modal.style.display = 'block';
     const closeButton = modal.querySelector('.modal-close');

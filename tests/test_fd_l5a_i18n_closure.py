@@ -23,9 +23,13 @@ STATIC = ROOT / "app_web" / "static"
 # key -> reason. Keys deliberately defined (or referenced) in one language only.
 ALLOWED_ONE_LANGUAGE_KEYS: dict[str, str] = {}
 
-_ATTR_RE = re.compile(r'data-i18n(?:-placeholder|-title|-aria|-alt|-value)?\s*=\s*"([^"]*)"')
+_ATTR_RE = re.compile(r"""\b(data-i18n(?:-[\w-]+)?)\s*=\s*(['"])(.*?)\2""", re.S)
 _SCRIPT_RE = re.compile(r"<script\b[^>]*>(.*?)</script>", re.S | re.I)
 _FLASH_RE = re.compile(r"""["']i18n:([A-Za-z0-9_.]+)["']""")
+_T_CALL_RE = re.compile(r"""\bt\s*\(\s*(['"])(.*?)\1""", re.S)
+_SET_ATTR_RE = re.compile(r"""\bsetAttribute\(\s*['"]data-i18n(?:-[\w-]+)?['"]\s*,\s*(['"])(.*?)\1""", re.S)
+_KEY_ASSIGN_RE = re.compile(r"\b(?:const|let|var)\s+(?:key|[A-Z_]+_KEY)\s*=\s*([^;]+)")
+_KEY_LITERAL_RE = re.compile(r"""(['"])([A-Za-z][\w]*(?:\.[\w]+)+)\1""")
 
 
 def _object_body(source: str, label: str) -> str:
@@ -65,13 +69,25 @@ def dictionary_keys(lang: str) -> list[str]:
     return re.findall(r"^\s*'([^'\\]+)'\s*:", body, re.M)
 
 
+def scan_script_keys(source: str) -> set[str]:
+    """Scan references without consulting either translation dictionary."""
+    keys = {match.group(2) for match in _T_CALL_RE.finditer(source)}
+    keys.update(match.group(2) for match in _SET_ATTR_RE.finditer(source))
+    # Keep coverage of existing calls via named key constants/conditional keys.
+    for assignment in _KEY_ASSIGN_RE.finditer(source):
+        keys.update(match.group(2) for match in _KEY_LITERAL_RE.finditer(assignment.group(1)))
+    return keys
+
+
+def scan_template_keys(source: str) -> set[str]:
+    # params is interpolation JSON and html is a rendering flag, not a key.
+    return {
+        key for attr, _quote, key in _ATTR_RE.findall(source)
+        if attr not in {"data-i18n-params", "data-i18n-html"} and "{{" not in key and "{%" not in key
+    }
+
+
 def referenced_keys() -> dict[str, set[str]]:
-    zh = set(dictionary_keys("zh"))
-    en = set(dictionary_keys("en"))
-    namespaces = sorted({key.split(".", 1)[0] for key in zh | en})
-    literal_re = re.compile(
-        r"""(['"`])((?:%s)\.[A-Za-z][A-Za-z0-9_]*)\1""" % "|".join(map(re.escape, namespaces))
-    )
     refs: dict[str, set[str]] = {}
 
     def add(key: str, where: str) -> None:
@@ -79,21 +95,35 @@ def referenced_keys() -> dict[str, set[str]]:
 
     for path in sorted(TEMPLATES.glob("*.html")):
         source = path.read_text(encoding="utf-8")
-        for key in _ATTR_RE.findall(source):
-            if "{{" not in key and "{%" not in key:
-                add(key, path.name)
+        for key in scan_template_keys(source):
+            add(key, path.name)
         for block in _SCRIPT_RE.findall(source):
-            for match in literal_re.finditer(block):
-                add(match.group(2), f"{path.name} <script>")
+            for key in scan_script_keys(block):
+                add(key, f"{path.name} <script>")
     for path in sorted(STATIC.rglob("*.js")):
         if path == I18N_JS:
             continue
-        for match in literal_re.finditer(path.read_text(encoding="utf-8")):
-            add(match.group(2), path.relative_to(STATIC).as_posix())
+        for key in scan_script_keys(path.read_text(encoding="utf-8")):
+            add(key, path.relative_to(STATIC).as_posix())
     for path in sorted((ROOT / "app_web").rglob("*.py")):
         for key in _FLASH_RE.findall(path.read_text(encoding="utf-8")):
             add(key, path.relative_to(ROOT).as_posix())
     return refs
+
+
+@pytest.mark.parametrize("key", ["newfeature.missing", "brand.nested.missing", "missing"])
+@pytest.mark.parametrize("quote", ["'", '"'])
+def test_scanner_detects_calls_missing_from_both_dictionaries(key, quote):
+    refs = scan_script_keys(f"t({quote}{key}{quote}); window.i18nModule.t({quote}{key}{quote});")
+    assert key in refs
+    assert key in refs - set(dictionary_keys("zh"))
+    assert key in refs - set(dictionary_keys("en"))
+
+
+@pytest.mark.parametrize("attribute", ["data-i18n", "data-i18n-aria", "data-i18n-custom"])
+@pytest.mark.parametrize("quote", ["'", '"'])
+def test_scanner_preserves_full_template_attribute_key(attribute, quote):
+    assert scan_template_keys(f"<button {attribute}={quote}brand.nested.missing{quote}>") == {"brand.nested.missing"}
 
 
 def test_scanner_sees_every_reference_source():
