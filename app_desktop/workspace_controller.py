@@ -15,6 +15,7 @@ from app_desktop.fitting_input_normalization import (
     normalize_parameter_rows,
 )
 from app_desktop.workers_core import _READ_FALLBACK_ENCODINGS
+from app_desktop.workspace_fit_options import restore_fitting_option_checkboxes
 from datalab_core.fitting_comparison import (
     build_fitting_comparison_result_snapshot,
     render_fitting_comparison_snapshot_outputs,
@@ -1012,12 +1013,7 @@ def apply_fitting_config_to_window(window: Any, config: Mapping[str, Any]) -> No
         getattr(window, "fit_comparison_candidates_edit", None),
         str(fitting.get("comparison_candidates") or ""),
     )
-    checkbox = getattr(window, "fit_weighted_checkbox", None)
-    if checkbox is not None and hasattr(checkbox, "setChecked"):
-        checkbox.setChecked(bool(fitting.get("weighted", False)))
-    mcmc_refine = getattr(window, "fit_mcmc_refine", None)
-    if mcmc_refine is not None and hasattr(mcmc_refine, "setChecked"):
-        mcmc_refine.setChecked(bool(fitting.get("mcmc_refine", False)))
+    restore_fitting_option_checkboxes(window, fitting)
     _restore_variable_rows(window, fitting.get("variables"))
     if hasattr(window, "custom_constraints_checkbox"):
         window.custom_constraints_checkbox.setChecked(bool(fitting.get("constraints_enabled", False)))
@@ -1190,6 +1186,7 @@ def _capture_config(window: Any) -> dict[str, Any]:
             "target_column": _text(getattr(window, "fit_target_edit", None), "B"),
             "weighted": _checked(getattr(window, "fit_weighted_checkbox", None)),
             "mcmc_refine": _checked(getattr(window, "fit_mcmc_refine", None)),
+            "scale_errors_by_reduced_chi2": _checked(getattr(window, "fit_scale_errors_checkbox", None)),
             "variables": _variable_rows(window),
             "constraints_enabled": _checked(getattr(window, "custom_constraints_checkbox", None)),
             "parameter_rows": _param_rows(window),
@@ -1950,6 +1947,7 @@ def _restore_workspace_contents(window: Any, manifest: dict[str, Any], attachmen
         window.fit_comparison_candidates_edit.setPlainText(str(fitting.get("comparison_candidates") or ""))
     if hasattr(window, "fit_target_edit"):
         window.fit_target_edit.setText(str(fitting.get("target_column") or ""))
+    restore_fitting_option_checkboxes(window, fitting)
     units = fitting.get("units")
     setattr(window, "fit_units_config", units if isinstance(units, Mapping) else None)
     _restore_display_units_controls(window, "fit", units, include_constants=True, include_parameters=True)

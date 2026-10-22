@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import mpmath as mp
@@ -35,6 +35,16 @@ def covariance_scale_factor(mode: str, chi2: mp.mpf, dof: int) -> mp.mpf:
 def uses_known_sigma(mode: str) -> bool:
     """AIC/BIC use the known-sigma (chi^2) likelihood exactly when errors are absolute."""
     return mode == ERROR_SCALING_ABSOLUTE_SIGMA
+
+
+ERROR_SCALING_NOTE_ZH = "参数误差已按 √χ²_red 缩放"
+ERROR_SCALING_NOTE_EN = "Parameter errors scaled by √χ²_red"
+ERROR_SCALING_NOTE_LATEX = r"Parameter errors scaled by $\sqrt{\chi^2_{\mathrm{red}}}$."
+
+
+def errors_scaled_by_reduced_chi2(details: object) -> bool:
+    """True when a fit result's details record the sqrt(chi^2_red) rescaling."""
+    return isinstance(details, Mapping) and details.get("error_scaling") == ERROR_SCALING_REDUCED_CHI2
 
 
 @dataclass(frozen=True)

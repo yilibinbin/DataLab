@@ -831,6 +831,7 @@ class ExtrapolationWindow(
             "caption_checkbox",
             "fit_weighted_checkbox",
             "fit_mcmc_refine",
+            "fit_scale_errors_checkbox",
             "custom_constraints_checkbox",
             "implicit_constraints_checkbox",
             "stats_sample_checkbox",

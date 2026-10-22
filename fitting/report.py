@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from mpmath import mp
+
+from shared.bilingual import _dual_msg
+from shared.fitting_uncertainty import (
+    ERROR_SCALING_NOTE_EN,
+    ERROR_SCALING_NOTE_ZH,
+    errors_scaled_by_reduced_chi2,
+)
 
 from .hp_fitter import FitResult
 
@@ -37,6 +46,11 @@ def summarize_fit_result(result: FitResult) -> str:
         ]
     )
     details = result.details or {}
+    if errors_scaled_by_reduced_chi2(details):
+        lines.append(_dual_msg(ERROR_SCALING_NOTE_ZH, ERROR_SCALING_NOTE_EN))
+    mcmc = details.get("mcmc_refinement")
+    if isinstance(mcmc, Mapping) and mcmc.get("seed") is not None:
+        lines.append(_dual_msg(f"MCMC 随机种子 = {mcmc['seed']}", f"MCMC seed = {mcmc['seed']}"))
     solver = details.get("optimizer_backend") or details.get("optimizer")
     if solver:
         lines.append(f"Solver = {solver}")

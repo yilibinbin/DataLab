@@ -54,7 +54,11 @@ from .common import (
     _norm_token,
     _parse_int,
 )
-from shared.fitting_uncertainty import fit_uncertainty_policy
+from shared.fitting_uncertainty import (
+    ERROR_SCALING_NOTE_LATEX,
+    errors_scaled_by_reduced_chi2,
+    fit_uncertainty_policy,
+)
 from shared.uncertainty import parse_uncertainty_format
 from datalab_latex.latex_tables_fitting import build_fitting_comparison_latex_block
 
@@ -384,6 +388,7 @@ def _generate_fitting_latex(
     model_expression: object | None = None,
     diagnostic_entries: list[tuple[str, str]] | None = None,
     diagnostic_warnings: list[str] | None = None,
+    errors_scaled: bool = False,
 ) -> str:
     """
     Generate LaTeX document for fitting results.
@@ -395,6 +400,7 @@ def _generate_fitting_latex(
         use_dcolumn: Whether to use dcolumn package for alignment
         caption: Optional table caption
         latex_precision: Precision for LaTeX formatting
+        errors_scaled: Parameter errors were rescaled by sqrt(chi^2_red); noted in the output
 
     Returns:
         LaTeX document as string
@@ -486,7 +492,9 @@ def _generate_fitting_latex(
         ).rstrip("\n")
     )
 
-    _table_caption = caption if caption else f"Fitting Results: {latex_escape(best_label)}"
+    _table_caption = caption if caption else ""
+    def _table_title(suffix: str) -> str:
+        return f"{_table_caption} — {suffix}" if _table_caption else suffix
 
     lines.extend(
         [
@@ -503,6 +511,9 @@ def _generate_fitting_latex(
     if formula_summary is not None:
         lines.append("")
         lines.append(f"Formula: {formula_summary}")
+    if errors_scaled:
+        lines.append("")
+        lines.append(ERROR_SCALING_NOTE_LATEX)
     lines.append("")
 
     # Parameters table
@@ -540,7 +551,7 @@ def _generate_fitting_latex(
             [
                 "\\begin{table}[!ht]",
                 "\\centering",
-                "\\caption{Fitted Parameters}",
+                f"\\caption{{{latex_escape(_table_title('Fitted Parameters'))}}}",
                 f"\\begin{{tabular}}{{{col_spec}}}",
                 "\\toprule",
                 "Parameter & \\multicolumn{1}{c}{value} \\\\",
@@ -601,7 +612,7 @@ def _generate_fitting_latex(
             [
                 "\\begin{table}[!ht]",
                 "\\centering",
-                "\\caption{Goodness of Fit Metrics}",
+                f"\\caption{{{latex_escape(_table_title('Goodness of Fit Metrics'))}}}",
                 f"\\begin{{tabular}}{{{col_spec}}}",
                 "\\toprule",
                 "Metric & \\multicolumn{1}{c}{Value} \\\\",
@@ -634,7 +645,7 @@ def _generate_fitting_latex(
                 "",
                 "\\begin{table}[!ht]",
                 "\\centering",
-                "\\caption{Fitting Diagnostics}",
+                f"\\caption{{{latex_escape(_table_title('Fitting Diagnostics'))}}}",
                 f"\\begin{{tabular}}{{{col_spec}}}",
                 "\\toprule",
                 "Diagnostic & \\multicolumn{1}{c}{Value} \\\\",
@@ -747,6 +758,7 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
     pade_m = _parse_int(form.get("fit_pade_m")) or 1
     pade_n = _parse_int(form.get("fit_pade_n")) or 1
     use_weights = _is_checked(form, "fit_weighted", False)
+    scale_errors_by_reduced_chi2 = _is_checked(form, "fit_scale_errors", False)
     refine_with_mcmc = _is_checked(form, "fit_mcmc_refine", False)
     target_column = (form.get("fit_target_column") or "").strip()
     x_column = (form.get("fit_x_column") or "").strip()
@@ -836,6 +848,7 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
                 precision_digits=mp_precision,
                 uncertainty_digits=result_digits,
                 request_id="web-fitting-comparison",
+                scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
             )
             core_result = run_fitting_comparison(request)
         if core_result.status is not ResultStatus.SUCCEEDED:
@@ -1059,6 +1072,7 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
             pade_n=pade_n,
             weighted=use_weights,
             refine_with_mcmc=refine_with_mcmc,
+            scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
             label=best_label,
             weights=fit_weights,
             precision_digits=mp_precision,
@@ -1119,6 +1133,7 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
         model_expression=expression_for_latex,
         diagnostic_entries=diagnostic_latex_entries,
         diagnostic_warnings=diagnostic_latex_warnings,
+        errors_scaled=bool(fit_res is not None and errors_scaled_by_reduced_chi2(fit_res.details)),
     )
 
     pdf_b64 = None

@@ -70,7 +70,13 @@
           <input type="checkbox" name="fit_mcmc_refine" value="1" {% if fit_mcmc_refine %}checked{% endif %}>
           <span data-i18n="fit.mcmcRefineCheckbox">MCMC 精修（多项式/反幂）</span>
         </label>
+        <label class="checkbox inline" data-i18n-title="fit.scaleErrorsTooltip" title="仅对加权拟合有效。默认把 σ 当作已知绝对误差（协方差 (JᵀWJ)⁻¹）；勾选后再乘以 χ²/dof。">
+          <input type="checkbox" id="fit_scale_errors" name="fit_scale_errors" value="1" {% if request.form.get('fit_scale_errors') %}checked{% endif %}>
+          <span data-i18n="fit.scaleErrorsCheckbox">按 √χ²_red 缩放参数误差</span>
+        </label>
+        <button type="button" class="help-btn" id="fit_scale_errors_help_btn" data-help-section="fitting_options" data-help-key="scale_errors_by_reduced_chi2" data-i18n-title="fit.scaleErrorsHelpBtn" data-i18n-aria="fit.scaleErrorsHelpBtn" title="误差口径说明" aria-label="误差口径说明" aria-controls="fit_scale_errors_help" aria-expanded="false">?</button>
       </div>
+      <div class="hint" id="fit_scale_errors_help" style="white-space: pre-wrap;" hidden></div>
       <label class="field-label" for="fit_mode" data-i18n="fit.modeLabel">拟合模式</label>
       {% set mode = fit_mode or 'polynomial' %}
       <select id="fit_mode" name="fit_mode">
@@ -492,6 +498,41 @@
     if (fitModeSelect) {
       fitModeSelect.addEventListener('change', (e) => toggleFitBlocks(e.target.value));
       toggleFitBlocks(fitModeSelect.value || '{{ fit_mode or "polynomial" }}');
+    }
+
+    // The √χ²_red scaling option only applies to weighted fits.
+    const fitWeightedBox = document.querySelector('input[name="fit_weighted"]');
+    const fitScaleErrorsBox = document.getElementById('fit_scale_errors');
+    function syncScaleErrorsEnabled() {
+      if (fitWeightedBox && fitScaleErrorsBox) fitScaleErrorsBox.disabled = !fitWeightedBox.checked;
+    }
+    if (fitWeightedBox) fitWeightedBox.addEventListener('change', syncScaleErrorsEnabled);
+    syncScaleErrorsEnabled();
+
+    // Help text comes from shared/help_specs.json via /api/help_specs (same source as desktop).
+    const fitScaleHelpBtn = document.getElementById('fit_scale_errors_help_btn');
+    const fitScaleHelpBox = document.getElementById('fit_scale_errors_help');
+    if (fitScaleHelpBtn && fitScaleHelpBox) {
+      fitScaleHelpBtn.addEventListener('click', async () => {
+        if (!fitScaleHelpBox.hidden) {
+          fitScaleHelpBox.hidden = true;
+          fitScaleHelpBtn.setAttribute('aria-expanded', 'false');
+          return;
+        }
+        const lang = (window.i18nModule && window.i18nModule.getLang) ? window.i18nModule.getLang() : 'zh';
+        let content = '';
+        try {
+          const response = await fetch(`/api/help_specs?lang=${encodeURIComponent(lang)}`);
+          const data = response.ok ? await response.json() : {};
+          const section = (data && data[fitScaleHelpBtn.dataset.helpSection]) || {};
+          content = (section[fitScaleHelpBtn.dataset.helpKey] || {}).content || '';
+        } catch (e) {
+          console.warn('Help load failed:', e);
+        }
+        fitScaleHelpBox.textContent = content;
+        fitScaleHelpBox.hidden = !content;
+        fitScaleHelpBtn.setAttribute('aria-expanded', content ? 'true' : 'false');
+      });
     }
 
     const fitCsvBtn = document.getElementById('fit-csv-download-btn');

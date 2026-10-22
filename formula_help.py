@@ -192,3 +192,12 @@ def get_method_name(method_key: str, lang: str = "zh") -> str:
 def get_method_parameters(method_key: str) -> list[dict[str, object]]:
     """Get parameter definitions for a method."""
     return _method_parameters(method_key)
+
+
+def get_fitting_option_help(option_key: str, lang: str = "zh") -> dict[str, str]:
+    """Get the localized ``{"title", "content"}`` help of a fitting option."""
+    specs = _load_help_specs()
+    option = _as_dict(_as_dict(specs.get("fitting_options")).get(option_key))
+    normalized_lang = _normalize_lang(lang)
+    block = _as_dict(option.get(normalized_lang)) or _as_dict(option.get("zh"))
+    return {"title": str(block.get("title", "")), "content": str(block.get("content", ""))}

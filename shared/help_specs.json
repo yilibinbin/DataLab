@@ -126,5 +126,17 @@
         "use_cases": "Quick extrapolation, testing purposes."
       }
     }
+  },
+  "fitting_options": {
+    "scale_errors_by_reduced_chi2": {
+      "zh": {
+        "title": "按 √χ²_red 缩放参数误差",
+        "content": "仅在勾选“统计误差加权”（使用测量不确定度 σ 加权）时生效。\n\n默认（不勾选）：绝对 σ 口径\n  • 权重 W = 1/σ²，参数协方差 = (JᵀWJ)⁻¹，不乘 χ²/dof。\n  • 认为 σ 是已知的真实测量误差：数据完美落在曲线上（χ² = 0）时，参数误差仍由 σ 决定，不会变成 0。\n  • AIC = χ² + 2k，BIC = χ² + k·ln n（省略与模型无关的常数）。\n  • 与 SciPy curve_fit(absolute_sigma=True)、ROOT/Minuit 和 PDG 的惯例一致。\n\n勾选：相对权重口径\n  • 参数协方差 = (JᵀWJ)⁻¹ · χ²/dof，相当于把参数误差乘以 √χ²_red。\n  • 适用于 σ 只代表各点的相对精度、整体尺度未知或可疑的情况（例如 χ²_red 明显偏离 1 时）。\n  • AIC/BIC 使用由残差估计噪声的 n·ln(χ²/n) 形式。\n\n不加权拟合：始终用残差估计噪声，协方差 = (JᵀJ)⁻¹ · χ²/dof，本选项不起作用。\n\n同一次模型比较中的所有候选模型使用同一口径；使用缩放时报告会注明“参数误差已按 √χ²_red 缩放”。"
+      },
+      "en": {
+        "title": "Scale parameter errors by √χ²_red",
+        "content": "Only applies when \"Statistical weighting (sigma)\" is enabled (weights from the measurement uncertainties σ).\n\nDefault (unchecked): absolute σ\n  • Weights W = 1/σ², parameter covariance = (JᵀWJ)⁻¹, not multiplied by χ²/dof.\n  • σ is treated as the known measurement error: a perfect fit (χ² = 0) still reports parameter errors set by σ instead of zero.\n  • AIC = χ² + 2k, BIC = χ² + k·ln n (model-independent constants omitted).\n  • Matches SciPy curve_fit(absolute_sigma=True), ROOT/Minuit and PDG conventions.\n\nChecked: relative weights\n  • Parameter covariance = (JᵀWJ)⁻¹ · χ²/dof, i.e. parameter errors are multiplied by √χ²_red.\n  • Use it when σ only gives the relative precision of the points and its overall scale is unknown or doubtful (e.g. χ²_red far from 1).\n  • AIC/BIC use the n·ln(χ²/n) form with the noise estimated from the residuals.\n\nUnweighted fits always estimate the noise from the residuals (covariance = (JᵀJ)⁻¹ · χ²/dof); this option has no effect there.\n\nAll candidates of one model comparison use the same convention; reports state \"Parameter errors scaled by √χ²_red\" when scaling is used."
+      }
+    }
   }
 }

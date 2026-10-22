@@ -38,6 +38,7 @@ from shared.ui_schema import (
 # Import help text from shared formula_help module
 from formula_help import (
     EXTRAPOLATION_METHODS,  # noqa: F401 - preserve module-level compatibility
+    get_fitting_option_help,
     get_function_help,
     get_function_tooltip,
     get_method_description,
@@ -522,6 +523,14 @@ FITTING_MODEL_FIELD = select_field(
     tooltip_zh="选择曲线拟合模型。",
     tooltip_en="Choose the curve fitting model.",
 )
+FITTING_SCALE_ERRORS_FIELD = checkbox_field(
+    key="fitting.scale_errors_by_reduced_chi2",
+    label_zh="按 √χ²_red 缩放参数误差",
+    label_en="Scale parameter errors by √χ²_red",
+    default_value=False,
+    tooltip_zh="仅对加权拟合有效。默认把 σ 当作已知绝对误差（协方差 (JᵀWJ)⁻¹）；勾选后再乘以 χ²/dof。",
+    tooltip_en="Weighted fits only. By default σ is treated as the known absolute error (covariance (JᵀWJ)⁻¹); when checked it is also multiplied by χ²/dof.",
+)
 ROOT_FORMULA_FIELD = textarea_field(
     key="root_solving.equation",
     label_zh="方程：",
@@ -782,7 +791,7 @@ DESKTOP_FORM_SECTIONS: dict[str, FormSectionSpec] = {
         key="fitting",
         title_zh="曲线拟合",
         title_en="Curve fitting",
-        fields=[FITTING_MODEL_FIELD],
+        fields=[FITTING_MODEL_FIELD, FITTING_SCALE_ERRORS_FIELD],
     ),
     "root_solving": form_section(
         key="root_solving",
@@ -1123,6 +1132,9 @@ __all__ = [
     "ERROR_FORMULA_FIELD",
     "ERROR_FORMULA_SPEC",
 
+    # Fitting options
+    "FITTING_SCALE_ERRORS_FIELD",
+
     # Desktop registries
     "DESKTOP_FORM_SECTIONS",
     "DESKTOP_RESULT_VIEWS",
@@ -1142,6 +1154,7 @@ __all__ = [
     "validate_method_parameters",
 
     # Re-export from formula_help for convenience
+    "get_fitting_option_help",
     "get_function_help",
     "get_function_tooltip",
     "get_method_description",

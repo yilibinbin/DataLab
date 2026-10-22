@@ -54,6 +54,7 @@ class DirectFitInput:
     custom_constants: Mapping[str, str] | None = None
     refine_with_mcmc: bool = False
     scale_errors_by_reduced_chi2: bool = False
+    mcmc_seed: int | None = None
 
 
 @dataclass(frozen=True)
