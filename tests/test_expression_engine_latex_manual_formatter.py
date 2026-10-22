@@ -23,11 +23,11 @@ def test_manual_latex_formatter_does_not_replace_pi_inside_identifiers() -> None
 
 
 def test_manual_latex_formatter_uses_standard_abs_bars() -> None:
-    rendered = format_latex_formula("abs(x)")
+    rendered = format_latex_formula("Abs(x)")
     assert rendered in {"\\left|x\\right|", "\\left|{x}\\right|"}
     assert "\\abs" not in rendered
 
 
-def test_latex_formatter_uses_sympy_for_nested_fraction_output() -> None:
-    rendered = format_latex_formula("sqrt(x)/(a+b)")
+def test_latex_formatter_uses_ast_for_nested_fraction_output() -> None:
+    rendered = format_latex_formula("Sqrt(x)/(a+b)")
     assert "\\frac{\\sqrt{x}}{a + b}" in rendered

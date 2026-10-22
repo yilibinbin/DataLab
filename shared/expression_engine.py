@@ -193,7 +193,37 @@ def _parse_validated_expression(expression: str) -> tuple[ast.AST, str]:
             )
         )
 
+    _validate_expression_ast(tree.body)
     return tree.body, expr
+
+
+def _validate_expression_ast(root: ast.AST) -> None:
+    """Check syntax without evaluating numbers, variables, or functions."""
+    for node in ast.walk(root):
+        if isinstance(node, ast.Attribute):
+            raise ValueError(_dual_msg("不支持的属性访问。", "Attribute access is not supported."))
+        elif isinstance(node, ast.Constant):
+            if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
+                raise ValueError(_dual_msg("不支持的常量类型。", "Unsupported constant type."))
+        elif isinstance(node, ast.Call):
+            if not isinstance(node.func, ast.Name) or node.func.id not in _ALLOWED_FUNCTIONS:
+                raise ValueError(_dual_msg("不支持的函数调用。", "Unsupported function call."))
+            if node.keywords:
+                raise ValueError(_dual_msg("不支持带关键字参数的函数。", "Keyword arguments are not supported."))
+        elif isinstance(node, (ast.Name, ast.Load, ast.BinOp, ast.UnaryOp)):
+            continue
+        elif type(node) in _BINARY_OPERATORS or type(node) in _UNARY_OPERATORS:
+            continue
+        else:
+            raise ValueError(_dual_msg(
+                f"不支持的语法节点: {type(node).__name__}",
+                f"Unsupported syntax node: {type(node).__name__}",
+            ))
+
+
+def parse_validated_expression(expression: str) -> tuple[ast.AST, str]:
+    """Return the engine's validated AST and source; callers must not mutate it."""
+    return _parse_validated_expression(expression)
 
 
 def safe_eval(expression: str, var_dict: dict[str, object]) -> Any:

@@ -9,7 +9,9 @@ import re
 from typing import Final
 
 from shared.formula_mathtext_png import render_mathtext_png as _render_mathtext_png
-from shared.formula_latex_export import FUNCTION_LATEX_MAP, _FUNCTION_ALIASES, expression_to_latex
+from shared.formula_latex_export import (
+    FUNCTION_LATEX_MAP, _FUNCTION_ALIASES, _render_function, expression_to_latex,
+)
 
 
 class InputLanguage(str, Enum):
@@ -385,6 +387,20 @@ def _convert_expression(
     allow_python: bool = True,
 ) -> str:
     text = expression
+    # Complete compute expressions use the same structural renderer as export.
+    call_delimiters = ("[" if allow_mathematica else "") + ("(" if allow_python else "")
+    incompatible_calls = (
+        (not allow_mathematica and re.search(r"\b\w+\s*\[", text))
+        or (not allow_python and re.search(r"\b\w+\s*\(", text))
+    )
+    if not incompatible_calls and re.search(
+        r"\b(?:Power|BesselJ|BesselY|PolyLog|Hyp0f1|Hyp1f1|Hyp2f1|Log10)\s*["
+        + re.escape(call_delimiters) + "]", text,
+    ):
+        try:
+            return expression_to_latex(text)
+        except ValueError:
+            pass  # Model symbols/fragments keep the permissive preview path.
     text = re.sub(r"(?<!\\)\bPi\b", r"\\pi", text, flags=re.IGNORECASE)
     if allow_mathematica:
         text = _convert_mathematica_functions(text, allow_python=allow_python)
@@ -408,45 +424,53 @@ def _find_matching_delimiter(expr: str, start: int, *, open_char: str, close_cha
     return -1
 
 
+def _split_preview_arguments(source: str) -> list[str]:
+    """Split source arguments at top-level commas, before any LaTeX conversion."""
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for index, char in enumerate(source):
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(source[start:index].strip())
+            start = index + 1
+    parts.append(source[start:].strip())
+    return parts
+
+
+def _preview_function(name: str, source: str, *, allow_mathematica: bool, allow_python: bool) -> str:
+    canonical = _FUNCTION_ALIASES.get(name.lower())
+    args = [
+        _convert_expression(part, allow_mathematica=allow_mathematica, allow_python=allow_python)
+        for part in _split_preview_arguments(source)
+    ]
+    if canonical is not None:
+        return _render_function(canonical, args).text
+    body = ", ".join(args)
+    return rf"{_escape_identifier(name)}\left({body}\right)"
+
+
 def _convert_mathematica_functions(text: str, *, allow_python: bool = True) -> str:
-    pattern = re.compile(r"\b([A-Za-z][A-Za-z0-9_]*)\s*\[([^\[\]]+)\]")
-
-    def repl(match: re.Match[str]) -> str:
-        name = match.group(1)
-        body = _convert_expression(
-            match.group(2),
-            allow_mathematica=True,
-            allow_python=allow_python,
-        )
-        canonical = _FUNCTION_ALIASES.get(name.lower())
-        func = FUNCTION_LATEX_MAP.get(canonical, "") if canonical else ""
-        if canonical in {"BesselJ", "BesselY"}:
-            parts = [part.strip() for part in body.split(",", 1)]
-            if len(parts) == 2:
-                return f"{func}_{{{parts[0]}}}({parts[1]})"
-        if canonical == "PolyLog":
-            parts = [part.strip() for part in body.split(",", 1)]
-            if len(parts) == 2:
-                return rf"\operatorname{{Li}}_{{{parts[0]}}}({parts[1]})"
-        if canonical == "Power":
-            parts = [part.strip() for part in body.split(",", 1)]
-            if len(parts) == 2:
-                return rf"{{{parts[0]}}}^{{{parts[1]}}}"
-        if canonical is None:
-            return f"{_escape_identifier(name)}\\left({body}\\right)"
-        if name.lower() == "sqrt":
-            return rf"\sqrt{{{body}}}"
-        if name.lower() == "abs":
-            return rf"\left|{body}\right|"
-        if not func:
-            return f"{_escape_identifier(name)}\\left({body}\\right)"
-        return rf"{func}\left({body}\right)"
-
-    previous = None
-    while previous != text:
-        previous = text
-        text = pattern.sub(repl, text)
-    return text
+    # Scan outer calls first so nested commas remain associated with their call.
+    pattern = re.compile(r"\b([A-Za-z][A-Za-z0-9_]*)\s*\[")
+    out: list[str] = []
+    cursor = 0
+    while match := pattern.search(text, cursor):
+        start = match.end() - 1
+        end = _find_matching_delimiter(text, start, open_char="[", close_char="]")
+        if end == -1:
+            break
+        out.append(text[cursor:match.start()])
+        out.append(_preview_function(
+            match.group(1), text[start + 1:end],
+            allow_mathematica=True, allow_python=allow_python,
+        ))
+        cursor = end + 1
+    out.append(text[cursor:])
+    return "".join(out)
 
 
 def _convert_python_functions(text: str, *, allow_mathematica: bool = True) -> str:
@@ -472,18 +496,10 @@ def _convert_python_functions(text: str, *, allow_mathematica: bool = True) -> s
         if lower_name in _FUNCTION_NAMES and j < len(text) and text[j] == "(":
             end = _find_matching_delimiter(text, j, open_char="(", close_char=")")
             if end != -1:
-                body = _convert_expression(
-                    text[j + 1 : end],
-                    allow_mathematica=allow_mathematica,
-                    allow_python=True,
-                )
-                command = _FUNCTION_NAMES[lower_name]
-                if lower_name == "sqrt":
-                    out.append(rf"{command}{{{body}}}")
-                elif lower_name == "abs":
-                    out.append(rf"\left|{body}\right|")
-                else:
-                    out.append(rf"{command}\left({body}\right)")
+                out.append(_preview_function(
+                    name, text[j + 1:end],
+                    allow_mathematica=allow_mathematica, allow_python=True,
+                ))
                 i = end + 1
                 continue
 
@@ -617,7 +633,7 @@ def _is_identifier(value: str) -> bool:
 def _format_latex_formula_sympy(formula_str: str) -> str:
     """Compatibility name for the former SymPy formatter.
 
-    The implementation is now the tokenizer-based whitelist converter shared by
+    The implementation now uses the validated expression-engine AST shared by
     preview and export paths; no dynamic Python evaluation is involved.
     """
     return expression_to_latex(formula_str, language="datalab")
