@@ -176,10 +176,6 @@ class ConstantsEditor(QWidget):
         self.checkbox.setToolTip(text)
         set_accessible_description(self.checkbox, text)
         self.help_button.setToolTip(text)
-        if any("\u4e00" <= char <= "\u9fff" for char in text):
-            self.help_button.setAccessibleName("常数帮助")
-        else:
-            self.help_button.setAccessibleName("Constants help")
         self.help_button.setAccessibleDescription(text)
         self.table_view.setToolTip(text)
         set_accessible_description(self.table_view, text)

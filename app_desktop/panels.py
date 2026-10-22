@@ -911,6 +911,12 @@ def build_left_panel(self):
 
     from app_desktop.constants_editor import ConstantsEditor
     self.input_constants_editor = ConstantsEditor(min_rows=1, checked=False, numeric_mode="uncertainty")
+    from app_desktop.views.helpers import configure_help_button
+    configure_help_button(
+        self, self.input_constants_editor.help_button,
+        name_zh="帮助：常数", name_en="Help: constants",
+        description_zh="打开常数设置帮助", description_en="Open constants help",
+    )
     self.input_constants_editor.set_embedded_in_workbench(True)
     self.input_section_layout.addWidget(self.input_constants_editor)
 

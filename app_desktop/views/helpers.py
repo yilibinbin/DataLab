@@ -131,6 +131,8 @@ def _unit_editor(
     owner: Any,
     *,
     schema_key: str,
+    name_zh: str,
+    name_en: str,
     tooltip_zh: str,
     tooltip_en: str,
 ) -> ConstantsEditor:
@@ -142,10 +144,11 @@ def _unit_editor(
         en_headers=("Symbol", "Unit"),
     )
     editor.setToolTip(_translate_owner(owner, tooltip_zh, tooltip_en))
-    editor.help_button.setAccessibleName(_translate_owner(owner, "帮助：单位常数", "Help: unit constants"))
-    editor.help_button.setAccessibleDescription(_translate_owner(owner, tooltip_zh, tooltip_en))
-    owner._register_text(editor.help_button, "帮助：单位常数", "Help: unit constants", "setAccessibleName")
-    owner._register_text(editor.help_button, tooltip_zh, tooltip_en, "setAccessibleDescription")
+    configure_help_button(
+        owner, editor.help_button,
+        name_zh=name_zh, name_en=name_en,
+        description_zh=tooltip_zh, description_en=tooltip_en,
+    )
     editor.setProperty("datalab_schema_key", schema_key)
     owner._register_text(editor, tooltip_zh, tooltip_en, "setToolTip")
     apply_equal_column_stretch(editor.table_view)
@@ -225,6 +228,8 @@ def make_display_unit_controls(
     inputs_editor = _unit_editor(
         owner,
         schema_key=f"{schema_prefix}.units.inputs",
+        name_zh="帮助：输入单位",
+        name_en="Help: input units",
         tooltip_zh=input_tooltip_zh,
         tooltip_en=input_tooltip_en,
     )
@@ -238,6 +243,8 @@ def make_display_unit_controls(
         constants_editor = _unit_editor(
             owner,
             schema_key=f"{schema_prefix}.units.constants",
+            name_zh="帮助：常数单位",
+            name_en="Help: constant units",
             tooltip_zh=constants_tooltip_zh,
             tooltip_en=constants_tooltip_en,
         )
@@ -251,6 +258,8 @@ def make_display_unit_controls(
         parameters_editor = _unit_editor(
             owner,
             schema_key=f"{schema_prefix}.units.parameters",
+            name_zh="帮助：参数单位",
+            name_en="Help: parameter units",
             tooltip_zh=parameters_tooltip_zh,
             tooltip_en=parameters_tooltip_en,
         )
