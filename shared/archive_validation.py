@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import posixpath
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
@@ -112,6 +112,31 @@ def validate_archive_members(
         normalized[name] = info
 
     return normalized
+
+
+def validate_exact_archive_members(
+    member_names: Iterable[str],
+    declared_paths: Iterable[str],
+    *,
+    fixed_members: Collection[str] = ("manifest.json",),
+    unlisted_error: str = "unlisted attachment: {name}",
+    missing_error: str = "missing attachment: {name}",
+) -> None:
+    """Require the archive members to equal the manifest-declared paths.
+
+    ``fixed_members`` (the manifest itself) are format-mandated and excluded from
+    the comparison. An undeclared member is rejected rather than ignored: a
+    reader that drops it would silently delete it on the next save.
+    """
+
+    archive_paths = set(member_names).difference(fixed_members)
+    declared = set(declared_paths)
+    extra = archive_paths.difference(declared)
+    if extra:
+        raise ArchiveValidationError(unlisted_error.format(name=sorted(extra)[0]))
+    missing = declared.difference(archive_paths)
+    if missing:
+        raise ArchiveValidationError(missing_error.format(name=sorted(missing)[0]))
 
 
 def validate_archive_payloads(
