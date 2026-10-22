@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from app_desktop.detected_rows_table import DetectedRowsTable
-from app_desktop.formula_preview import open_formula_preview_dialog
+from app_desktop.formula_preview import equation_preview_rows, open_formula_preview_dialog
 from app_desktop.schema_widgets import make_editor_header
 from app_desktop.ui_schema_binder import bind_choices, bind_field
 from app_desktop.ui_schema_runtime import register_schema_text_refresh
@@ -244,21 +244,13 @@ def build_root_solving_mode_view(owner: Any) -> QGroupBox:
 
 
 def open_root_formula_preview(owner: Any) -> None:
-    lines = [
-        line.strip()
-        for line in owner.root_equations_edit.toPlainText().splitlines()
-        if line.strip()
-    ]
-    if not lines:
-        expression = ""
-        lhs = "F"
-    elif len(lines) == 1:
-        expression = lines[0]
-        lhs = "F"
+    rows = equation_preview_rows(owner.root_equations_edit.toPlainText())
+    if not rows:
+        open_formula_preview_dialog(owner, "", "F")
+    elif len(rows) == 1:
+        open_formula_preview_dialog(owner, *rows[0])
     else:
-        expression = "\n".join(lines)
-        lhs = "F_i"
-    open_formula_preview_dialog(owner, expression, lhs)
+        open_formula_preview_dialog(owner, formulas=rows)
 
 
 def _bind_root_schema_fields(

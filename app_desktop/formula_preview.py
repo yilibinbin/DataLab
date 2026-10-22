@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
+from dataclasses import replace
 from typing import Final, cast
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QBuffer, QIODevice, Qt
+from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -30,6 +32,7 @@ from app_desktop.theme import (
     formula_preview_error_surface_style,
     formula_preview_source_edit_style,
     formula_preview_surface_style,
+    formula_preview_text_color,
 )
 
 _IDENTIFIER_RE: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -45,19 +48,20 @@ class FormulaPreviewLabel(QLabel):
         configure_formula_preview_label(self, constrain_size=True)
         self._preview_expression = ""
         self._preview_lhs: str | None = None
+        self._preview_formulas: Sequence[tuple[str, str | None]] | None = None
 
     def set_preview_source(self, expression: str, lhs: str | None) -> None:
         self._preview_expression = expression
         self._preview_lhs = lhs
+        self._preview_formulas = None
 
     def mousePressEvent(self, event) -> None:  # type: ignore[no-untyped-def]
         if event.button() != Qt.MouseButton.LeftButton or not self._preview_expression.strip():
             super().mousePressEvent(event)
             return
+        kwargs = {"formulas": self._preview_formulas} if self._preview_formulas is not None else {}
         dialog = FormulaPreviewDialog(
-            self,
-            expression=self._preview_expression,
-            lhs=self._preview_lhs,
+            self, expression=self._preview_expression, lhs=self._preview_lhs, **kwargs
         )
         dialog.exec()
 
@@ -69,12 +73,15 @@ class FormulaPreviewDialog(QDialog):
         self,
         parent: QWidget | None = None,
         *,
-        expression: str,
+        expression: str = "",
         lhs: str | None = None,
+        formulas: Sequence[tuple[str, str | None]] | None = None,
     ) -> None:
         super().__init__(parent)
-        self.expression = expression or ""
+        self.formulas = tuple(formulas) if formulas is not None else None
+        self.expression = "\n".join(row[0] for row in self.formulas) if self.formulas is not None else expression or ""
         self.lhs = lhs
+        self.render_result: RenderResult | None = None
         self.setWindowTitle(self._tr("公式预览", "Formula Preview"))
         self.resize(560, 320)
 
@@ -84,11 +91,11 @@ class FormulaPreviewDialog(QDialog):
         self.formula_surface = QLabel()
         self.formula_surface.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.formula_surface.setMinimumHeight(96)
-        self.formula_surface.setStyleSheet(formula_preview_surface_style())
+        self.formula_surface.setStyleSheet(formula_preview_surface_style(dark=False))
         layout.addWidget(self.formula_surface)
 
         self.error_label = QLabel("")
-        self.error_label.setStyleSheet(formula_preview_error_surface_style())
+        self.error_label.setStyleSheet(formula_preview_error_surface_style(dark=False))
         self.error_label.setWordWrap(True)
         self.error_label.hide()
         layout.addWidget(self.error_label)
@@ -97,7 +104,7 @@ class FormulaPreviewDialog(QDialog):
         self.expression_text.setReadOnly(True)
         self.expression_text.setPlainText(self.expression)
         self.expression_text.setMinimumHeight(84)
-        self.expression_text.setStyleSheet(formula_preview_source_edit_style())
+        self.expression_text.setStyleSheet(formula_preview_source_edit_style(dark=False))
         layout.addWidget(self.expression_text)
 
         button_row = QHBoxLayout()
@@ -118,8 +125,19 @@ class FormulaPreviewDialog(QDialog):
     def _render_formula(self) -> None:
         self.error_label.clear()
         self.error_label.hide()
+        pixmap: QPixmap | None
         try:
-            pixmap = render_formula_pixmap(self.expression, lhs=self.lhs)
+            color = formula_preview_text_color(dark=False)
+            if self.formulas is not None:
+                self.render_result = render_formula_rows(self.formulas, color=color)
+                pixmap = QPixmap()
+                if self.render_result.ok:
+                    _load_png_pixmap(pixmap, self.render_result.png_bytes)
+                else:
+                    self.error_label.setText(self.render_result.error_message)
+                    self.error_label.show()
+            else:
+                pixmap = render_formula_pixmap(self.expression, lhs=self.lhs, color=color)
         except Exception as exc:  # noqa: BLE001
             pixmap = None
             self.error_label.setText(str(exc))
@@ -143,12 +161,59 @@ class FormulaPreviewDialog(QDialog):
 
 def open_formula_preview_dialog(
     parent: QWidget | None,
-    expression: str,
+    expression: str = "",
     lhs: str | None = None,
+    *,
+    formulas: Sequence[tuple[str, str | None]] | None = None,
 ) -> FormulaPreviewDialog:
-    dialog = FormulaPreviewDialog(parent, expression=expression, lhs=lhs)
+    dialog = FormulaPreviewDialog(parent, expression=expression, lhs=lhs, formulas=formulas)
     dialog.exec()
     return dialog
+
+
+def equation_preview_rows(expression: str) -> tuple[tuple[str, str], ...]:
+    lines = [line.strip() for line in expression.splitlines() if line.strip()]
+    return tuple((line, f"F_{index}" if len(lines) > 1 else "F")
+                 for index, line in enumerate(lines, start=1))
+
+
+def render_formula_rows(
+    formulas: Sequence[tuple[str, str | None]], *, color: str,
+) -> RenderResult:
+    """Render each row separately, then compose PNGs without parsing a multiline mathtext."""
+    results = [render_desktop_preview(RenderRequest(source=expression, lhs=lhs, color=color))
+               for expression, lhs in formulas]
+    if not results:
+        return render_desktop_preview(RenderRequest(source="", color=color))
+    source = "\n".join(expression for expression, _lhs in formulas)
+    for result in results:
+        if not result.ok:
+            return replace(result, source=source, fallback_text=source, png_bytes=b"")
+    pixmaps = []
+    for result in results:
+        pixmap = QPixmap()
+        if not _load_png_pixmap(pixmap, result.png_bytes) or pixmap.isNull():
+            return replace(result, ok=False, source=source, fallback_text=source, png_bytes=b"",
+                           error_message="公式渲染不可用 / Formula rendering unavailable")
+        pixmaps.append(pixmap)
+    gap = 12
+    combined = QPixmap(max(p.width() for p in pixmaps),
+                       sum(p.height() for p in pixmaps) + gap * (len(pixmaps) - 1))
+    combined.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(combined)
+    try:
+        y = 0
+        for pixmap in pixmaps:
+            painter.drawPixmap(0, y, pixmap)
+            y += pixmap.height() + gap
+    finally:
+        painter.end()
+    buffer = QBuffer()
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    combined.save(buffer, "PNG")
+    return replace(results[0], source=source, fallback_text=source,
+                   latex="\n".join(r.latex for r in results),
+                   mathtext="\n".join(r.mathtext for r in results), png_bytes=bytes(buffer.data().data()))
 
 
 def _translate_for_widget(widget: QWidget | None, zh: str, en: str) -> str:
@@ -200,6 +265,7 @@ def render_formula_pixmap(
     lhs: str | None = None,
     *,
     language: InputLanguage | str = InputLanguage.DATALAB,
+    color: str | None = None,
 ) -> QPixmap | None:
     """Render a display-only expression preview to a ``QPixmap``.
 
@@ -215,7 +281,14 @@ def render_formula_pixmap(
     if lhs is not None and not _is_identifier(lhs):
         return None
 
-    result = render_desktop_preview(RenderRequest(source=text, language=InputLanguage.DATALAB, lhs=lhs))
+    result = render_desktop_preview(
+        RenderRequest(
+            source=text,
+            language=InputLanguage.DATALAB,
+            lhs=lhs,
+            color=color if color is not None else formula_preview_text_color(),
+        )
+    )
     if not result.ok or not result.png_bytes:
         return None
     pixmap = QPixmap()
@@ -242,6 +315,7 @@ def update_formula_preview_with_empty_text(
     empty_text: str | None = None,
     language: InputLanguage | str = InputLanguage.DATALAB,
     constrain_size: bool = False,
+    formulas: Sequence[tuple[str, str | None]] | None = None,
 ) -> RenderResult | None:
     """Update ``label`` with a rendered preview, fallback text, or empty-state copy.
 
@@ -251,15 +325,18 @@ def update_formula_preview_with_empty_text(
     configure_formula_preview_label(label, constrain_size=constrain_size)
     if hasattr(label, "set_preview_source"):
         label.set_preview_source(expression or "", lhs)
+    if isinstance(label, FormulaPreviewLabel):
+        label._preview_formulas = tuple(formulas) if formulas is not None else None
     if not (expression or "").strip():
         label.setPixmap(QPixmap())
         label.setText(empty_text or "")
         return None
-    result = render_desktop_preview(
+    result = render_formula_rows(formulas, color=formula_preview_text_color()) if formulas is not None else render_desktop_preview(
         RenderRequest(
             source=(expression or "").strip(),
             language=InputLanguage.DATALAB,
             lhs=lhs,
+            color=formula_preview_text_color(),
         )
     )
     pixmap = QPixmap()
