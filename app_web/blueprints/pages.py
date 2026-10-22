@@ -7,6 +7,8 @@ from ..logic.common import (
     _extract_data_text,
     _extract_named_text,
     _is_checked,
+    is_monte_carlo_method,
+    validate_web_form_limits,
 )
 from .utils import get_lang
 
@@ -134,11 +136,15 @@ def index():
             flash("i18n:errors.missing_data", "error")
             return render_template("index.html", **context)
         try:
+            validate_web_form_limits(form, precision_field="mp_precision")
             lang = get_lang()
             result = _run_extrapolation(raw_text, form, lang=lang)
             context.update(result=result, warnings=result.warnings)
         except Exception as exc:  # pragma: no cover - defensive path for UI
-            flash(f"i18n:{_error_key_for_exception(exc)}", "error")
+            if "must not exceed" in str(exc) or "不能超过" in str(exc):
+                flash(str(exc), "error")
+            else:
+                flash(f"i18n:{_error_key_for_exception(exc)}", "error")
     return render_template("index.html", **context)
 
 
@@ -190,11 +196,22 @@ def error():
             flash("i18n:errors.missing_formula", "error")
             return render_template("error.html", **context)
         try:
+            validate_web_form_limits(
+                form,
+                precision_field="error_mp_precision",
+                mc_field="error_mc_samples",
+                mc_data_text=data_text,
+                mc_default_samples=5000,
+                mc_work_enabled=is_monte_carlo_method(form.get("error_propagation_method")),
+            )
             lang = get_lang()
             result = _run_error_propagation(data_text, const_text, form, lang=lang)
             context.update(result=result, warnings=result.warnings)
         except Exception as exc:  # pragma: no cover - defensive path for UI
-            flash(f"i18n:{_error_key_for_exception(exc)}", "error")
+            if "must not exceed" in str(exc) or "不能超过" in str(exc):
+                flash(str(exc), "error")
+            else:
+                flash(f"i18n:{_error_key_for_exception(exc)}", "error")
     return render_template("error.html", **context)
 
 
@@ -236,10 +253,14 @@ def fit():
             flash("i18n:errors.missing_fit_data", "error")
             return render_template("fit.html", **context)
         try:
+            validate_web_form_limits(form, precision_field="fit_mp_precision")
             result = _run_fit(data_text, form)
             context.update(result=result, warnings=result.warnings)
         except Exception as exc:  # pragma: no cover
-            flash(f"i18n:{_error_key_for_exception(exc)}", "error")
+            if "must not exceed" in str(exc) or "不能超过" in str(exc):
+                flash(str(exc), "error")
+            else:
+                flash(f"i18n:{_error_key_for_exception(exc)}", "error")
     return render_template("fit.html", **context)
 
 
@@ -278,11 +299,15 @@ def stats():
             flash("i18n:errors.missing_data", "error")
             return render_template("stats.html", **context)
         try:
+            validate_web_form_limits(form, precision_field="stats_mp_precision")
             lang = get_lang()
             result = _run_statistics(data_text, form, lang=lang)
             context.update(result=result, warnings=result.warnings)
         except Exception as exc:  # pragma: no cover
-            flash(f"i18n:{_error_key_for_exception(exc)}", "error")
+            if "must not exceed" in str(exc) or "不能超过" in str(exc):
+                flash(str(exc), "error")
+            else:
+                flash(f"i18n:{_error_key_for_exception(exc)}", "error")
     return render_template("stats.html", **context)
 
 
@@ -307,9 +332,13 @@ def root_solving():
             flash("i18n:errors.missing_unknowns", "error")
             return render_template("roots.html", **context)
         try:
+            validate_web_form_limits(form, precision_field="root_mp_precision")
             lang = get_lang()
             result = _run_root_solving(form, lang=lang)
             context.update(result=result, warnings=result.warnings)
         except Exception as exc:  # pragma: no cover
-            flash(f"i18n:{_error_key_for_exception(exc)}", "error")
+            if "must not exceed" in str(exc) or "不能超过" in str(exc):
+                flash(str(exc), "error")
+            else:
+                flash(f"i18n:{_error_key_for_exception(exc)}", "error")
     return render_template("roots.html", **context)

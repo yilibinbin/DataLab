@@ -6,6 +6,8 @@ from enum import Enum
 from typing import Any
 
 from ._payload import normalize_json_payload, validate_optional_int
+from shared.bilingual import _dual_msg
+from shared.precision import MAX_MPMATH_DPS
 
 
 class JobMode(str, Enum):
@@ -28,6 +30,13 @@ class JobOptions:
             "precision_digits",
             validate_optional_int(self.precision_digits, field_name="options.precision_digits"),
         )
+        if self.precision_digits is not None and self.precision_digits > MAX_MPMATH_DPS:
+            raise ValueError(
+                _dual_msg(
+                    f"精度不能超过 {MAX_MPMATH_DPS} 位。",
+                    f"Precision must not exceed {MAX_MPMATH_DPS} digits.",
+                )
+            )
         object.__setattr__(
             self,
             "uncertainty_digits",

@@ -12,7 +12,7 @@ from shared.extrapolation_engine import (
     ExtrapolationResult,
     process_extrapolation_rows,
 )
-from shared.precision import precision_guard
+from shared.precision import MAX_MPMATH_DPS, precision_guard
 
 from .jobs import ComputeJobRequest, JobMode, JobOptions
 from .numeric_payload import numeric_payload_tree, request_digit_hint
@@ -111,7 +111,7 @@ def run_extrapolation(request: ComputeJobRequest) -> ResultEnvelope:
         if request.options.precision_digits is None
         else request.options.precision_digits
     )
-    with precision_guard(precision_digits) as precision_used:
+    with precision_guard(precision_digits, clamp_max=MAX_MPMATH_DPS) as precision_used:
         check_cancelled()
         headers = _required_string_sequence(request.inputs.get("headers"), field_name="headers")
         rows = _required_matrix(request.inputs.get("rows"), field_name="rows", headers=headers)

@@ -51,6 +51,7 @@ from flask import Blueprint, Response, request
 
 from app_web._security_shim import mpmath_lock
 from app_web.streaming import SSE_CONTENT_TYPE, sse_stream
+from app_web.logic.common import web_limits
 
 __all__ = ["bp", "build_sse_response"]
 
@@ -260,15 +261,16 @@ def _parse_numeric_csv_strings(
 
 
 def _parse_precision(raw: str | None, default: int = 50) -> int:
-    """Parse + clamp precision to [10, 1000]. Same bounds as
-    shared.precision — keeps DoS protection consistent."""
+    """Parse precision using the stricter of the Web and SSE limits."""
+    max_dps, _max_samples, _max_work = web_limits()
+    effective_max_dps = min(max_dps, 1000)
     if not raw:
         return default
     try:
         value = int(raw)
     except (TypeError, ValueError):
         return default
-    return max(10, min(1000, value))
+    return max(10, min(effective_max_dps, value))
 
 
 _PUBLIC_SSE_MODEL_ALIASES = {

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from .jobs import JobMode
+from shared.precision import MAX_MC_SAMPLES
 
 RECIPE_SCHEMA = "datalab.recipe.v1"
 RECIPE_SCHEMA_VERSION = 1
@@ -1364,6 +1365,11 @@ def _normalize_error_configuration(
     )
     if mc_samples < 100:
         raise RecipeValidationError("configuration.error.mc_samples must be at least 100")
+    if mc_samples > MAX_MC_SAMPLES:
+        raise RecipeValidationError(
+            f"configuration.error.mc_samples must not exceed {MAX_MC_SAMPLES} / "
+            f"configuration.error.mc_samples 不能超过 {MAX_MC_SAMPLES}"
+        )
     mc_seed = (
         _optional_int(value.get("mc_seed"), default=0, field_name="configuration.error.mc_seed")
         if value.get("mc_seed") is not None
@@ -1522,6 +1528,12 @@ def _normalize_root_uncertainty_options(value: Any) -> dict[str, object]:
     if monte_carlo_samples < 100:
         raise RecipeValidationError(
             "configuration.root_solving.uncertainty_options.monte_carlo_samples must be at least 100"
+        )
+    if monte_carlo_samples > MAX_MC_SAMPLES:
+        raise RecipeValidationError(
+            f"configuration.root_solving.uncertainty_options.monte_carlo_samples "
+            f"must not exceed {MAX_MC_SAMPLES} / "
+            f"configuration.root_solving.uncertainty_options.monte_carlo_samples 不能超过 {MAX_MC_SAMPLES}"
         )
     monte_carlo_seed = _optional_root_numeric_text(
         value.get("monte_carlo_seed"),

@@ -17,7 +17,7 @@ from shared.fitting_engine import (
     execute_direct_fit,
     serialize_fit_result,
 )
-from shared.precision import precision_guard
+from shared.precision import MAX_MPMATH_DPS, precision_guard
 from shared.unit_annotations import canonical_unit_symbol_map, normalize_display_only_family_units
 
 
@@ -213,7 +213,7 @@ def run_fitting(request: ComputeJobRequest) -> ResultEnvelope:
         if request.options.precision_digits is None
         else request.options.precision_digits
     )
-    with precision_guard(precision_digits) as precision_used:
+    with precision_guard(precision_digits, clamp_max=MAX_MPMATH_DPS) as precision_used:
         check_cancelled()
         fit_input = _direct_fit_input_from_request(
             request,

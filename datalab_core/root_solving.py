@@ -20,7 +20,7 @@ from .results import (
 )
 from .session import check_cancelled
 from .table_payload import normalize_headers
-from shared.precision import precision_guard
+from shared.precision import MAX_MPMATH_DPS, precision_guard
 from shared.root_solving_engine import (
     deserialize_root_batch_result,
     execute_root_batch_from_payload,
@@ -128,7 +128,7 @@ def run_root_solving(request: ComputeJobRequest) -> ResultEnvelope:
     if request.mode is not JobMode.ROOT_SOLVING:
         raise ValueError(f"Unsupported root-solving request mode: {request.mode.value}.")
     precision_digits = 16 if request.options.precision_digits is None else request.options.precision_digits
-    with precision_guard(precision_digits) as precision_used:
+    with precision_guard(precision_digits, clamp_max=MAX_MPMATH_DPS) as precision_used:
         check_cancelled()
         equations = _required_string_sequence(request.inputs.get("equations"), field_name="equations")
         unknown_rows = _required_mapping_sequence(request.inputs.get("unknown_rows"), field_name="unknown_rows")
@@ -279,7 +279,7 @@ def build_root_result_snapshot(
     )
     precision_payload["compute_digits"] = compute_digits
     try:
-        with precision_guard(compute_digits):
+        with precision_guard(compute_digits, clamp_max=MAX_MPMATH_DPS):
             batch = deserialize_root_batch_result(batch_payload)
     except (TypeError, ValueError):
         return None
@@ -417,7 +417,7 @@ def render_root_snapshot_outputs(
         )
         from root_solving.formatting import render_root_batch_result
 
-        with precision_guard(compute_digits):
+        with precision_guard(compute_digits, clamp_max=MAX_MPMATH_DPS):
             batch = deserialize_root_batch_result(batch_payload)
             root_units_by_name = _root_units_by_name(snapshot.get("units"), batch)
             text, csv_rows, csv_headers = render_root_batch_result(

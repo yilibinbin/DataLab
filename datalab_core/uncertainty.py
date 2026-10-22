@@ -17,7 +17,7 @@ from .results import AnalysisRow, ResultEnvelope, ResultKind, ResultStatus, anal
 from .session import check_cancelled
 from .table_payload import normalize_headers, normalize_segments
 from shared.error_propagation_engine import _apply_aliases, _normalize_header_to_symbol, apply_formula_to_data
-from shared.precision import precision_guard
+from shared.precision import MAX_MPMATH_DPS, MAX_MC_SAMPLES, precision_guard
 from shared.unit_annotations import ACTIVE_UNIT_MODES, UnitAnnotationError, normalize_unit_annotations
 from shared.unit_expression_validation import UnitExpressionError, validate_expression_units
 from shared.uncertainty import UncertainValue
@@ -128,7 +128,7 @@ def run_uncertainty(request: ComputeJobRequest) -> ResultEnvelope:
         if request.options.precision_digits is None
         else request.options.precision_digits
     )
-    with precision_guard(precision_digits) as precision_used:
+    with precision_guard(precision_digits, clamp_max=MAX_MPMATH_DPS) as precision_used:
         check_cancelled()
         headers = _required_string_sequence(request.inputs.get("headers"), field_name="headers")
         values = _required_matrix(request.inputs.get("values"), field_name="values", headers=headers)
@@ -1059,6 +1059,11 @@ def normalize_uncertainty_propagation_config(
         normalized_samples = DEFAULT_MONTE_CARLO_SAMPLE_COUNT
     if normalized_samples is not None and normalized_samples < 100:
         raise ValueError("propagation.mc_samples must be at least 100 when Monte Carlo propagation is used.")
+    if normalized_samples is not None and normalized_samples > MAX_MC_SAMPLES:
+        raise ValueError(
+            f"Monte Carlo sample count must not exceed {MAX_MC_SAMPLES}. / "
+            f"Monte Carlo 样本数不能超过 {MAX_MC_SAMPLES}。"
+        )
     return {
         "method": "monte_carlo",
         "order": normalized_order,

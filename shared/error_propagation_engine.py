@@ -18,6 +18,7 @@ from shared.derivatives import (
 )
 from shared.expression_engine import _mp, _normalize_expression, safe_eval
 from shared.distribution_summary import build_monte_carlo_distribution_summary
+from shared.precision import MAX_MC_SAMPLES, MAX_MC_WORK
 from shared.uncertainty import UncertainValue
 
 
@@ -162,6 +163,23 @@ def apply_formula_to_data(
     label_by_canonical = dict(zip(canonical_vars_used, display_labels_used))
     const_values_used = [constants[name].value for name in used_const_names]
     const_uncertainties_used = [constants[name].uncertainty for name in used_const_names]
+    if _is_monte_carlo_method(propagation_method):
+        sample_count = int(mc_samples) if mc_samples is not None else 5000
+        if sample_count > MAX_MC_SAMPLES:
+            raise ValueError(
+                _dual_msg(
+                    f"Monte Carlo 样本数不能超过 {MAX_MC_SAMPLES}。",
+                    f"Monte Carlo sample count must not exceed {MAX_MC_SAMPLES}.",
+                )
+            )
+        work = len(parsed_data) * len(canonical_vars_used) * sample_count
+        if work > MAX_MC_WORK:
+            raise ValueError(
+                _dual_msg(
+                    f"Monte Carlo 工作量超过上限（{work} > {MAX_MC_WORK}）。",
+                    f"Monte Carlo work exceeds the limit ({work} > {MAX_MC_WORK}).",
+                )
+            )
 
     first_error: str | None = None
     row_cancellation_checker = _row_cancellation_checker(cancellation_checker)
@@ -541,11 +559,18 @@ def _monte_carlo_propagation(
                 rejected_count=0,
                 mean=nominal_value,
                 std=mp.mpf("0"),
-                accepted_samples=[nominal_value] * sample_count,
+                accepted_samples=([nominal_value] if collect_distribution else []),
             )
             if collect_distribution
             else None
         )
+        if summary is not None:
+            summary["finite_sample_count"] = sample_count
+            histogram = summary.get("histogram")
+            if isinstance(histogram, dict):
+                counts = histogram.get("counts")
+                if isinstance(counts, list) and counts:
+                    histogram["counts"] = [sample_count]
         if collect_distribution:
             return (
                 (nominal_value, mp.mpf("0"), [], summary)
