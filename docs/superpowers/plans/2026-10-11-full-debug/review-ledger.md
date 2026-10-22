@@ -216,3 +216,10 @@ L6a-2…5 ✅。
 ### L7b 修复轮 1（报告摘要，待协调者验收）
 - 取消原语下沉 `shared/cancellation.py`，`datalab_core.session` 重导出（协调者核对身份一致）；新增分层测试；`fitting/` 无 datalab_core 导入。
 - 越界但接受：`fit_linear_model` 改用 `mp.qr(..., mode="skinny")`，避免构造 n×n 完整 Q（原 SSE 5000 点即 2500 万高精度元素，属资源隐患）；实现者复核 60 位下 full/skinny 参数与协方差逐值相等。`_CancellableMatrix` 在 QR 元素访问处检查取消（无令牌时仅一次 ContextVar 查询）。
+
+### L2 验收修复后
+- accept_lane.sh l2：2727 passed / 1 failed（`test_update_controller` 已知偶发）→ 提交 e186f8a、44a6c68、136cae7。审查 `task-mvjzn1na-1gwll5`（astra high）。
+
+### L9 验收修复后
+- 根因（实现者查明，协调者认可）：完整窗口 Qt 测试读写**真实用户** QSettings 与更新缓存 → 顺序依赖、并发争用真实更新锁；这也是各 lane 反复出现的 `test_qt_window_update_download_runs_in_worker_thread` 偶发失败的原因。修复：`tests/conftest.py` 每测隔离 Qt 用户状态与更新缓存。
+- ACCEPT_WORKERS=0：480 passed → 提交 3f32391、82e1852、81a7d5d。审查 `task-mvjzn20q-g14nob`（astra high）。
