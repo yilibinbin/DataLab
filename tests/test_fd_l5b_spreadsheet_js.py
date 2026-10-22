@@ -88,6 +88,17 @@ function matches(el, selectorList) {
   return selectorList.split(',').some((s) => matchesComplex(el, s));
 }
 
+// Browsers return a NodeList from querySelectorAll: indexable and iterable, with
+// forEach/item, but without Array methods such as filter/map/pop.
+class FakeNodeList {
+  constructor(items) {
+    items.forEach((item, i) => { this[i] = item; });
+    Object.defineProperty(this, 'length', { value: items.length });
+  }
+  item(i) { return i >= 0 && i < this.length ? this[i] : null; }
+  forEach(fn, thisArg) { for (let i = 0; i < this.length; i++) fn.call(thisArg, this[i], i, this); }
+  *[Symbol.iterator]() { for (let i = 0; i < this.length; i++) yield this[i]; }
+}
 function queryAll(root, selectorList) {
   const out = [];
   (function walk(node) {
@@ -190,7 +201,7 @@ class FakeElement {
     dispatch(this, new FakeEvent('focus', { bubbles: false }));
   }
   matches(sel) { return matches(this, sel); }
-  querySelectorAll(sel) { return queryAll(this, sel); }
+  querySelectorAll(sel) { return new FakeNodeList(queryAll(this, sel)); }
   querySelector(sel) { return queryAll(this, sel)[0] || null; }
 }
 
@@ -222,7 +233,7 @@ class FakeDocument {
     const i = l.indexOf(fn);
     if (i >= 0) l.splice(i, 1);
   }
-  querySelectorAll(sel) { return queryAll(this.documentElement, sel); }
+  querySelectorAll(sel) { return new FakeNodeList(queryAll(this.documentElement, sel)); }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
 }
 
@@ -293,7 +304,7 @@ function openWithKeyboard(s) {
   key(s.preview, 'Enter');
   return document.activeElement;
 }
-function dialog() { return document.querySelectorAll('[role="dialog"]').pop(); }
+function dialog() { return Array.from(document.querySelectorAll('[role="dialog"]')).pop(); }
 function overlayOpen() { return dialog().parentNode.classList.contains('open'); }
 function cellAt(row, col) {
   const d = dialog();
@@ -303,7 +314,7 @@ function cellAt(row, col) {
 }
 function byI18n(k) { return dialog().querySelector('[data-i18n="' + k + '"]'); }
 function tabbableCells() {
-  return dialog().querySelectorAll('[contenteditable="true"]').filter((c) => c.getAttribute('tabindex') !== '-1');
+  return Array.from(dialog().querySelectorAll('[contenteditable="true"]')).filter((c) => c.getAttribute('tabindex') !== '-1');
 }
 function notice(root) {
   const n = (root || dialog()).querySelector('.spreadsheet-notice');

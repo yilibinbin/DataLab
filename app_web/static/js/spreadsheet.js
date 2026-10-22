@@ -215,7 +215,8 @@
 
   DataLabSpreadsheet.prototype._focusables = function () {
     if (!this._modalContent) return [];
-    return this._modalContent.querySelectorAll('button, textarea, [contenteditable="true"]').filter(function (el) {
+    var candidates = this._modalContent.querySelectorAll('button, textarea, [contenteditable="true"]');
+    return Array.prototype.slice.call(candidates).filter(function (el) {
       for (var node = el; node; node = node.parentNode) if (node.style && node.style.display === 'none') return false;
       return el.getAttribute('tabindex') !== '-1' && !el.disabled;
     });
