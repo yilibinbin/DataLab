@@ -24,6 +24,7 @@
     this.initialData = opts.initialData || '';
     this.onSync = opts.onSync || null;
     this.fixedHeaders = opts.fixedHeaders || null;
+    this._opener = null;
 
     this._rows = [];
     this._headers = [];
@@ -90,15 +91,20 @@
     overlay.addEventListener('click', function (e) { if (e.target === overlay) self._closeModal(); });
 
     var modal = _el('div', 'spreadsheet-modal');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
 
     // Modal header
     var header = _el('div', 'spreadsheet-modal-header');
     var title = _el('span', 'spreadsheet-modal-title');
     title.setAttribute('data-i18n', 'spreadsheet.editData');
     title.textContent = '编辑数据';
+    title.id = 'spreadsheet-dialog-title-' + Math.random().toString(36).slice(2);
+    modal.setAttribute('aria-labelledby', title.id);
     var closeBtn = _el('button', 'spreadsheet-modal-close');
     closeBtn.type = 'button';
-    closeBtn.innerHTML = '&times;';
+    closeBtn.textContent = '×';
+    closeBtn.setAttribute('data-i18n-aria', 'spreadsheet.closeEditor');
     closeBtn.addEventListener('click', function () { self._closeModal(); });
     header.appendChild(title);
     header.appendChild(closeBtn);
@@ -148,6 +154,7 @@
 
     // Text view
     this._textViewEl = _el('textarea', 'spreadsheet-text-view');
+    this._textViewEl.setAttribute('data-i18n-aria', 'spreadsheet.textViewLabel');
     this._textViewEl.style.display = 'none';
     this._textViewEl.rows = 12;
     this._textViewEl.spellcheck = false;
@@ -173,9 +180,11 @@
     if (window.i18nModule && window.i18nModule.applyI18n) {
       window.i18nModule.applyI18n(overlay);
     }
+    document.addEventListener('keydown', this._onModalKey.bind(this));
   };
 
   DataLabSpreadsheet.prototype._openModal = function () {
+    this._opener = document.activeElement;
     if (!this._modalEl) {
       this._buildModal();
       this._render();
@@ -189,16 +198,60 @@
     // Focus first data cell
     var firstTd = this._tableEl.querySelector('tbody td[contenteditable]');
     if (firstTd) setTimeout(function () { firstTd.focus(); }, 100);
+    this._setGridTabStop(firstTd);
   };
 
   DataLabSpreadsheet.prototype._closeModal = function () {
     if (this._isTextView) {
       // Commit text view changes
-      this.loadFromText(this._textViewEl.value);
+      if (!this.loadFromText(this._textViewEl.value)) return;
     }
     this._modalEl.classList.remove('open');
     document.body.style.overflow = '';
     this._updatePreview();
+    if (this._opener && this._opener.focus) this._opener.focus();
+    this._opener = null;
+  };
+
+  DataLabSpreadsheet.prototype._focusables = function () {
+    if (!this._modalContent) return [];
+    var candidates = this._modalContent.querySelectorAll('button, textarea, [contenteditable="true"]');
+    return Array.prototype.slice.call(candidates).filter(function (el) {
+      for (var node = el; node; node = node.parentNode) if (node.style && node.style.display === 'none') return false;
+      return el.getAttribute('tabindex') !== '-1' && !el.disabled;
+    });
+  };
+
+  DataLabSpreadsheet.prototype._onModalKey = function (e) {
+    if (!this._modalEl || !this._modalEl.classList.contains('open')) return;
+    if (e.key === 'Escape') { e.preventDefault(); this._closeModal(); return; }
+    if (e.key !== 'Tab') return;
+    var items = this._focusables();
+    if (!items.length) return;
+    var next = DataLabSpreadsheet.nextFocusIndex(items.indexOf(document.activeElement), items.length, !!e.shiftKey);
+    if (next >= 0) { e.preventDefault(); items[next].focus(); }
+  };
+
+  DataLabSpreadsheet.prototype._setGridTabStop = function (active) {
+    if (!this._modalContent) return;
+    this._modalContent.querySelectorAll('[contenteditable="true"]').forEach(function (el) {
+      el.setAttribute('tabindex', el === active ? '0' : '-1');
+    });
+  };
+
+  DataLabSpreadsheet.prototype._showNotice = function (key) {
+    var root = this._modalContent || this.container;
+    var notice = root.querySelector('.spreadsheet-notice');
+    if (!notice) { notice = _el('div', 'spreadsheet-notice'); root.appendChild(notice); }
+    notice.setAttribute('role', 'alert');
+    notice.setAttribute('data-i18n', key);
+    notice.textContent = window.i18nModule && window.i18nModule.t ? window.i18nModule.t(key) : key;
+    notice.style.display = '';
+  };
+
+  DataLabSpreadsheet.prototype._clearNotice = function () {
+    var notice = (this._modalContent || this.container).querySelector('.spreadsheet-notice');
+    if (notice) { notice.style.display = 'none'; notice.textContent = ''; }
   };
 
   /* ------------------------------------------------------------------ */
@@ -269,6 +322,9 @@
   /* ------------------------------------------------------------------ */
 
   DataLabSpreadsheet.prototype.loadFromText = function (text) {
+    var limit = DataLabSpreadsheet.checkPasteLimits(text, DataLabSpreadsheet.PASTE_LIMITS);
+    if (limit) { this._showNotice(_pasteNoticeKey(limit.reason)); return false; }
+    this._clearNotice();
     text = (text || '').trim();
     if (!text) {
       this._headers = [];
@@ -276,11 +332,11 @@
       if (this.fixedHeaders) this._headers = this.fixedHeaders.slice();
       this._ensureMinSize();
       this._render();
-      return;
+      return true;
     }
 
     var lines = text.split(/\r?\n/).filter(function (l) { return l.trim() !== ''; });
-    if (!lines.length) { this._ensureMinSize(); this._render(); return; }
+    if (!lines.length) { this._ensureMinSize(); this._render(); return true; }
     var delim = _detectDelimiter(lines[0]);
 
     if (this.fixedHeaders) {
@@ -297,8 +353,16 @@
         this._rows.push(_splitLine(lines[j], delim));
       }
     }
-    this._ensureMinSize();
+    while (this._rows.length < this.minRows) {
+      var extra = [];
+      for (var ec = 0; ec < this._headers.length; ec++) extra.push('');
+      this._rows.push(extra);
+    }
+    for (var rr = 0; rr < this._rows.length; rr++) {
+      while (this._rows[rr].length < this._headers.length) this._rows[rr].push('');
+    }
     this._render();
+    return true;
   };
 
   /* ------------------------------------------------------------------ */
@@ -407,6 +471,9 @@
   };
 
   DataLabSpreadsheet.prototype.clear = function () {
+    var hasData = this._rows.some(function (row) { return row.some(function (v) { return v.trim() !== ''; }); });
+    if (hasData && !window.confirm(window.i18nModule && window.i18nModule.t ? window.i18nModule.t('spreadsheet.clearConfirm') : 'Clear data?')) return;
+    this._clearNotice();
     this._headers = [];
     this._rows = [];
     if (this.fixedHeaders) this._headers = this.fixedHeaders.slice();
@@ -421,6 +488,9 @@
   DataLabSpreadsheet.prototype._onPaste = function (e) {
     var text = (e.clipboardData || window.clipboardData).getData('text');
     if (!text) return;
+    var limit = DataLabSpreadsheet.checkPasteLimits(text, DataLabSpreadsheet.PASTE_LIMITS);
+    if (limit) { e.preventDefault(); this._showNotice(_pasteNoticeKey(limit.reason)); return; }
+    this._clearNotice();
 
     var lines = text.split(/\r?\n/).filter(function (l) { return l.trim() !== ''; });
     if (lines.length <= 1 && !_looksTabular(text)) return;
@@ -428,7 +498,14 @@
     e.preventDefault();
 
     if (lines.length >= 2) {
+      var pastedRow = parseInt((e.target || {}).dataset && e.target.dataset.row, 10);
+      var pastedCol = parseInt((e.target || {}).dataset && e.target.dataset.col, 10);
       this.loadFromText(text);
+      if (!isNaN(pastedRow)) {
+        var pastedTr = this._tableEl.querySelector('tbody').rows[pastedRow];
+        var pastedCell = pastedTr && pastedTr.children[pastedCol + 1];
+        if (pastedCell) { this._setGridTabStop(pastedCell); pastedCell.focus(); }
+      }
       return;
     }
 
@@ -437,6 +514,10 @@
     var startCol = parseInt(ds.col, 10) || 0;
     var delim = _detectDelimiter(lines[0]);
     var vals = _splitLine(lines[0], delim);
+    if (startCol + vals.length > DataLabSpreadsheet.PASTE_LIMITS.maxCols) {
+      this._showNotice('spreadsheet.pasteTooManyColumns');
+      return;
+    }
 
     if (isHeader) {
       for (var h = 0; h < vals.length; h++) {
@@ -486,31 +567,38 @@
     var col = parseInt(td.dataset.col, 10);
     var isHeader = isNaN(row);
 
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      var next = td.nextElementSibling;
-      if (!next && !isHeader) {
-        var tr = td.parentElement.nextElementSibling;
-        if (tr) next = tr.children[1];
-      }
-      if (next && next.contentEditable === 'true') next.focus();
-    } else if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Tab') return;
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (isHeader) {
         var tbody = this._tableEl.querySelector('tbody');
         if (tbody && tbody.rows[0]) {
           var cell = tbody.rows[0].children[col + 1];
-          if (cell) cell.focus();
+          if (cell) { this._setGridTabStop(cell); cell.focus(); }
         }
       } else {
         var nextTr = td.parentElement.nextElementSibling;
         if (nextTr) {
           var nextCell = nextTr.children[col + 1];
-          if (nextCell) nextCell.focus();
+          if (nextCell) { this._setGridTabStop(nextCell); nextCell.focus(); }
         }
       }
-    } else if (e.key === 'Escape') {
-      this._closeModal();
+    } else if (/^Arrow/.test(e.key) && !e.shiftKey) {
+      var target = DataLabSpreadsheet.cellNavigationTarget(isHeader ? -1 : row, col, e.key, this._rows.length, this._headers.length, !this.fixedHeaders);
+      if (target) {
+        var section = target.row < 0 ? this._tableEl.querySelector('thead') : this._tableEl.querySelector('tbody');
+        var tr = section.rows[target.row < 0 ? 0 : target.row];
+        var cell = tr && tr.children[target.col + 1];
+        if (!cell) return;
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          var selection = window.getSelection && window.getSelection();
+          if (selection && selection.rangeCount) {
+            var range = selection.getRangeAt(0);
+            if ((e.key === 'ArrowLeft' && range.startOffset > 0) || (e.key === 'ArrowRight' && range.startOffset < td.textContent.length)) return;
+          }
+        }
+        e.preventDefault(); this._setGridTabStop(cell); cell.focus();
+      }
     }
   };
 
@@ -519,15 +607,16 @@
   /* ------------------------------------------------------------------ */
 
   DataLabSpreadsheet.prototype._toggleView = function () {
-    this._isTextView = !this._isTextView;
-    if (this._isTextView) {
+    if (!this._isTextView) {
+      this._isTextView = true;
       this._wrapEl.style.display = 'none';
       this._textViewEl.style.display = '';
       this._textViewEl.value = this.serialize();
       this._toggleBtn.setAttribute('data-i18n', 'spreadsheet.tableView');
       this._toggleBtn.textContent = '表格视图';
     } else {
-      this.loadFromText(this._textViewEl.value);
+      if (!this.loadFromText(this._textViewEl.value)) return;
+      this._isTextView = false;
       this._wrapEl.style.display = '';
       this._textViewEl.style.display = 'none';
       this._toggleBtn.setAttribute('data-i18n', 'spreadsheet.textView');
@@ -591,6 +680,51 @@
   /* ------------------------------------------------------------------ */
   /*  Export                                                              */
   /* ------------------------------------------------------------------ */
+
+  DataLabSpreadsheet.PASTE_LIMITS = { maxChars: 1000000, maxRows: 10000, maxCols: 50, maxCells: 100000 };
+
+  DataLabSpreadsheet.nextFocusIndex = function (current, total, shift) {
+    if (total <= 0) return -1;
+    if (current < 0) return shift ? total - 1 : 0;
+    return (current + (shift ? total - 1 : 1)) % total;
+  };
+
+  DataLabSpreadsheet.cellNavigationTarget = function (row, col, key, rows, cols, editableHeader) {
+    var nextRow = row, nextCol = col;
+    if (key === 'ArrowLeft') nextCol--;
+    else if (key === 'ArrowRight') nextCol++;
+    else if (key === 'ArrowUp') nextRow--;
+    else if (key === 'ArrowDown' || key === 'Enter') nextRow++;
+    else return null;
+    if (nextCol < 0 || nextCol >= cols || nextRow < -1 || nextRow >= rows || (nextRow === -1 && !editableHeader)) return null;
+    return { row: nextRow, col: nextCol };
+  };
+
+  DataLabSpreadsheet.checkPasteLimits = function (text, limits) {
+    text = String(text || '');
+    limits = limits || DataLabSpreadsheet.PASTE_LIMITS;
+    if (text.length > limits.maxChars) return { reason: 'chars', limit: limits.maxChars, actual: text.length };
+    var lines = text.split(/\r?\n/).filter(function (line) { return line.trim() !== ''; });
+    if (lines.length > limits.maxRows) return { reason: 'rows', limit: limits.maxRows, actual: lines.length };
+    var maxCols = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var cols = _splitLine(lines[i], _detectDelimiter(lines[i])).length;
+      maxCols = Math.max(maxCols, cols);
+    }
+    if (maxCols > limits.maxCols) return { reason: 'cols', limit: limits.maxCols, actual: maxCols };
+    var cells = lines.length * maxCols;
+    if (cells > limits.maxCells) return { reason: 'cells', limit: limits.maxCells, actual: cells };
+    return null;
+  };
+
+  function _pasteNoticeKey(reason) {
+    return {
+      chars: 'spreadsheet.pasteTooLarge',
+      rows: 'spreadsheet.pasteTooManyRows',
+      cols: 'spreadsheet.pasteTooManyColumns',
+      cells: 'spreadsheet.pasteTooManyCells'
+    }[reason];
+  }
 
   window.DataLabSpreadsheet = DataLabSpreadsheet;
 })();

@@ -115,7 +115,7 @@
   {% endif %}
 
   {% if result.failure %}
-    <div class="flash error" data-dual-text="{{ result.failure }}">{{ result.failure }}</div>
+    <div class="flash error" role="alert" data-dual-text="{{ result.failure }}">{{ result.failure }}</div>
   {% endif %}
 
   {% if result.roots %}
@@ -147,7 +147,7 @@
 
   <div class="latex-block">
     <div class="label" data-i18n="roots.latexLabel">LaTeX</div>
-    <div class="md-output"><pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" onclick="var btn=this;navigator.clipboard.writeText(btn.parentElement.querySelector('code').textContent).then(function(){var orig=btn.textContent;btn.textContent='✓';setTimeout(function(){btn.textContent=orig},1500)}).catch(function(e){console.warn('Clipboard failed:',e)})">复制</button><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
+    <div class="md-output"><pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" onclick="window.DataLabFeedback && window.DataLabFeedback.copyCode(this)">复制</button><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
   </div>
   {% endif %}
 </section>

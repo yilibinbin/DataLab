@@ -134,7 +134,7 @@
           <span data-i18n="checkbox.useDcolumn">使用 dcolumn 对齐数值</span>
         </label>
         <div class="inline-field">
-          <span class="inline-label" data-i18n="extrap.groupSizeLabel">分组位数</span>
+          <label class="inline-label" for="error_latex_group_size" data-i18n="extrap.groupSizeLabel">分组位数</label>
           <input
             id="error_latex_group_size"
             name="error_latex_group_size"
@@ -153,6 +153,7 @@
           <input type="checkbox" name="error_use_caption" value="1" {% if use_caption_checked %}checked{% endif %} data-caption-checkbox>
           <span data-i18n="checkbox.useCaption">使用标题</span>
         </label>
+        <label class="visually-hidden" for="error_caption" data-i18n="label.tableCaption">表格标题</label>
         <input
           id="error_caption"
           name="error_caption"
@@ -263,11 +264,11 @@
 
   <div class="latex-block">
     <div class="label" data-i18n="label.latexTable">LaTeX 表格</div>
-    <div class="md-output"><pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" onclick="var btn=this;navigator.clipboard.writeText(btn.parentElement.querySelector('code').textContent).then(function(){var orig=btn.textContent;btn.textContent='✓';setTimeout(function(){btn.textContent=orig},1500)}).catch(function(e){console.warn('Clipboard failed:',e)})">复制</button><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
+    <div class="md-output"><pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" onclick="window.DataLabFeedback && window.DataLabFeedback.copyCode(this)">复制</button><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
     {% if result.pdf_b64 %}
       <a class="download" href="data:application/pdf;base64,{{ result.pdf_b64 }}" download="error_propagation.pdf" data-i18n="btn.downloadPDF">下载 PDF</a>
       <div class="pdf-view" data-pdf="{{ result.pdf_b64 }}">
-        <iframe class="pdf-frame" width="100%" height="500" frameborder="0"></iframe>
+        <iframe class="pdf-frame" title="PDF 预览" data-i18n-title="label.pdfPreviewTitle" width="100%" height="500" frameborder="0"></iframe>
         <div class="pdf-fallback" data-i18n="label.pdfFallback">若内嵌预览不可用，请使用“下载 PDF”在系统中打开。</div>
       </div>
     {% endif %}
@@ -331,7 +332,7 @@
         const blob = new Blob([byteArray], { type: 'application/pdf' });
         const url = URL.createObjectURL(blob);
         frame.src = url + '#toolbar=0&navpanes=0';
-      } catch (e) { console.warn('PDF embed failed:', e); }
+      } catch (e) { console.warn('PDF embed failed:', e); if (window.DataLabFeedback) window.DataLabFeedback.pdfPreviewFailed(container); }
     });
 
     // CSV download

@@ -11,6 +11,7 @@
   --border: rgba(255, 255, 255, 0.06);
   --text: #eaf1f8;
   --muted: #9ab4cc;
+  --focus-ring: #45d3ff;
 }
 
 .theme-light {
@@ -20,6 +21,8 @@
   --border: rgba(0, 0, 0, 0.08);
   --text: #1f2a3d;
   --muted: #5a6b82;
+  /* Keyboard focus ring: the cyan accent is ~1.7:1 on these surfaces. */
+  --focus-ring: #0e7490;
 }
 
 /* Light theme overrides for dark hard-coded backgrounds */
@@ -119,12 +122,22 @@ a { color: var(--accent); }
 .brand-title { font-weight: 700; }
 .brand-subtitle { color: var(--muted); font-size: 13px; }
 
+/* When the links do not fit, the nav scrolls sideways instead of squeezing
+   each label (a CJK label's min-content width is one character). The padding
+   keeps focus rings inside the scroll clip; the negative margin cancels it. */
 .nav {
   display: flex;
+  flex-wrap: nowrap;
   gap: 14px;
   align-items: center;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 6px;
+  margin: -6px;
 }
 .nav a {
+  flex: 0 0 auto;
+  white-space: nowrap;
   color: var(--muted);
   text-decoration: none;
   padding: 8px 10px;
@@ -300,28 +313,25 @@ input.mono {
   font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
-/* Focus rings */
-textarea:focus,
-input[type="text"]:focus,
-input[type="number"]:focus,
-input[type="file"]:focus,
-input[type="email"]:focus,
-input[type="search"]:focus,
-select:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(69, 211, 255, 0.15);
+/* Focus rings use --focus-ring, which stays >= 3:1 against every surface in
+   both themes (WCAG 2.2 non-text contrast). */
+textarea:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-color: var(--focus-ring);
 }
 
-.theme-toggle:focus,
-.lang-select:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(69, 211, 255, 0.15);
+.theme-toggle:focus-visible,
+.lang-select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-color: var(--focus-ring);
 }
 
 /* Baseline keyboard focus ring (WCAG 2.4.7). Text inputs/selects already show
-   a box-shadow ring above; everything else keyboard-reachable — buttons,
+   an outline ring above; everything else keyboard-reachable — buttons,
    links, and elements made focusable via tabindex — had no visible indicator
    because only button.primary defined :focus-visible. :focus-visible fires on
    keyboard focus but not mouse clicks, so this does not add rings on click. */
@@ -329,7 +339,7 @@ a:focus-visible,
 button:focus-visible,
 summary:focus-visible,
 [tabindex]:focus-visible {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -397,6 +407,19 @@ summary:focus-visible,
   display: inline-block;
 }
 
+/* Present for screen readers, removed from the visual layout. */
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .inline-number {
   width: 90px;
   flex: 0 0 auto;
@@ -436,7 +459,7 @@ button.primary:active {
   box-shadow: 0 6px 20px rgba(69, 211, 255, 0.3);
 }
 button.primary:focus-visible {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -594,6 +617,10 @@ tbody tr:hover td {
   color: #ffb6b6;
   margin-bottom: 6px;
 }
+/* The pale #ffb6b6 is ~1.6:1 on light surfaces; use a dark red there (≥4.5:1). */
+.theme-light .flash {
+  color: #b42318;
+}
 
 .warning-list {
   background: rgba(247, 178, 103, 0.08);
@@ -628,10 +655,14 @@ tbody tr:hover td {
   cursor: pointer;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.spreadsheet-preview:hover, .spreadsheet-preview:focus-visible {
+.spreadsheet-preview:hover {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px rgba(69, 211, 255, 0.15);
-  outline: none;
+}
+.spreadsheet-preview:focus-visible {
+  border-color: var(--focus-ring);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 .spreadsheet-preview-summary {
   font-weight: 700;
@@ -805,10 +836,11 @@ tbody tr:hover td {
 .spreadsheet-table tbody tr:nth-child(even) td {
   background: rgba(255, 255, 255, 0.045);
 }
-.spreadsheet-table td[contenteditable="true"]:focus {
-  outline: none;
+/* Inset so the ring is not hidden under neighbouring cells. */
+.spreadsheet-table [contenteditable="true"]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
   background: rgba(69, 211, 255, 0.08);
-  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 .spreadsheet-table .row-num {
   width: 40px;
@@ -891,6 +923,15 @@ tbody tr:hover td {
   .hero h1 { font-size: 24px; }
   .actions { flex-direction: column; align-items: flex-start; }
   .topbar { flex-direction: column; align-items: flex-start; gap: 8px; }
+  /* Full-width, horizontally scrollable tab strip with touch-sized targets. */
+  .nav { align-self: stretch; gap: 6px; }
+  .nav a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 44px;
+  }
   .spreadsheet-table th,
   .spreadsheet-table td { font-size: 14px; min-width: 60px; padding: 6px 8px; }
 }
