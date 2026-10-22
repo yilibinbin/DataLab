@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -19,6 +20,17 @@ _PRECISION_LOCK = threading.RLock()
 # Per-thread guard nesting depth (thread-local, not a ContextVar: thread-pool
 # tasks run in copied contexts but do not own this thread's lock).
 _GUARD_STATE = threading.local()
+
+
+def _reset_precision_state_after_fork() -> None:
+    """A child cannot inherit lock ownership or nesting from parent threads."""
+    global _PRECISION_LOCK, _GUARD_STATE
+    _PRECISION_LOCK = threading.RLock()
+    _GUARD_STATE = threading.local()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_precision_state_after_fork)
 
 
 def precision_guard_held() -> bool:

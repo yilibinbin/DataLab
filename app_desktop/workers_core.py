@@ -446,9 +446,6 @@ def _mp_precision_guard(dps: int | None):
     would normally enforce. Interactive callers are already clamped upstream
     by the Qt spinner; this is the defense-in-depth layer.
     """
-    if dps is None:
-        yield mp.mp.dps
-        return
     with precision_guard(
         dps,
         clamp_min=MIN_MPMATH_DPS,
