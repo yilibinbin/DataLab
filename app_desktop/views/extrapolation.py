@@ -62,7 +62,7 @@ def build_extrapolation_mode_view(owner: Any) -> QGroupBox:
 
     method_help_btn = QPushButton("?")
     method_help_btn.setFlat(True)
-    method_help_btn.setFocusPolicy(Qt.NoFocus)
+    method_help_btn.setFocusPolicy(Qt.StrongFocus)
     method_help_btn.setMaximumWidth(30)
     method_help_btn.clicked.connect(owner._show_method_help)
     method_help_btn.setToolTip(
@@ -71,7 +71,14 @@ def build_extrapolation_mode_view(owner: Any) -> QGroupBox:
             "Click to view detailed description, applicable scenarios, and parameter explanations for the current method",
         )
     )
-    owner._register_text(method_help_btn, "?", "?")
+    view_helpers.configure_help_button(
+        owner,
+        method_help_btn,
+        name_zh="帮助：外推方法",
+        name_en="Help: extrapolation method",
+        description_zh="打开当前外推方法的帮助说明",
+        description_en="Open help for the current extrapolation method",
+    )
     owner.method_help_btn = method_help_btn
     method_layout.addWidget(method_help_btn)
     method_layout.addStretch()
@@ -387,6 +394,14 @@ def _bind_extrapolation_schema_fields(
     register_schema_text_refresh(owner, method_field, widget=owner.method_combo)
     bind_field(field=method_help_field, help_button=owner.method_help_btn, lang=lang)
     register_schema_text_refresh(owner, method_help_field, help_button=owner.method_help_btn)
+    view_helpers.configure_help_button(
+        owner,
+        owner.method_help_btn,
+        name_zh="帮助：外推方法",
+        name_en="Help: extrapolation method",
+        description_zh="打开当前外推方法的帮助说明",
+        description_en="Open help for the current extrapolation method",
+    )
     bind_field(
         field=custom_formula_field,
         label=lbl_custom,

@@ -320,6 +320,14 @@ def _bind_root_schema_fields(
         widget=owner.root_equations_edit,
         help_button=owner.root_equations_help_button,
     )
+    view_helpers.configure_help_button(
+        owner,
+        owner.root_equations_help_button,
+        name_zh="帮助：方程",
+        name_en="Help: equations",
+        description_zh="打开方程输入帮助",
+        description_en="Open help for equation input",
+    )
     view_helpers.register_schema_label_refresh(owner, lbl_root_equations, root_equations_field)
     bind_field(
         field=root_mode_field,
@@ -328,6 +336,14 @@ def _bind_root_schema_fields(
         help_button=owner.root_mode_help_button,
         lang=lang,
     )
+    view_helpers.configure_help_button(
+        owner,
+        owner.root_mode_help_button,
+        name_zh="帮助：求解模式",
+        name_en="Help: solve mode",
+        description_zh="打开求解模式帮助",
+        description_en="Open help for solve mode",
+    )
     bind_choices(owner.root_mode_combo, root_mode_field.choices, lang=lang)
     bind_field(
         field=root_unknowns_field,
@@ -335,6 +351,14 @@ def _bind_root_schema_fields(
         widget=owner.root_unknowns_table,
         help_button=owner.root_unknowns_help_button,
         lang=lang,
+    )
+    view_helpers.configure_help_button(
+        owner,
+        owner.root_unknowns_help_button,
+        name_zh="帮助：未知量",
+        name_en="Help: unknowns",
+        description_zh="打开未知量输入帮助",
+        description_en="Open help for unknown inputs",
     )
 
 

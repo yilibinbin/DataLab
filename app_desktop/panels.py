@@ -765,8 +765,22 @@ def build_left_panel(self):
     self.use_file_hint_btn = QPushButton("?")
     self.use_file_hint_btn.setFlat(True)
     self.use_file_hint_btn.setFixedWidth(22)
-    self.use_file_hint_btn.setFocusPolicy(Qt.NoFocus)
+    self.use_file_hint_btn.setFocusPolicy(Qt.StrongFocus)
     self.use_file_hint_btn.setToolTip("")
+    self.use_file_hint_btn.setAccessibleName(self._tr("帮助：数据文件", "Help: data file"))
+    self.use_file_hint_btn.setAccessibleDescription(self._tr("打开数据文件提示", "Open data file hint"))
+    self._register_text(
+        self.use_file_hint_btn,
+        "帮助：数据文件",
+        "Help: data file",
+        "setAccessibleName",
+    )
+    self._register_text(
+        self.use_file_hint_btn,
+        "打开数据文件提示",
+        "Open data file hint",
+        "setAccessibleDescription",
+    )
     self.use_file_hint_btn.clicked.connect(self._show_data_file_hint)
     self.use_file_hint_btn.hide()
     file_layout.addWidget(self.use_file_hint_btn)
