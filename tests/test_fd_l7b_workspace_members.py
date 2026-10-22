@@ -166,3 +166,36 @@ def test_shipped_example_workspaces_still_load() -> None:
     assert paths
     for path in paths:
         read_workspace(path)
+
+
+@pytest.mark.parametrize("unknown_directory", [False, True])
+def test_archive_entry_points_use_consistent_bilingual_rejection(tmp_path, unknown_directory):
+    from datalab_core.report_bundle import (
+        ReportBundleValidationError, read_report_bundle, write_report_bundle,
+    )
+    from shared.workspace_io import read_workspace
+
+    workspace = tmp_path / "extra.datalab"
+    bundle = tmp_path / "extra.zip"
+    _write_valid_workspace(workspace)
+    write_report_bundle(
+        bundle,
+        semantic_snapshots={"stats": {"family": "statistics", "kind": "statistics_single"}},
+        tables={"summary": "metric,value\nmean,1.25\n"},
+        latex_report="report",
+    )
+    messages = []
+    for path, reader, error, prefix in (
+        (workspace, read_workspace, WorkspaceValidationError, "attachments/sources/"),
+        (bundle, read_report_bundle, ReportBundleValidationError, "sources/"),
+    ):
+        name = "unknown/unlisted.bin" if unknown_directory else prefix + "unlisted.bin"
+        _append_member(path, name, b"x")
+        with pytest.raises(error) as excinfo:
+            reader(path)
+        message = str(excinfo.value)
+        assert " / " in message
+        assert any("\u4e00" <= ch <= "\u9fff" for ch in message)
+        assert name in message
+        messages.append(message.replace(name, "<member>"))
+    assert messages[0] == messages[1]

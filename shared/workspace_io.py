@@ -17,7 +17,6 @@ from .archive_validation import (
     validate_archive_payloads,
     validate_exact_archive_members,
 )
-from .bilingual import _dual_msg
 from .workspace_schema import (
     MAX_MANIFEST_BYTES,
     MAX_PLOT_ATTACHMENTS,
@@ -60,10 +59,6 @@ _WORKSPACE_ARCHIVE_POLICY = ArchiveValidationPolicy(
     total_uncompressed_bytes=MAX_TOTAL_UNCOMPRESSED_BYTES,
     total_size_error="workspace exceeds total uncompressed size limit",
 )
-_UNLISTED_MEMBER_ERROR = _dual_msg(
-    "工作区文件包含未在清单中声明的附件：{name}",
-    "unlisted attachment: {name}",
-)
 
 
 @dataclass(frozen=True)
@@ -101,7 +96,7 @@ def _load_and_validate(path: Path) -> WorkspaceReadResult:
             manifest, expected_paths, hash_validator = _validated_manifest_dispatch(manifest)
             declared = {_normalize_archive_name(archive_name) for archive_name in expected_paths}
             try:
-                validate_exact_archive_members(members, declared, unlisted_error=_UNLISTED_MEMBER_ERROR)
+                validate_exact_archive_members(members, declared)
             except ArchiveValidationError as exc:
                 raise WorkspaceValidationError(str(exc)) from exc
             attachments = {name: _read_zip_member(zf, members[name]) for name in sorted(declared)}

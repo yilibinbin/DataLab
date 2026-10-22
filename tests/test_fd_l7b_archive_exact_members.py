@@ -41,7 +41,7 @@ def test_report_bundle_rejects_member_not_declared_in_manifest(tmp_path: Path) -
     _write_bundle(target)
     _rewrite_archive(target, add=("sources/unlisted.bin", b"x"))
 
-    with pytest.raises(ReportBundleValidationError, match="^unlisted attachment: sources/unlisted.bin$"):
+    with pytest.raises(ReportBundleValidationError, match="未在清单中声明.* / unlisted attachment: sources/unlisted.bin$"):
         read_report_bundle(target)
 
 
@@ -66,7 +66,7 @@ def test_report_bundle_round_trip_still_reads(tmp_path: Path) -> None:
 def test_exact_member_helper_reports_extra_before_missing() -> None:
     from shared.archive_validation import ArchiveValidationError, validate_exact_archive_members
 
-    with pytest.raises(ArchiveValidationError, match="^unlisted attachment: b/extra$"):
+    with pytest.raises(ArchiveValidationError, match="未在清单中声明.* / unlisted attachment: b/extra$"):
         validate_exact_archive_members({"manifest.json", "b/extra"}, {"a/declared"})
 
 
@@ -84,3 +84,11 @@ def test_exact_member_helper_accepts_exact_match_and_fixed_members() -> None:
 
     validate_exact_archive_members({"manifest.json", "a/declared"}, {"a/declared"})
     validate_exact_archive_members({"index.json"}, set(), fixed_members=("index.json",))
+
+
+@pytest.mark.parametrize("fixed", [("manifest.json",), ("index.json", "metadata.json")])
+def test_exact_member_helper_requires_fixed_members(fixed):
+    from shared.archive_validation import ArchiveValidationError, validate_exact_archive_members
+
+    with pytest.raises(ArchiveValidationError, match=fixed[-1]):
+        validate_exact_archive_members(set(fixed[:-1]), set(), fixed_members=fixed)
