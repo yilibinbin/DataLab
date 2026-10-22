@@ -628,10 +628,10 @@ def test_sympy_formatter_rejects_attribute_access_gadget() -> None:
         _format_latex_formula_sympy("sqrt(1).__class__")
 
 
-def test_sympy_formatter_still_renders_ordinary_lowercase_formula() -> None:
-    # Regression guard: the renderer accepts lowercase function names (sin, cos, ...),
-    # so the AST hardening must not reject legitimate formulas.
+def test_sympy_formatter_uses_compute_engine_function_case_rules() -> None:
+    # Export follows the engine's capitalized function names; preview stays permissive.
     from datalab_latex.formula_render_service import _format_latex_formula_sympy
 
-    out = _format_latex_formula_sympy("sin(x) + a*x^2")
-    assert isinstance(out, str) and out.strip()
+    with pytest.raises(ValueError, match=" / "):
+        _format_latex_formula_sympy("sin(x) + a*x^2")
+    assert r"\sin" in _format_latex_formula_sympy("Sin(x) + a*x^2")

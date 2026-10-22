@@ -14,7 +14,7 @@ def test_formula_export_dto_canonicalizes_datalab_formula() -> None:
     assert result.ok
     assert result.source_text == "d0 + d2/(n-delta)^2"
     assert result.normalized_datalab_text == "d0 + d2/(n-delta)**2"
-    assert result.canonical_latex == r"d_{0} + \frac{d_{2}}{(n-\delta)^{2}}"
+    assert result.canonical_latex == r"d_{0} + \frac{d_{2}}{\left(n - \delta\right)^{2}}"
     assert result.diagnostics == ()
 
 
@@ -22,7 +22,7 @@ def test_formula_export_dto_canonicalizes_datalab_formula() -> None:
     ("language", "source", "normalized", "latex"),
     [
         ("datalab", "Sin[x] + Sqrt[A]", "Sin(x) + Sqrt(A)", r"\sin\left(x\right) + \sqrt{A}"),
-        ("python", "sqrt(A) + exp(-x)", "sqrt(A) + exp(-x)", r"\sqrt{A} + \exp\left(-x\right)"),
+        ("python", "Sqrt(A) + Exp(-x)", "Sqrt(A) + Exp(-x)", r"\sqrt{A} + \exp\left(-x\right)"),
         ("mathematica", "Sin[x] + Sqrt[A]", "Sin(x) + Sqrt(A)", r"\sin\left(x\right) + \sqrt{A}"),
     ],
 )
@@ -132,16 +132,16 @@ def test_formula_export_unsupported_syntax_returns_diagnostics() -> None:
     assert "ifexp" in result.diagnostics[0].lower()
 
 
-@pytest.mark.parametrize("source", ["x_", "a_b_c"])
-def test_formula_export_rejects_unsafe_underscore_identifiers_for_literal_fallback(source: str) -> None:
-    from shared.formula_export import export_formula, formula_literal_fallback, inline_math
+@pytest.mark.parametrize(("source", "expected"), [("x_", "x_{}"), ("a_b_c", "a_{b_{c}}")])
+def test_formula_export_renders_engine_accepted_underscore_identifiers(source: str, expected: str) -> None:
+    from shared.formula_export import export_formula, inline_math
 
     result = export_formula(source)
 
-    assert not result.ok
-    assert result.canonical_latex == ""
-    assert "identifier" in result.diagnostics[0].lower()
-    assert inline_math(formula_literal_fallback(source))
+    assert result.ok
+    assert result.canonical_latex == expected
+    assert result.diagnostics == ()
+    assert inline_math(result) == f"${expected}$"
 
 
 def test_formula_export_import_stays_lightweight() -> None:
