@@ -72,6 +72,24 @@ def test_normalized_header_conflicting_with_constant_is_rejected() -> None:
     _assert_bilingual_names(str(exc_info.value), "g_0")
 
 
+@pytest.mark.parametrize(
+    ("headers", "normalized"),
+    [(("a-b", "a_b"), "a_b"), (("C", "C"), "C")],
+)
+def test_normalized_duplicate_headers_are_rejected_with_original_names(
+    headers: tuple[str, str], normalized: str
+) -> None:
+    with pytest.raises(ValueError) as exc_info:
+        apply_formula_to_data(
+            list(headers),
+            [[_uv("1", "0.1"), _uv("2", "0.2")]],
+            {},
+            normalized,
+        )
+    message = str(exc_info.value)
+    _assert_bilingual_names(message, normalized, *headers)
+
+
 @pytest.mark.parametrize("name", ["E", "Pi", "pi", "Sin", "gamma"])
 def test_constant_with_reserved_name_is_rejected(name: str) -> None:
     with pytest.raises(ValueError) as exc_info:
@@ -141,6 +159,23 @@ def test_core_uncertainty_request_rejects_data_constant_conflict() -> None:
     envelope = create_core_session_service().submit(request)
     assert envelope.status is not ResultStatus.SUCCEEDED
     _assert_bilingual_names(str(envelope.payload.get("message")), "C")
+
+
+def test_uncertainty_request_rejects_whitespace_normalized_duplicate_constants() -> None:
+    from datalab_core.uncertainty import build_uncertainty_request
+
+    with pytest.raises(ValueError) as exc_info:
+        build_uncertainty_request(
+            headers=("x",),
+            rows=(("1",),),
+            formula="x",
+            constants={
+                "C": {"value": "1", "uncertainty": "0"},
+                " C ": {"value": "2", "uncertainty": "0"},
+            },
+        )
+    message = str(exc_info.value)
+    _assert_bilingual_names(message, "C", " C ")
 
 
 def test_sensitivity_is_not_double_counted_for_distinct_symbols() -> None:

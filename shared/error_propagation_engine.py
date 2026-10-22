@@ -37,18 +37,32 @@ def _normalize_header_to_symbol(header: str, index: int) -> str:
 
 def _build_symbol_table(headers: list[str], constant_names: Iterable[str]) -> tuple[list[str], dict[str, str]]:
     """Return canonical column symbols and x1/x2 aliases; reject ambiguous names."""
-    canonical_vars: list[str] = []
+    canonical_vars = [_normalize_header_to_symbol(header, i) for i, header in enumerate(headers)]
+    raw_headers_by_symbol: dict[str, list[str]] = {}
+    for header, symbol in zip(headers, canonical_vars, strict=True):
+        raw_headers_by_symbol.setdefault(symbol, []).append(header)
+    duplicate_symbols = {
+        symbol: raw_headers
+        for symbol, raw_headers in raw_headers_by_symbol.items()
+        if len(raw_headers) > 1
+    }
+    if duplicate_symbols:
+        zh_items = "；".join(
+            f"{symbol}：{', '.join(repr(header) for header in raw_headers)}"
+            for symbol, raw_headers in duplicate_symbols.items()
+        )
+        en_items = "; ".join(
+            f"{symbol}: {', '.join(repr(header) for header in raw_headers)}"
+            for symbol, raw_headers in duplicate_symbols.items()
+        )
+        raise ValueError(
+            _dual_msg(
+                f"规范化后的数据列名冲突：{zh_items}。请重命名原始表头后重试。",
+                f"Normalized data-column names conflict: {en_items}. Rename the original headers and retry.",
+            )
+        )
     alias_map: dict[str, str] = {}
-    seen: set[str] = set()
-    for i, header in enumerate(headers):
-        symbol = _normalize_header_to_symbol(header, i)
-        base = symbol
-        counter = 2
-        while symbol in seen:
-            symbol = f"{base}_{counter}"
-            counter += 1
-        seen.add(symbol)
-        canonical_vars.append(symbol)
+    for i, symbol in enumerate(canonical_vars):
         alias_map[f"x{i + 1}"] = symbol
     reject_symbol_conflicts(canonical_vars, alias_map, constant_names)
     return canonical_vars, alias_map
