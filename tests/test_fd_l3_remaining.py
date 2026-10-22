@@ -119,3 +119,46 @@ def test_killable_handle_releases_budget_when_stop_raises(entry: str) -> None:
             else:
                 handle.kill()
         assert budget.available == 1
+
+
+def test_killable_wait_keeps_the_first_stop_error_when_cleanup_stop_also_fails() -> None:
+    import queue as queue_module
+
+    budget = LocalWorkerBudget(total=1)
+    errors = [PermissionError("first stop"), ProcessLookupError("cleanup retry")]
+
+    class FailingStopProcess:
+        exitcode = None
+
+        def is_alive(self) -> bool:
+            return True
+
+        def join(self, timeout: float | None = None) -> None:
+            return None
+
+        def terminate(self) -> None:
+            raise errors.pop(0) if errors else ProcessLookupError("later retry")
+
+        def kill(self) -> None:
+            raise ProcessLookupError("kill retry")
+
+    class EmptyQueue:
+        def get(self, timeout: float | None = None) -> tuple[str, object]:
+            raise queue_module.Empty
+
+        def close(self) -> None:
+            return None
+
+        def join_thread(self) -> None:
+            return None
+
+    assert budget.try_acquire()
+    handle = KillableHandle(
+        _process=FailingStopProcess(),
+        _result_queue=EmptyQueue(),
+        _release_budget=lambda: budget.release(),
+    )
+
+    with pytest.raises(PermissionError, match="first stop"):
+        handle.wait(timeout_seconds=0)
+    assert budget.try_acquire()

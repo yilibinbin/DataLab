@@ -231,6 +231,7 @@ class KillableHandle(Generic[R]):
             if timeout_seconds is None
             else time.monotonic() + max(0.0, float(timeout_seconds))
         )
+        cleaned_up = False
         try:
             while True:
                 if should_cancel is not None and should_cancel():
@@ -272,11 +273,22 @@ class KillableHandle(Generic[R]):
 
                 self._process.join(timeout=1.0)
                 return self._handle_result(status, payload)
-        finally:
+        except BaseException:
+            # A failing cleanup stop must not replace the error already propagating.
+            cleaned_up = True
             try:
                 self._ensure_stopped()
+            except Exception:
+                _logger.exception("Stopping a killable process failed during error cleanup")
             finally:
                 self._finalize()
+            raise
+        finally:
+            if not cleaned_up:
+                try:
+                    self._ensure_stopped()
+                finally:
+                    self._finalize()
 
     def terminate(self) -> None:
         try:
