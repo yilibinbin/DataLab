@@ -32,7 +32,7 @@ from data_extrapolation_latex_latest import (
 
 from .common import (
     _encode_b64,
-    _format_with_precision,
+    _serialize_number,
     _generate_csv_from_rows,
     _is_checked,
     _latex_to_plain,
@@ -105,8 +105,8 @@ def _format_uncertainty_rows(
         formatted.append(
             {
                 "index": idx,
-                "value": _format_with_precision(val, mp_precision),
-                "uncertainty": _format_with_precision(sigma, mp_precision),
+                "value": _serialize_number(val, mp_precision),
+                "uncertainty": _serialize_number(sigma, mp_precision),
                 "latex": _latex_to_plain(latex) if latex else "",
             }
         )
@@ -199,7 +199,7 @@ def _run_error_propagation(data_text: str, constants_text: str, form, lang: str 
     generate_plots = _is_checked(form, "error_generate_plots", default=False)
 
     warnings: list[str] = []
-    with _precision_guard(mp_precision):
+    with _precision_guard(mp_precision) as applied_precision:
         headers, parsed_data = process_uncertainty_string(data_text, verbose=False)
         constants = {}
         if constants_enabled:
@@ -251,7 +251,7 @@ def _run_error_propagation(data_text: str, constants_text: str, form, lang: str 
             results,
             digits=12,
             uncertainty_digits=result_digits,
-            mp_precision=mp_precision,
+            mp_precision=applied_precision,
         )
 
     plot_b64 = None

@@ -236,7 +236,8 @@ def _run_extrapolation(data_text: str, form, lang: str = "zh") -> ExtrapolationR
         result_digits=result_digits,
         formula_summary=custom_formula if method == "custom" else None,
     )
-    formatted_rows = _format_rows(headers, data_rows, raw_results, digits=12, uncertainty_digits=result_digits, mp_precision=mp_precision)
+    with _precision_guard(applied_precision):
+        formatted_rows = _format_rows(headers, data_rows, raw_results, digits=12, uncertainty_digits=result_digits, mp_precision=applied_precision)
 
     # Generate plots if requested
     generate_plots = _is_checked(form, "generate_plots", default=False)
