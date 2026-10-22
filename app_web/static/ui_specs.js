@@ -709,6 +709,7 @@ async function showMethodHelp() {
  * Show modal dialog
  */
 function showModal(title, content) {
+    const previousActiveElement = document.activeElement;
     // Create modal if it doesn't exist
     let modal = document.getElementById('help-modal');
 
@@ -716,9 +717,12 @@ function showModal(title, content) {
         modal = document.createElement('div');
         modal.id = 'help-modal';
         modal.className = 'modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'modal-title');
         modal.innerHTML = `
             <div class="modal-content">
-                <span class="modal-close">&times;</span>
+                <button type="button" class="modal-close" aria-label="Close">&times;</button>
                 <h2 id="modal-title"></h2>
                 <div id="modal-body"></div>
             </div>
@@ -726,16 +730,39 @@ function showModal(title, content) {
         document.body.appendChild(modal);
 
         // Close button
-        modal.querySelector('.modal-close').onclick = () => {
+        modal._previousActiveElement = null;
+        modal._close = () => {
             modal.style.display = 'none';
+            if (modal._previousActiveElement && typeof modal._previousActiveElement.focus === 'function') {
+                modal._previousActiveElement.focus();
+            }
         };
+        modal.querySelector('.modal-close').onclick = modal._close;
 
         // Click outside to close
         modal.onclick = (e) => {
             if (e.target === modal) {
-                modal.style.display = 'none';
+                modal._close();
             }
         };
+        modal.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                modal._close();
+                return;
+            }
+            if (event.key !== 'Tab') return;
+            const focusable = [modal.querySelector('.modal-close')];
+            const current = document.activeElement;
+            const index = focusable.indexOf(current);
+            if (event.shiftKey && (index <= 0 || index < 0)) {
+                event.preventDefault();
+                focusable[focusable.length - 1].focus();
+            } else if (!event.shiftKey && index === focusable.length - 1) {
+                event.preventDefault();
+                focusable[0].focus();
+            }
+        });
     }
 
     // Set content
@@ -753,7 +780,10 @@ function showModal(title, content) {
     bodyDiv.appendChild(pre);
 
     // Show modal
+    modal._previousActiveElement = previousActiveElement;
     modal.style.display = 'block';
+    const closeButton = modal.querySelector('.modal-close');
+    if (closeButton && typeof closeButton.focus === 'function') closeButton.focus();
 }
 
 /**

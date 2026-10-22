@@ -199,7 +199,25 @@
     return formatSci(parsed.sign, rounded.digits, rounded.exp10);
   }
 
+  function tableToCsv(table, sci, digits, displayed) {
+    const headers = Array.from(table.querySelectorAll('thead th')).map((th) => th.textContent.trim());
+    const lines = [headers.join(',')];
+    table.querySelectorAll('tbody tr').forEach((tr) => {
+      const cells = Array.from(tr.querySelectorAll('td')).map((td) => {
+        let value = td.textContent.trim();
+        if (td.classList.contains('fmt-number')) {
+          const raw = td.dataset.raw ?? value;
+          value = displayed ? formatNumber(raw, digits, sci) : String(raw);
+        }
+        return `"${String(value).replace(/"/g, '""')}"`;
+      });
+      lines.push(cells.join(','));
+    });
+    return lines.join('\n');
+  }
+
   target.DLNumberFormat = Object.freeze({
     formatNumber,
+    tableToCsv,
   });
 })(typeof window !== 'undefined' ? window : undefined);

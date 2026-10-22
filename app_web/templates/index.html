@@ -254,6 +254,7 @@
     {% if result.csv_data %}
       <div style="margin-top: 1rem;">
         <a class="download" href="#" id="csv-download-btn" data-i18n="btn.downloadCSV">下载 CSV</a>
+        <a class="download muted" href="#" id="csv-download-displayed-btn" data-i18n="btn.downloadCSVDisplayed">按显示格式导出</a>
       </div>
     {% endif %}
   </div>
@@ -325,30 +326,17 @@
 
     // CSV download
     const csvBtn = document.getElementById('csv-download-btn');
-    function tableToCsv(table, sci, digits) {
-      const headers = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim());
-      const lines = [headers.join(',')];
-      table.querySelectorAll('tbody tr').forEach(tr => {
-        const cells = Array.from(tr.querySelectorAll('td')).map(td => {
-          let val = td.textContent.trim();
-          if (td.classList.contains('fmt-number')) {
-            const raw = td.dataset.raw ?? val;
-            val = formatNumber(raw, digits, sci);
-          }
-          return `"${String(val).replace(/"/g, '""')}"`;
-        });
-        lines.push(cells.join(','));
-      });
-      return lines.join('\n');
+    function tableToCsv(table, sci, digits, displayed) {
+      return window.DLNumberFormat.tableToCsv(table, sci, digits, displayed);
     }
-    if (csvBtn) {
-      csvBtn.addEventListener('click', (e) => {
+    function downloadCsv(button, displayed) {
+      if (button) button.addEventListener('click', (e) => {
         e.preventDefault();
         const table = document.querySelector('.table-wrap table');
         if (!table) return;
         const sci = fmtSci && fmtSci.checked;
         const digits = fmtDigits ? parseInt(fmtDigits.value || '10', 10) : 10;
-        const csvData = tableToCsv(table, sci, digits);
+        const csvData = tableToCsv(table, sci, digits, displayed);
         const blob = new Blob([csvData], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -358,6 +346,8 @@
         URL.revokeObjectURL(url);
       });
     }
+    downloadCsv(csvBtn, false);
+    downloadCsv(document.getElementById('csv-download-displayed-btn'), true);
 
     function formatNumber(raw, digits, sci) {
       const fn = window.DLNumberFormat && window.DLNumberFormat.formatNumber;

@@ -73,7 +73,7 @@
   </main>
 
   <footer class="footer">
-    <div data-i18n="footer.version">DataLab Web - 版本 1.0</div>
+    <div><span data-i18n="footer.version">DataLab Web - 版本</span> <span class="app-version">{{ app_version }}</span></div>
     <div class="footer-hint">
       <span data-i18n="footer.deployHint">生产环境部署请参考</span>
       <a href="{{ url_for('docs.docs_index') }}" data-docs-entry="1" data-i18n="footer.docsLink">使用与技术文档</a>

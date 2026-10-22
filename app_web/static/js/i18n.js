@@ -26,7 +26,7 @@
       'aria.themeToggle': '切换主题',
 
       // Footer
-      'footer.version': 'DataLab Web - 版本 1.0',
+      'footer.version': 'DataLab Web - 版本',
       'footer.deployHint': '生产环境部署请参考',
       'footer.docsLink': '使用与技术文档',
       'footer.deployHintSuffix': '。',
@@ -45,6 +45,7 @@
       'btn.run': '运行',
       'btn.download': '下载',
       'btn.downloadCSV': '下载 CSV',
+      'btn.downloadCSVDisplayed': '按显示格式导出',
       'btn.downloadPDF': '下载 PDF',
       'btn.generate': '生成',
       'btn.calculate': '计算',
@@ -460,7 +461,7 @@
       'aria.themeToggle': 'Toggle theme',
 
       // Footer
-      'footer.version': 'DataLab Web - v1.0',
+      'footer.version': 'DataLab Web - Version',
       'footer.deployHint': 'For production deployment, refer to',
       'footer.docsLink': 'Documentation',
       'footer.deployHintSuffix': '.',
@@ -479,6 +480,7 @@
       'btn.run': 'Run',
       'btn.download': 'Download',
       'btn.downloadCSV': 'Download CSV',
+      'btn.downloadCSVDisplayed': 'Export as displayed',
       'btn.downloadPDF': 'Download PDF',
       'btn.generate': 'Generate',
       'btn.calculate': 'Calculate',
