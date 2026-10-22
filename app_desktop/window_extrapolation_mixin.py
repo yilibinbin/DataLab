@@ -25,6 +25,7 @@ from .workers_core import (
 from .workers_qt import CalcWorker, RootSolvingWorker, StatisticsWorkflowWorker
 from .workers_statistics import STATISTICS_WORKFLOW_RESULT_MODE
 from .workbench_toolbar import set_toolbar_run_state
+from .workbench_results import start_run_progress, stop_run_progress
 from .result_csv_spec import result_csv_filename, result_csv_headers
 
 _DIRECT_STATISTICS_WORKFLOWS = {
@@ -144,6 +145,7 @@ class WindowExtrapolationMixin:
             self.run_button.style().unpolish(self.run_button)
             self.run_button.style().polish(self.run_button)
         set_toolbar_run_state(self, running=True)
+        start_run_progress(self)
 
     def _set_button_to_run_mode(self):
         """Restore the run button to normal run mode."""
@@ -155,6 +157,7 @@ class WindowExtrapolationMixin:
             self.run_button.style().unpolish(self.run_button)
             self.run_button.style().polish(self.run_button)
         set_toolbar_run_state(self, running=False)
+        stop_run_progress(self)
 
     def _stop_current_worker(self):
         """Request all running workers to stop."""
