@@ -47,7 +47,7 @@ import threading
 import time
 from typing import Iterator
 
-from flask import Blueprint, Response, request
+from flask import Blueprint, Response, request, stream_with_context
 
 from app_web._security_shim import mpmath_lock
 from app_web.streaming import SSE_CONTENT_TYPE, sse_stream
@@ -215,6 +215,16 @@ def _client_ip() -> str:
     layer).
     """
     return request.remote_addr or "unknown"
+
+
+def _client_disconnected() -> bool:
+    """Best-effort detection of a closed WSGI request input stream."""
+
+    try:
+        input_stream = request.environ.get("wsgi.input")
+    except RuntimeError:
+        return False
+    return bool(getattr(input_stream, "closed", False))
 
 
 def _parse_numeric_csv_strings(
@@ -412,8 +422,25 @@ def _single_fit_events(
     yield ("progress", {"model": model_id, "status": "fitting"})
 
     deadline = time.monotonic() + MAX_SSE_WALLCLOCK_SECONDS
+
+    def cancellation_checker() -> bool:
+        return time.monotonic() >= deadline or _client_disconnected()
+
+    lock_acquired = False
     try:
-        with _MP_SERIAL_LOCK, precision_guard(precision):
+        while not lock_acquired:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                yield ("error", {
+                    "error": "Timeout",
+                    "message": (
+                        f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
+                        "wall-clock budget for a single stream"
+                    ),
+                })
+                return
+            lock_acquired = _MP_SERIAL_LOCK.acquire(timeout=min(0.1, remaining))
+        with precision_guard(precision):
             xs, ys = _materialise_mpf_pairs(xs_str, ys_str, precision)
             build_request, rehydrate_result, result_status, service_factory = _core_fitting_runtime()
             request = build_request(
@@ -428,7 +455,22 @@ def _single_fit_events(
                 precision_digits=precision,
                 request_id=f"web-sse-fit-{model_id}",
             )
-            envelope = service_factory().submit(request)
+            try:
+                service = service_factory(cancellation_checker=cancellation_checker)
+            except TypeError as exc:
+                if "cancellation_checker" not in str(exc):
+                    raise
+                service = service_factory()
+            envelope = service.submit(request)
+            if getattr(envelope, "status", None) is result_status.CANCELLED:
+                yield ("error", {
+                    "error": "Timeout",
+                    "message": (
+                        f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
+                        "wall-clock budget for a single stream"
+                    ),
+                })
+                return
             if envelope.status is not result_status.SUCCEEDED:
                 message = str(envelope.payload.get("message") or "Fitting failed.")
                 raise ValueError(message)
@@ -443,6 +485,9 @@ def _single_fit_events(
             "message": _sanitise_error_message(exc),
         })
         return
+    finally:
+        if lock_acquired:
+            _MP_SERIAL_LOCK.release()
 
     if time.monotonic() > deadline:
         _logger.warning(
@@ -487,7 +532,7 @@ def build_sse_response(events: Iterator[tuple[str, dict]]) -> Response:
     default on HTTP/1.1. ``X-Content-Type-Options: nosniff`` belt-
     and-braces against MIME-sniffing.
     """
-    response = Response(sse_stream(events), mimetype=SSE_CONTENT_TYPE)
+    response = Response(stream_with_context(sse_stream(events)), mimetype=SSE_CONTENT_TYPE)
     response.headers["Cache-Control"] = "no-cache, no-transform"
     response.headers["X-Accel-Buffering"] = "no"
     response.headers["X-Content-Type-Options"] = "nosniff"

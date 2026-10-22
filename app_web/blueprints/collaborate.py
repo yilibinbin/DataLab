@@ -47,15 +47,19 @@ scope).
 from __future__ import annotations
 
 import copy
+import collections
 import json
 import logging
 import math
+import os
 import re
 import secrets
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
+
+from shared.bilingual import _dual_msg
 
 __all__ = [
     "HAS_SOCKETIO",
@@ -99,10 +103,21 @@ except ImportError:
 SESSION_IDLE_TTL_SECONDS = 15 * 60
 
 # Hard cap on the number of concurrent live sessions per process.
-# Beyond this, ``SessionRegistry.create`` evicts the oldest-idle
-# entries before minting a new id. Protects against a slowly-ramping
-# session-flood DoS (attacker creates sessions without joining them).
-MAX_LIVE_SESSIONS = 1_000
+# Beyond this, ``SessionRegistry.create`` reclaims empty sessions and
+# refuses creation if the cap still contains online participants.
+# Protects against a slowly-ramping session-flood DoS.
+MAX_LIVE_SESSIONS = max(
+    1, int(os.environ.get("DATALAB_COLLAB_MAX_LIVE_SESSIONS", "1000"))
+)
+COLLAB_RATE_MAX_REQUESTS = max(
+    1, int(os.environ.get("DATALAB_COLLAB_RATE_MAX_REQUESTS", "10"))
+)
+COLLAB_RATE_WINDOW_SECONDS = max(
+    1.0, float(os.environ.get("DATALAB_COLLAB_RATE_WINDOW_SECONDS", "60"))
+)
+_COLLAB_RATE_HISTORY: dict[str, collections.deque[float]] = {}
+_COLLAB_RATE_LOCK = threading.Lock()
+_COLLAB_RATE_ADMISSIONS = 0
 
 # Upper bound on the serialised patch payload (bytes). Prevents a
 # participant from broadcasting a 100 MB dict to every co-participant.
@@ -271,19 +286,6 @@ class SessionRegistry:
         for sid in dead:
             self._sessions.pop(sid, None)
 
-    def _evict_oldest_locked(self, count: int) -> None:
-        """Force-evict the ``count`` oldest-activity sessions. Called
-        when ``MAX_LIVE_SESSIONS`` is hit on ``create`` — protects
-        against attackers creating sessions in a loop."""
-        if count <= 0 or not self._sessions:
-            return
-        by_age = sorted(
-            self._sessions.items(),
-            key=lambda item: item[1].last_activity,
-        )
-        for sid, _ in by_age[:count]:
-            self._sessions.pop(sid, None)
-
     @staticmethod
     def _snapshot_locked(session: CollabSession) -> CollabSession:
         """Return a deep-copied snapshot of ``session``.
@@ -308,18 +310,21 @@ class SessionRegistry:
     # Public API
     # ------------------------------------------------------------------
 
-    def create(self) -> CollabSession:
+    def create(self) -> CollabSession | None:
         # 128 bits of entropy — enough to resist online guessing while
         # staying short enough for a URL.
         sid = secrets.token_urlsafe(16)
         session = CollabSession(session_id=sid)
         with self._lock:
             self._sweep_locked()
-            # If we're still over the cap after sweeping, force-evict
-            # the oldest-idle entries to make room.
-            overflow = max(0, len(self._sessions) - MAX_LIVE_SESSIONS + 1)
-            if overflow:
-                self._evict_oldest_locked(overflow)
+            if len(self._sessions) >= MAX_LIVE_SESSIONS:
+                for empty_id in [
+                    key for key, value in self._sessions.items()
+                    if not value.participants
+                ]:
+                    self._sessions.pop(empty_id, None)
+            if len(self._sessions) >= MAX_LIVE_SESSIONS:
+                return None
             self._sessions[sid] = session
         return session
 
@@ -622,10 +627,39 @@ def create_collab_blueprint(socketio: Any) -> Any:
             if not entries:
                 _sid_to_joined.pop(sid, None)
 
+    def _consume_create_rate_limit(client_ip: str) -> bool:
+        global _COLLAB_RATE_ADMISSIONS
+        try:
+            from flask import current_app
+
+            if current_app.config.get("TESTING") and os.environ.get("DATALAB_COLLAB_ENABLE_RATE_LIMIT") != "1":
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+        now = time.monotonic()
+        cutoff = now - COLLAB_RATE_WINDOW_SECONDS
+        with _COLLAB_RATE_LOCK:
+            history = _COLLAB_RATE_HISTORY.setdefault(client_ip, collections.deque())
+            while history and history[0] < cutoff:
+                history.popleft()
+            if len(history) >= COLLAB_RATE_MAX_REQUESTS:
+                return False
+            history.append(now)
+            _COLLAB_RATE_ADMISSIONS += 1
+            if _COLLAB_RATE_ADMISSIONS >= 256:
+                for ip in [key for key, entries in _COLLAB_RATE_HISTORY.items() if not entries or entries[-1] < cutoff]:
+                    _COLLAB_RATE_HISTORY.pop(ip, None)
+                _COLLAB_RATE_ADMISSIONS = 0
+            return True
+
     @bp.route("/session", methods=["POST"])
     @csrf_protect
     def create_session():
+        if not _consume_create_rate_limit(request.remote_addr or "unknown"):
+            return jsonify({"error": _dual_msg("创建会话过于频繁，请稍后重试。", "Too many session creation requests; try again later.")}), 429
         session = registry.create()
+        if session is None:
+            return jsonify({"error": _dual_msg("协作会话已满，请稍后重试。", "Collaboration session capacity is full; try again later.")}), 503
         return jsonify({
             "session_id": session.session_id,
             "join_token": session.join_token,
@@ -716,24 +750,25 @@ def create_collab_blueprint(socketio: Any) -> Any:
         waiting for the SocketIO heartbeat (which can take 5–30s) to
         drop them from the participant list.
 
-        Required payload: ``{session_id, participant}``. No token —
-        a client that wants to leave a room they joined doesn't need
-        to re-prove identity; the worst case is a malicious peer
-        evicting another participant by guessing the name, but the
-        target's connection can simply re-join (it still has the
-        token in memory).
+        The participant identity is taken from this connection's
+        server-side membership record; payload names are ignored.
         """
         session_id = (data or {}).get("session_id")
-        raw_participant = (data or {}).get("participant", "")
         if not isinstance(session_id, str) or not session_id:
             emit("error", {"code": ErrorCode.MISSING_SESSION_ID})
             return
-        participant_name = _sanitize_participant_name(raw_participant)
-        registry.leave(session_id, participant_name)
         try:
             sid = getattr(request, "sid", None)
         except Exception:  # noqa: BLE001
             sid = None
+        with _sid_lock:
+            memberships = _sid_to_joined.get(sid, set()) if sid else set()
+            membership = next((entry for entry in memberships if entry[0] == session_id), None)
+        if membership is None:
+            emit("error", {"code": ErrorCode.NOT_JOINED})
+            return
+        _, participant_name = membership
+        registry.leave(session_id, participant_name)
         _untrack_join(sid, session_id, participant_name)
         # Notify peers (but not the leaver) so the participant list
         # updates immediately for everyone else. include_self=False
