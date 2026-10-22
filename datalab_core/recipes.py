@@ -9,6 +9,8 @@ from typing import Any, cast
 
 from .jobs import JobMode
 from shared.precision import MAX_MC_SAMPLES
+from shared.compute_budget import ComputeBudgetError
+from shared.bilingual import _dual_msg
 
 RECIPE_SCHEMA = "datalab.recipe.v1"
 RECIPE_SCHEMA_VERSION = 1
@@ -87,6 +89,10 @@ _FITTING_PARAMETER_KEYS = {"name", "initial", "fixed", "min", "max"}
 
 class RecipeValidationError(ValueError):
     """Raised when a declarative recipe or apply request is malformed."""
+
+
+class RecipeComputeBudgetError(RecipeValidationError, ComputeBudgetError):
+    """A recipe requests resources above the core budget."""
 
 
 @dataclass(frozen=True)
@@ -1366,10 +1372,10 @@ def _normalize_error_configuration(
     if mc_samples < 100:
         raise RecipeValidationError("configuration.error.mc_samples must be at least 100")
     if mc_samples > MAX_MC_SAMPLES:
-        raise RecipeValidationError(
-            f"configuration.error.mc_samples must not exceed {MAX_MC_SAMPLES} / "
-            f"configuration.error.mc_samples 不能超过 {MAX_MC_SAMPLES}"
-        )
+        raise RecipeComputeBudgetError(_dual_msg(
+            f"configuration.error.mc_samples 不能超过 {MAX_MC_SAMPLES}（实际 {mc_samples}）。",
+            f"configuration.error.mc_samples must not exceed {MAX_MC_SAMPLES} (got {mc_samples}).",
+        ))
     mc_seed = (
         _optional_int(value.get("mc_seed"), default=0, field_name="configuration.error.mc_seed")
         if value.get("mc_seed") is not None
@@ -1530,11 +1536,12 @@ def _normalize_root_uncertainty_options(value: Any) -> dict[str, object]:
             "configuration.root_solving.uncertainty_options.monte_carlo_samples must be at least 100"
         )
     if monte_carlo_samples > MAX_MC_SAMPLES:
-        raise RecipeValidationError(
+        raise RecipeComputeBudgetError(_dual_msg(
             f"configuration.root_solving.uncertainty_options.monte_carlo_samples "
-            f"must not exceed {MAX_MC_SAMPLES} / "
-            f"configuration.root_solving.uncertainty_options.monte_carlo_samples 不能超过 {MAX_MC_SAMPLES}"
-        )
+            f"不能超过 {MAX_MC_SAMPLES}（实际 {monte_carlo_samples}）。",
+            f"configuration.root_solving.uncertainty_options.monte_carlo_samples "
+            f"must not exceed {MAX_MC_SAMPLES} (got {monte_carlo_samples}).",
+        ))
     monte_carlo_seed = _optional_root_numeric_text(
         value.get("monte_carlo_seed"),
         field_name="configuration.root_solving.uncertainty_options.monte_carlo_seed",

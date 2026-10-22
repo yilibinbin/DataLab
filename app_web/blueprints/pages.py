@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from shared.compute_budget import ComputeBudgetError
+
 from flask import Blueprint, flash, render_template, request
 
 from .._security_shim import csrf_protect
@@ -141,7 +143,7 @@ def index():
             result = _run_extrapolation(raw_text, form, lang=lang)
             context.update(result=result, warnings=result.warnings)
         except Exception as exc:  # pragma: no cover - defensive path for UI
-            if "must not exceed" in str(exc) or "不能超过" in str(exc):
+            if isinstance(exc, ComputeBudgetError):
                 flash(str(exc), "error")
             else:
                 flash(f"i18n:{_error_key_for_exception(exc)}", "error")
@@ -201,6 +203,8 @@ def error():
                 precision_field="error_mp_precision",
                 mc_field="error_mc_samples",
                 mc_data_text=data_text,
+                mc_constants_text=const_text if constants_enabled else "",
+                mc_formula=form.get("error_formula") or "",
                 mc_default_samples=5000,
                 mc_work_enabled=is_monte_carlo_method(form.get("error_propagation_method")),
             )
@@ -208,7 +212,7 @@ def error():
             result = _run_error_propagation(data_text, const_text, form, lang=lang)
             context.update(result=result, warnings=result.warnings)
         except Exception as exc:  # pragma: no cover - defensive path for UI
-            if "must not exceed" in str(exc) or "不能超过" in str(exc):
+            if isinstance(exc, ComputeBudgetError):
                 flash(str(exc), "error")
             else:
                 flash(f"i18n:{_error_key_for_exception(exc)}", "error")
@@ -257,7 +261,7 @@ def fit():
             result = _run_fit(data_text, form)
             context.update(result=result, warnings=result.warnings)
         except Exception as exc:  # pragma: no cover
-            if "must not exceed" in str(exc) or "不能超过" in str(exc):
+            if isinstance(exc, ComputeBudgetError):
                 flash(str(exc), "error")
             else:
                 flash(f"i18n:{_error_key_for_exception(exc)}", "error")
@@ -304,7 +308,7 @@ def stats():
             result = _run_statistics(data_text, form, lang=lang)
             context.update(result=result, warnings=result.warnings)
         except Exception as exc:  # pragma: no cover
-            if "must not exceed" in str(exc) or "不能超过" in str(exc):
+            if isinstance(exc, ComputeBudgetError):
                 flash(str(exc), "error")
             else:
                 flash(f"i18n:{_error_key_for_exception(exc)}", "error")
@@ -337,7 +341,7 @@ def root_solving():
             result = _run_root_solving(form, lang=lang)
             context.update(result=result, warnings=result.warnings)
         except Exception as exc:  # pragma: no cover
-            if "must not exceed" in str(exc) or "不能超过" in str(exc):
+            if isinstance(exc, ComputeBudgetError):
                 flash(str(exc), "error")
             else:
                 flash(f"i18n:{_error_key_for_exception(exc)}", "error")

@@ -9,6 +9,7 @@ from typing import Any, cast
 
 from mpmath import mp
 
+from shared.compute_budget import ComputeBudgetError
 from shared.bilingual import _dual_msg, _split_dual
 from shared.derivatives import (
     _get_symbolic_hessian,
@@ -166,15 +167,15 @@ def apply_formula_to_data(
     if _is_monte_carlo_method(propagation_method):
         sample_count = int(mc_samples) if mc_samples is not None else 5000
         if sample_count > MAX_MC_SAMPLES:
-            raise ValueError(
+            raise ComputeBudgetError(
                 _dual_msg(
-                    f"Monte Carlo 样本数不能超过 {MAX_MC_SAMPLES}。",
-                    f"Monte Carlo sample count must not exceed {MAX_MC_SAMPLES}.",
+                    f"Monte Carlo 样本数不能超过 {MAX_MC_SAMPLES}（实际 {sample_count}）。",
+                    f"Monte Carlo sample count must not exceed {MAX_MC_SAMPLES} (got {sample_count}).",
                 )
             )
         work = len(parsed_data) * len(canonical_vars_used) * sample_count
         if work > MAX_MC_WORK:
-            raise ValueError(
+            raise ComputeBudgetError(
                 _dual_msg(
                     f"Monte Carlo 工作量超过上限（{work} > {MAX_MC_WORK}）。",
                     f"Monte Carlo work exceeds the limit ({work} > {MAX_MC_WORK}).",
@@ -549,6 +550,17 @@ def _monte_carlo_propagation(
     sample_count = int(samples) if samples is not None else 5000
     if sample_count < 100:
         raise ValueError(_dual_msg("Monte Carlo 样本数至少为 100。", "Monte Carlo sample count must be at least 100."))
+    if sample_count > MAX_MC_SAMPLES:
+        raise ComputeBudgetError(_dual_msg(
+            f"Monte Carlo 样本数不能超过 {MAX_MC_SAMPLES}（实际 {sample_count}）。",
+            f"Monte Carlo sample count must not exceed {MAX_MC_SAMPLES} (got {sample_count}).",
+        ))
+    work = len(variables) * sample_count
+    if work > MAX_MC_WORK:
+        raise ComputeBudgetError(_dual_msg(
+            f"Monte Carlo 工作量超过上限（{work} > {MAX_MC_WORK}）。",
+            f"Monte Carlo work exceeds the limit ({work} > {MAX_MC_WORK}).",
+        ))
     _check_cancelled(cancellation_checker)
     nominal_value = _evaluate_formula(formula_str, {name: mp.mpf(values[idx]) for idx, name in enumerate(variables)})
     if all(sigma <= 0 for sigma in sigma_vec):

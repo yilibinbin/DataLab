@@ -16,6 +16,8 @@ from .numeric_payload import (
 from .results import AnalysisRow, ResultEnvelope, ResultKind, ResultStatus, analysis_rows_to_json
 from .session import check_cancelled
 from .table_payload import normalize_headers, normalize_segments
+from shared.compute_budget import ComputeBudgetError
+from shared.bilingual import _dual_msg
 from shared.error_propagation_engine import _apply_aliases, _normalize_header_to_symbol, apply_formula_to_data
 from shared.precision import MAX_MPMATH_DPS, MAX_MC_SAMPLES, precision_guard
 from shared.unit_annotations import ACTIVE_UNIT_MODES, UnitAnnotationError, normalize_unit_annotations
@@ -1060,10 +1062,10 @@ def normalize_uncertainty_propagation_config(
     if normalized_samples is not None and normalized_samples < 100:
         raise ValueError("propagation.mc_samples must be at least 100 when Monte Carlo propagation is used.")
     if normalized_samples is not None and normalized_samples > MAX_MC_SAMPLES:
-        raise ValueError(
-            f"Monte Carlo sample count must not exceed {MAX_MC_SAMPLES}. / "
-            f"Monte Carlo 样本数不能超过 {MAX_MC_SAMPLES}。"
-        )
+        raise ComputeBudgetError(_dual_msg(
+            f"Monte Carlo 样本数不能超过 {MAX_MC_SAMPLES}（实际 {normalized_samples}）。",
+            f"Monte Carlo sample count must not exceed {MAX_MC_SAMPLES} (got {normalized_samples}).",
+        ))
     return {
         "method": "monte_carlo",
         "order": normalized_order,
