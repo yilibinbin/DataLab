@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from mpmath import mp
+import pytest
 
 from datalab_core.fitting_comparison import _snapshot_clean_text as fitting_clean
 from datalab_core.root_solving import _snapshot_clean_text as root_clean
@@ -71,3 +72,50 @@ def test_killable_handle_releases_budget_when_process_remains_alive() -> None:
     assert budget.available == 1
     handle.terminate()
     assert budget.available == 1
+
+
+@pytest.mark.parametrize("entry", ["wait", "terminate", "kill"])
+def test_killable_handle_releases_budget_when_stop_raises(entry: str) -> None:
+    budget = LocalWorkerBudget(total=1)
+
+    class PermissionDeniedProcess:
+        exitcode = None
+
+        def is_alive(self) -> bool:
+            return True
+
+        def join(self, timeout: float | None = None) -> None:
+            return None
+
+        def terminate(self) -> None:
+            raise PermissionError("terminate denied")
+
+        def kill(self) -> None:
+            raise PermissionError("kill denied")
+
+    class ResultQueue:
+        def get(self, timeout: float | None = None) -> tuple[str, object]:
+            return ("ok", "result")
+
+        def close(self) -> None:
+            return None
+
+        def join_thread(self) -> None:
+            return None
+
+    assert budget.try_acquire()
+    handle = KillableHandle(
+        _process=PermissionDeniedProcess(),
+        _result_queue=ResultQueue(),
+        _release_budget=lambda: budget.release(),
+    )
+
+    for _ in range(2):
+        with pytest.raises(PermissionError):
+            if entry == "wait":
+                handle.wait()
+            elif entry == "terminate":
+                handle.terminate()
+            else:
+                handle.kill()
+        assert budget.available == 1

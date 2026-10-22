@@ -273,23 +273,29 @@ class KillableHandle(Generic[R]):
                 self._process.join(timeout=1.0)
                 return self._handle_result(status, payload)
         finally:
-            self._ensure_stopped()
-            self._finalize_if_process_dead()
+            try:
+                self._ensure_stopped()
+            finally:
+                self._finalize()
 
     def terminate(self) -> None:
-        if self._process.is_alive():
-            self._process.terminate()
-            self._process.join(timeout=1.0)
+        try:
+            if self._process.is_alive():
+                self._process.terminate()
+                self._process.join(timeout=1.0)
+                if self._process.is_alive():
+                    self._process.kill()
+                    self._process.join(timeout=1.0)
+        finally:
+            self._finalize()
+
+    def kill(self) -> None:
+        try:
             if self._process.is_alive():
                 self._process.kill()
                 self._process.join(timeout=1.0)
-        self._finalize_if_process_dead()
-
-    def kill(self) -> None:
-        if self._process.is_alive():
-            self._process.kill()
-            self._process.join(timeout=1.0)
-        self._finalize_if_process_dead()
+        finally:
+            self._finalize()
 
     def _handle_result(self, status: object, payload: object) -> R:
         if status == "ok":
@@ -304,11 +310,14 @@ class KillableHandle(Generic[R]):
                 self._process.kill()
                 self._process.join(timeout=1.0)
 
-    def _finalize_if_process_dead(self) -> None:
+    def _finalize(self) -> None:
         with self._finalize_lock:
             if self._closed:
                 return
-            process_alive = self._process.is_alive()
+            try:
+                process_alive = self._process.is_alive()
+            except Exception:  # noqa: BLE001
+                process_alive = True
             if process_alive:
                 _logger.error(
                     "Killable process remained alive after termination; releasing worker budget"
@@ -316,10 +325,15 @@ class KillableHandle(Generic[R]):
             self._closed = True
             unregister = self._unregister_shutdown
             self._unregister_shutdown = None
-            self._close_queue()
-            self._release_budget()
-            if unregister is not None:
-                unregister()
+            try:
+                self._close_queue()
+            finally:
+                try:
+                    self._release_budget()
+                finally:
+                    if unregister is not None:
+                        with contextlib.suppress(Exception):
+                            unregister()
 
     def _close_queue(self) -> None:
         with contextlib.suppress(Exception):
