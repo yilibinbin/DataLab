@@ -41,6 +41,7 @@ MANIFEST_MAX_BYTES = 64 * 1024
 MAX_INSTALLER_BYTES = 750 * 1024 * 1024
 DEFAULT_DOWNLOAD_TIMEOUT = 30.0
 DEFAULT_STALL_TIMEOUT = 30.0
+DEFAULT_TOTAL_TIMEOUT = 30.0 * 60.0
 
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -58,6 +59,14 @@ UPDATE_LOCK_STALE_SECONDS = 60 * 60
 _CORRUPT_LOCK_GRACE_SECONDS = 30.0
 _LOCK_START_TIME_TOLERANCE_SECONDS = 1.0
 _LOCK_TOKEN_RE = re.compile(r"^(\d+):(\d+)$")
+_ALLOWED_DOWNLOAD_HOSTS = frozenset(
+    {
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+    }
+)
 
 
 class UpdatePayloadError(ValueError):
@@ -194,7 +203,28 @@ def _urlopen(request: urllib.request.Request, timeout: float) -> Any:
     # (otherwise the check path advertises an update the download path can never
     # fetch — audit F8). Integrity is still SHA-256/size-pinned downstream.
     context = ssl.create_default_context(cafile=certifi.where() if certifi is not None else None)
-    return urllib.request.urlopen(request, timeout=timeout, context=context)  # noqa: S310
+    opener = urllib.request.build_opener(
+        _SafeRedirectHandler(), urllib.request.HTTPSHandler(context=context)
+    )
+    return opener.open(request, timeout=timeout)  # noqa: S310
+
+
+def validate_download_url(url: str) -> str:
+    parts = urlsplit(str(url or "").strip())
+    host = (parts.hostname or "").lower().rstrip(".")
+    if parts.scheme.lower() != "https":
+        raise UpdatePayloadError("download URL must use https")
+    if not host or host not in _ALLOWED_DOWNLOAD_HOSTS:
+        raise UpdatePayloadError(f"download URL host is not trusted: {host or '<missing>'}")
+    if parts.username is not None or parts.password is not None:
+        raise UpdatePayloadError("download URL must not include credentials")
+    return url
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        validate_download_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def select_update_payload(
@@ -250,6 +280,7 @@ def select_update_payload(
         raise UpdatePayloadError("size_bytes is outside the allowed range")
 
     url = _asset_url_by_name(release, name)
+    validate_download_url(url)
     return UpdatePayload(
         version=version,
         notes=str(manifest.get("notes") or release.body),
@@ -316,6 +347,9 @@ def download_and_verify_installer(
     timeout: float = DEFAULT_DOWNLOAD_TIMEOUT,
     *,
     progress_callback: Callable[[DownloadProgress], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    stall_timeout: float = DEFAULT_STALL_TIMEOUT,
+    total_timeout: float = DEFAULT_TOTAL_TIMEOUT,
 ) -> Path:
     if asset.size_bytes <= 0 or asset.size_bytes > MAX_INSTALLER_BYTES:
         raise UpdatePayloadError("size_bytes is outside the allowed range")
@@ -324,17 +358,32 @@ def download_and_verify_installer(
     cache_dir.mkdir(parents=True, exist_ok=True)
     target = _safe_target_path(cache_dir, asset.name)
     partial = target.with_name(f"{target.name}.part")
+    validate_download_url(asset.url)
     request = urllib.request.Request(asset.url, headers={"User-Agent": "DataLab Update Checker"})
+    read_timeout = min(
+        value for value in (timeout, stall_timeout, total_timeout) if value > 0
+    ) if any(value > 0 for value in (timeout, stall_timeout, total_timeout)) else timeout
 
     try:
         bytes_written = 0
         started_at = time.monotonic()
-        with _urlopen(request, timeout) as response:
+        last_progress_at = started_at
+        with _urlopen(request, read_timeout) as response:
             with partial.open("wb") as file:
                 while True:
+                    if cancel_check is not None and cancel_check():
+                        raise UpdatePayloadError("下载已取消 / Download cancelled")
+                    now = time.monotonic()
+                    if total_timeout > 0 and now - started_at > total_timeout:
+                        raise UpdatePayloadError("下载超过总时限 / Download timed out")
+                    if stall_timeout > 0 and now - last_progress_at > stall_timeout:
+                        raise UpdatePayloadError("下载停滞 / Download stalled")
                     chunk = response.read(_DOWNLOAD_CHUNK_BYTES)
                     if not chunk:
                         break
+                    now = time.monotonic()
+                    if total_timeout > 0 and now - started_at > total_timeout:
+                        raise UpdatePayloadError("下载超过总时限 / Download timed out")
                     next_size = bytes_written + len(chunk)
                     if next_size > asset.size_bytes:
                         raise UpdatePayloadError(
@@ -344,6 +393,7 @@ def download_and_verify_installer(
                         raise UpdatePayloadError("installer exceeds maximum size")
                     bytes_written = next_size
                     file.write(chunk)
+                    last_progress_at = now
                     _notify_download_progress(
                         progress_callback,
                         DownloadProgress(
@@ -369,6 +419,7 @@ def fetch_manifest_for_release(
     timeout: float = DEFAULT_DOWNLOAD_TIMEOUT,
 ) -> dict[str, Any]:
     url = find_manifest_asset_url(release)
+    validate_download_url(url)
     request = urllib.request.Request(url, headers={"User-Agent": "DataLab Update Checker"})
     with _urlopen(request, timeout) as response:
         return loads_manifest(response.read(MANIFEST_MAX_BYTES + 1))
@@ -465,6 +516,10 @@ class UpdateCacheLock:
     def __init__(self, stale_after_seconds: float = UPDATE_LOCK_STALE_SECONDS) -> None:
         self._stale_after_seconds = stale_after_seconds
         self._path = update_cache_dir() / ".update.lock"
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+        except PermissionError:
+            self._path = Path(tempfile.gettempdir()) / "DataLab" / "Updates" / ".update.lock"
         self._acquired = False
         self._token = f"{os.getpid()}:{time.time_ns()}"
 

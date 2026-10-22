@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import platform
+import os
+import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from collections.abc import Callable
 
 from shared.update_payload import sha256_file
 
@@ -31,6 +35,30 @@ def _verify(path: Path, expected_sha256: str, expected_size: int) -> None:
     actual_sha256 = sha256_file(path).lower()
     if actual_sha256 != expected_sha256.lower():
         raise InstallerLaunchError("sha256 mismatch")
+
+
+def _stage_verified(path: Path, expected_sha256: str, expected_size: int) -> Path:
+    _verify(path, expected_sha256, expected_size)
+    stage_dir = Path(tempfile.mkdtemp(prefix="datalab-update-"))
+    stage_dir.chmod(0o700)
+    staged = stage_dir / path.name
+    digest_size = 0
+    import hashlib
+
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as source, staged.open("wb") as target:
+            while chunk := source.read(1024 * 1024):
+                target.write(chunk)
+                digest.update(chunk)
+                digest_size += len(chunk)
+        if digest_size != expected_size or digest.hexdigest().lower() != expected_sha256.lower():
+            raise InstallerLaunchError("staged installer verification failed")
+        staged.chmod(0o700)
+        return staged
+    except Exception:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+        raise
 
 
 def _argv(path: Path, platform_key: str) -> list[str]:
@@ -60,11 +88,36 @@ def launch_installer(
     platform_key: str,
     expected_sha256: str,
     expected_size: int,
+    before_launch: Callable[[Path], None] | None = None,
 ) -> InstallerLaunchResult:
-    _verify(path, expected_sha256, expected_size)
-    argv = _argv(path, platform_key)
+    staged = _stage_verified(path, expected_sha256, expected_size)
+    if before_launch is not None:
+        before_launch(staged)
+    _verify(staged, expected_sha256, expected_size)
+    if platform_key == "macos":
+        _verify_macos_signature(staged)
+    argv = _argv(staged, platform_key)
     try:
         subprocess.Popen(argv)  # noqa: S603
     except OSError as exc:
         raise InstallerLaunchError(f"failed to launch installer: {exc}") from exc
     return InstallerLaunchResult(launched=True, argv=tuple(argv))
+
+
+def _verify_macos_signature(path: Path) -> None:
+    if os.environ.get("DATALAB_ALLOW_UNSIGNED_UPDATE_INSTALLER") == "1":
+        return
+    import shutil
+
+    if path.suffix.lower() == ".pkg":
+        tool = shutil.which("/usr/sbin/pkgutil")
+        command = [tool, "--check-signature", str(path)] if tool else None
+    else:
+        tool = shutil.which("/usr/bin/codesign")
+        command = [tool, "--verify", "--deep", "--strict", str(path)] if tool else None
+    if command is None:
+        raise InstallerLaunchError("macOS installer signature verifier is unavailable")
+    try:
+        subprocess.run(command, check=True, capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise InstallerLaunchError(f"macOS installer signature verification failed: {exc}") from exc
