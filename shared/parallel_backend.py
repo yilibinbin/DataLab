@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import atexit
+import logging
 import multiprocessing
 import os
 import pickle
@@ -35,6 +36,7 @@ _PARALLEL_DEPTH_ENV = "DATALAB_PARALLEL_DEPTH"
 _parallel_depth_var: contextvars.ContextVar[int] = contextvars.ContextVar(
     "datalab_parallel_depth", default=0
 )
+_logger = logging.getLogger(__name__)
 
 
 def _env_parallel_depth() -> int:
@@ -303,11 +305,14 @@ class KillableHandle(Generic[R]):
                 self._process.join(timeout=1.0)
 
     def _finalize_if_process_dead(self) -> None:
-        if self._process.is_alive():
-            return
         with self._finalize_lock:
             if self._closed:
                 return
+            process_alive = self._process.is_alive()
+            if process_alive:
+                _logger.error(
+                    "Killable process remained alive after termination; releasing worker budget"
+                )
             self._closed = True
             unregister = self._unregister_shutdown
             self._unregister_shutdown = None
