@@ -143,26 +143,18 @@ def _format_number(value, digits: int = 10) -> str:
         return str(value)
 
 
-def _format_with_precision(value, mp_precision: int | None = None) -> str:
-    """
-    Format number respecting mp.dps precision limit.
-
-    Args:
-        value: The mpf value to format
-        mp_precision: The mpmath precision (dps), None means use default (16)
-
-    Returns:
-        Formatted string with precision not exceeding mp.dps
-    """
+def _serialize_number(value, mp_precision: int | None = None) -> str:
+    """Serialize raw/export values at computation precision, without a display cap."""
     try:
-        if mp_precision is None:
-            mp_precision = 16  # Use default precision
-        # Use mp_precision as the max significant digits
-        # This ensures we don't show more digits than what mpmath can accurately represent
-        result = _mp_math().nstr(value, min(int(mp_precision), 50))  # Cap at 50 for safety
-        return str(result) if result else str(value)
+        mp = _mp_math()
+        return mp.nstr(value, mp.mp.dps if mp_precision is None else int(mp_precision))
     except Exception:
         return str(value)
+
+
+def _format_with_precision(value, mp_precision: int | None = None) -> str:
+    """Compatibility entry point; display formatting uses ``_format_number``."""
+    return _serialize_number(value, mp_precision)
 
 
 def _generate_csv_from_rows(formatted_rows: list[dict[str, object]], headers: list[str] | None = None) -> str:
@@ -241,8 +233,8 @@ def _format_rows(
         formatted.append(
             {
                 "index": idx,
-                "value": _format_with_precision(value, mp_precision),
-                "uncertainty": _format_with_precision(sigma, mp_precision),
+                "value": _serialize_number(value, mp_precision),
+                "uncertainty": _serialize_number(sigma, mp_precision),
                 "latex": _latex_to_plain(latex),
             }
         )

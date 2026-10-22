@@ -291,6 +291,7 @@
         {% if result.csv_data %}
           <div style="margin-top: 1rem;">
             <a class="download" href="#" id="stats-result-csv-btn" data-i18n="stats.exportResult">导出统计结果 CSV</a>
+            <a class="download muted" href="#" id="stats-result-csv-displayed-btn" data-i18n="btn.downloadCSVDisplayed">按显示格式导出</a>
             {% if result.raw_csv_data %}
               <a class="download muted" href="#" id="stats-raw-csv-btn" style="margin-left: 0.75rem;" data-i18n="stats.exportRaw">导出原始数据 CSV</a>
             {% endif %}
@@ -378,24 +379,11 @@
     // CSV download - statistics results
     const statsCsvBtn = document.getElementById('stats-result-csv-btn');
     const serverStatsCsvData = {% if result and result.csv_data %}{{ result.csv_data | tojson }}{% else %}null{% endif %};
-    function tableToCsv(table, sci, digits) {
-      const headers = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim());
-      const lines = [headers.join(',')];
-      table.querySelectorAll('tbody tr').forEach(tr => {
-        const cells = Array.from(tr.querySelectorAll('td')).map(td => {
-          let val = td.textContent.trim();
-          if (td.classList.contains('fmt-number')) {
-            const raw = td.dataset.raw ?? val;
-            val = formatNumber(raw, digits, sci);
-          }
-          return `"${String(val).replace(/"/g, '""')}"`;
-        });
-        lines.push(cells.join(','));
-      });
-      return lines.join('\n');
+    function tableToCsv(table, sci, digits, displayed) {
+      return window.DLNumberFormat.tableToCsv(table, sci, digits, displayed);
     }
-    if (statsCsvBtn) {
-      statsCsvBtn.addEventListener('click', (e) => {
+    function downloadStatsCsv(button, displayed) {
+      if (button) button.addEventListener('click', (e) => {
         e.preventDefault();
         const table = document.querySelector('.table-wrap table');
         if (!table && !serverStatsCsvData) return;
@@ -403,7 +391,7 @@
         const digits = fmtDigits ? parseInt(fmtDigits.value || '10', 10) : 10;
         // Rebuild from the visible table so the sci/decimals toggles are honored;
         // fall back to the server CSV only when no table is rendered.
-        const csvData = table ? tableToCsv(table, sci, digits) : serverStatsCsvData;
+        const csvData = displayed ? (table ? tableToCsv(table, sci, digits, true) : serverStatsCsvData) : serverStatsCsvData;
         const blob = new Blob([csvData], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -413,6 +401,8 @@
         URL.revokeObjectURL(url);
       });
     }
+    downloadStatsCsv(statsCsvBtn, false);
+    downloadStatsCsv(document.getElementById('stats-result-csv-displayed-btn'), true);
 	    {% if result and result.raw_csv_data %}
 	    const statsRawCsvBtn = document.getElementById('stats-raw-csv-btn');
 	    if (statsRawCsvBtn) {

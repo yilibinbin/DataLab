@@ -25,8 +25,7 @@ from statistics_utils import generate_statistics_latex
 from .common import (
     _core_failure_message,
     _encode_b64,
-    _format_number,
-    _format_with_precision,
+    _serialize_number,
     _generate_csv_from_rows,
     _is_checked,
     _latex_to_plain,
@@ -247,7 +246,7 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
         display_result: dict[str, object] = {}
         for key, val in stats_result.items():
             if isinstance(val, mp.mpf):
-                display_result[key] = _format_number(val, 12)
+                display_result[key] = _serialize_number(val, applied_precision)
             else:
                 display_result[key] = val
         display_result["mean_latex"] = mean_latex
@@ -266,7 +265,7 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
                     plot_b64_list = [plot_b64]
 
         csv_data = None
-        stats_rows = _format_statistics_rows(stats_result, len(values), mp_precision)
+        stats_rows = _format_statistics_rows(stats_result, len(values), applied_precision)
         if stats_rows:
             csv_headers = ["metric", "value", "uncertainty"]
             csv_data = _generate_csv_from_rows(stats_rows, headers=csv_headers)
@@ -280,12 +279,12 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
                 csv_row: dict[str, object] = {"index": idx}
                 for h_idx, header in enumerate(headers):
                     if h_idx < len(row):
-                        csv_row[header] = _format_with_precision(row[h_idx], mp_precision)
+                        csv_row[header] = _serialize_number(row[h_idx], applied_precision)
                 if has_sigma and idx <= len(sigma_rows):
                     sigma_row = sigma_rows[idx - 1]
                     for h_idx, header in enumerate(headers):
                         if sigma_row and h_idx < len(sigma_row) and sigma_row[h_idx] is not None:
-                            csv_row[f"{header}_sigma"] = _format_with_precision(sigma_row[h_idx], mp_precision)
+                            csv_row[f"{header}_sigma"] = _serialize_number(sigma_row[h_idx], applied_precision)
                 raw_rows.append(csv_row)
 
             if raw_rows:

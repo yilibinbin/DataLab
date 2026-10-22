@@ -95,6 +95,12 @@ def create_app() -> Flask:
 
     configure_app_security(app)
 
+    # Same version source as the desktop updater (pyproject in source runs,
+    # package metadata in wheel installs); resolved once per app.
+    from shared.update_checker import current_version
+
+    app_version = current_version()
+
     @app.context_processor
     def inject_csrf_token():
         safe_form_values: dict[str, str] = {}
@@ -102,7 +108,7 @@ def create_app() -> Flask:
             safe_form_values = request.form.to_dict(flat=True)
         except Exception:
             safe_form_values = {}
-        return dict(csrf_token=get_csrf_token, form_values=safe_form_values)
+        return dict(csrf_token=get_csrf_token, form_values=safe_form_values, app_version=app_version)
 
     from app_web.blueprints.pages import bp as pages_bp
     from app_web.blueprints.api import bp as api_bp

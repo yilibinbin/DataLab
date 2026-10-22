@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from flask import Blueprint, flash, render_template, request
 
+from shared.ui_specs import power_law_default_x_values
+
 from .._security_shim import csrf_protect
 from ..logic.common import (
     _extract_data_text,
@@ -122,6 +124,7 @@ def index():
         "latex_engine_value": request.form.get("latex_engine", ""),
         "use_file_checked": use_file_checked,
         "selected_method": selected_method,
+        "power_law_defaults": dict(zip(("x1", "x2", "x3"), power_law_default_x_values())),
     }
     if request.method == "POST":
         form = request.form

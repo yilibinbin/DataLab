@@ -27,7 +27,7 @@ from app_desktop.ui_schema_runtime import (
 )
 from app_desktop.views import helpers as view_helpers
 from shared.ui_schema import ChoiceSpec, FormFieldSpec, LocalizedText
-from shared.ui_specs import EXTRAPOLATION_METHOD_SPECS, get_method_options
+from shared.ui_specs import EXTRAPOLATION_METHOD_SPECS, get_method_options, power_law_default_x_values
 
 
 def build_extrapolation_mode_view(owner: Any) -> QGroupBox:
@@ -151,7 +151,7 @@ def build_extrapolation_mode_view(owner: Any) -> QGroupBox:
     power_layout = QFormLayout(owner.power_box)
     owner.power_x_edits = []
     power_x_labels: list[QLabel] = []
-    for idx, default in enumerate((10, 20, 40), start=1):
+    for idx, default in enumerate(power_law_default_x_values(), start=1):
         edit = QLineEdit(str(default))
         owner.power_x_edits.append(edit)
         lbl_x = QLabel(f"x{idx}：")

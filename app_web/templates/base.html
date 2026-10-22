@@ -23,6 +23,10 @@
   <script defer src="{{ url_for('static', filename='js/formula-preview.js') }}"></script>
   <!-- Double-submit guard for the compute forms (disables submit + shows busy). -->
   <script defer src="{{ url_for('static', filename='js/form-submit.js') }}"></script>
+  <!-- Shared UI-spec runtime (window.uiSpecsModule): method-selector panels and
+       the "?" help dialog used by every page. Not async: it must not miss
+       DOMContentLoaded, and it reads the language from i18n.js above. -->
+  <script defer src="{{ url_for('static', filename='ui_specs.js') }}"></script>
 </head>
 <body class="theme-dark" id="body-root">
   <header class="topbar">
@@ -72,7 +76,7 @@
   </main>
 
   <footer class="footer">
-    <div data-i18n="footer.version">DataLab Web - 版本 1.0</div>
+    <div><span data-i18n="footer.version">DataLab Web - 版本</span> <span class="app-version">{{ app_version }}</span></div>
     <div class="footer-hint">
       <span data-i18n="footer.deployHint">生产环境部署请参考</span>
       <a href="{{ url_for('docs.docs_index') }}" data-docs-entry="1" data-i18n="footer.docsLink">使用与技术文档</a>
@@ -92,18 +96,24 @@
     // The language-toggle IIFE below is kept inline because it touches
     // other module state (i18nModule, uiSpecsModule) that loads later.
     (function() {
+      // "中文 / English" -> [zh, en], split on the FIRST " / " only (same rule as
+      // shared/bilingual.split_dual) so English containing " / " is kept whole.
+      function splitDualText(raw) {
+        const text = String(raw);
+        const index = text.indexOf(' / ');
+        if (index < 0) return [text, text];
+        return [text.slice(0, index).trim(), text.slice(index + 3).trim()];
+      }
+      window.splitDualText = splitDualText;
+
       // Language toggle
       function applyDualText(root) {
         const scope = root || document;
         const lang = (window.i18nModule && window.i18nModule.getLang && window.i18nModule.getLang()) || (localStorage.getItem('datalab_lang') || 'zh');
         scope.querySelectorAll && scope.querySelectorAll('[data-dual-text]').forEach(el => {
           const raw = el.getAttribute('data-dual-text') || el.textContent || '';
-          const parts = raw.split(' / ');
-          if (parts.length >= 2) {
-            el.textContent = (lang === 'zh' ? parts[0] : parts[1]).trim();
-          } else {
-            el.textContent = raw;
-          }
+          const [zh, en] = splitDualText(raw);
+          el.textContent = lang === 'zh' ? zh : en;
         });
       }
       window.applyDualText = applyDualText;
