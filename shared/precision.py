@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any, cast
@@ -8,6 +9,25 @@ from mpmath import mp
 
 MIN_MPMATH_DPS = 10
 MAX_MPMATH_DPS = 1_000_000
+MAX_MC_SAMPLES = 1_000_000
+MAX_MC_WORK = 100_000_000
+
+# Serializes every ``precision_guard`` region in the process. Reentrant so a
+# thread may nest guards; held from entry to exit so a guarded body never runs
+# while another thread has ``mp.dps`` set to a different value.
+_PRECISION_LOCK = threading.RLock()
+# Per-thread guard nesting depth (thread-local, not a ContextVar: thread-pool
+# tasks run in copied contexts but do not own this thread's lock).
+_GUARD_STATE = threading.local()
+
+
+def precision_guard_held() -> bool:
+    """Return True if the calling thread is inside a ``precision_guard``.
+
+    Code that would block on work done by other threads (e.g. a thread pool
+    whose tasks enter ``precision_guard``) must not do so while this is True.
+    """
+    return int(getattr(_GUARD_STATE, "depth", 0)) > 0
 
 
 def _coerce_int(value: object) -> int | None:
@@ -48,8 +68,23 @@ def precision_guard(
     mpmath's ``mp.dps`` is process-global state, so every numerical code path
     must set precision through this guard rather than assigning ``mp.dps``
     directly: the ``finally`` block always restores the previous value, so a
-    guarded region cannot leak its precision to concurrent or subsequent work
-    even if the body raises.
+    guarded region cannot leak its precision to subsequent work even if the
+    body raises.
+
+    Concurrency: the whole region, from reading the previous precision to
+    restoring it, runs under a process-wide reentrant lock, including the
+    ``dps is None`` / unparseable branches (their bodies also rely on a stable
+    precision). Guards in different threads therefore run one at a time and
+    never observe each other's precision; nested guards in one thread are
+    fine. Consequences for callers:
+
+    * A guard blocks while another thread is inside one, for as long as that
+      thread's body runs (GUI-thread callers wait for a running worker).
+    * Never wait inside a guard for another thread that itself enters a
+      guard (e.g. a thread pool running mpmath tasks): that deadlocks.
+      Process pools are fine; each process has its own mpmath state and lock.
+    * Code that assigns ``mp.dps`` / ``mp.prec`` or uses ``mp.workdps``
+      directly bypasses the lock and is not protected.
 
     Args:
         dps: Requested working precision in decimal digits. If ``None`` or not
@@ -76,22 +111,28 @@ def precision_guard(
         ...     ...  # mp.dps == dps == 50 here
         ...  # mp.dps restored to its prior value here
     """
-    previous = mp.dps
-    if dps is None:
-        yield previous
-        return
-    coerced = _coerce_int(dps)
-    if coerced is None:
-        yield previous
-        return
-    clamped = max(int(clamp_min), int(coerced))
-    if clamp_max is not None:
-        clamped = min(int(clamp_max), clamped)
-    mp.dps = max(1, int(clamped))
-    try:
-        yield mp.dps
-    finally:
-        mp.dps = previous
+    with _PRECISION_LOCK:
+        depth = int(getattr(_GUARD_STATE, "depth", 0))
+        _GUARD_STATE.depth = depth + 1
+        try:
+            previous = mp.dps
+            if dps is None:
+                yield previous
+                return
+            coerced = _coerce_int(dps)
+            if coerced is None:
+                yield previous
+                return
+            clamped = max(int(clamp_min), int(coerced))
+            if clamp_max is not None:
+                clamped = min(int(clamp_max), clamped)
+            mp.dps = max(1, int(clamped))
+            try:
+                yield mp.dps
+            finally:
+                mp.dps = previous
+        finally:
+            _GUARD_STATE.depth = depth
 
 
 def normal_inverse_cdf(probability: mp.mpf | str | int) -> mp.mpf:
