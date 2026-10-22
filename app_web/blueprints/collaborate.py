@@ -272,7 +272,7 @@ class SessionRegistry:
     # ------------------------------------------------------------------
 
     def _sweep_locked(self) -> None:
-        """Evict sessions idle beyond ``SESSION_IDLE_TTL_SECONDS``.
+        """Evict empty sessions idle beyond ``SESSION_IDLE_TTL_SECONDS``.
 
         Called from every mutating operation so a long-running
         process doesn't accumulate dead rooms. Must hold ``self._lock``.
@@ -281,7 +281,7 @@ class SessionRegistry:
         dead = [
             sid
             for sid, session in self._sessions.items()
-            if session.last_activity < cutoff
+            if not session.participants and session.last_activity < cutoff
         ]
         for sid in dead:
             self._sessions.pop(sid, None)
@@ -770,6 +770,10 @@ def create_collab_blueprint(socketio: Any) -> Any:
         _, participant_name = membership
         registry.leave(session_id, participant_name)
         _untrack_join(sid, session_id, participant_name)
+        flask_session["collab_joined_sessions"] = [
+            joined_id for joined_id in flask_session.get("collab_joined_sessions", [])
+            if joined_id != session_id
+        ]
         # Notify peers (but not the leaver) so the participant list
         # updates immediately for everyone else. include_self=False
         # because the leaver is presumably about to navigate away.
@@ -791,23 +795,21 @@ def create_collab_blueprint(socketio: Any) -> Any:
         if not ok:
             emit("error", {"code": err_code})
             return
-        # Verify the caller previously joined this session on THIS
-        # SocketIO connection. Prevents a client that only knows the
-        # session_id (but never acquired a token) from broadcasting
-        # by guessing; join + the token check below is the gate.
-        # NOTE on degraded sessions: if ``flask_session`` is
-        # unavailable (e.g., the secret key was rotated mid-connection
-        # or an alternate transport changes the session context),
-        # this check rejects the caller. The token re-check below
-        # would also fail in that case via registry.set_state. The
-        # session check is therefore a defence-in-depth gate, not
-        # the sole authorisation — never remove it thinking the token
-        # check alone is sufficient.
+        # Require both a Flask grant and current membership for this sid.
+        # A stale grant after leave/disconnect must not authorize updates.
+        # Missing Flask session data fails closed; the token is also checked
+        # below before mutating shared state.
         try:
             joined = flask_session.get("collab_joined_sessions") or []
         except Exception:  # noqa: BLE001
             joined = []
-        if session_id not in joined:
+        sid = getattr(request, "sid", None)
+        with _sid_lock:
+            is_member = any(
+                joined_id == session_id
+                for joined_id, _ in _sid_to_joined.get(sid, set())
+            )
+        if session_id not in joined or not is_member:
             emit("error", {"code": ErrorCode.NOT_JOINED})
             return
         # Re-verify the token on every state_update so a client
@@ -847,6 +849,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
             sid = getattr(request, "sid", None)
         except Exception:  # noqa: BLE001
             sid = None
+        flask_session.pop("collab_joined_sessions", None)
         if not sid:
             return
         with _sid_lock:

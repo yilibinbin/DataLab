@@ -175,7 +175,7 @@ def _solve_seed_from_gradients(
     """Root-find the gradient system from one seed. Extracted from the former
     ``_solve_seed`` closure so it can run either in-process or in a pool worker;
     the logic (tolerance / maxsteps tied to mp.dps) is unchanged."""
-    from datalab_core.session import check_cancelled
+    from shared.cancellation import check_cancelled
 
     def _checked_gradient(func: Callable[..., mp.mpf]) -> Callable[..., mp.mpf]:
         def wrapped(*values: mp.mpf) -> mp.mpf:
@@ -620,7 +620,7 @@ def fit_custom_model(
                 )
             )
 
-    from datalab_core.session import check_cancelled
+    from shared.cancellation import check_cancelled
 
     with precision_guard(precision):
         observations, targets = _prepare_points(variable_data, target_data)

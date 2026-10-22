@@ -154,6 +154,9 @@ def test_sse_deadline_cancels_submit_and_releases_lock(monkeypatch):
     from app_web import server
     from app_web.blueprints import sse
 
+    # Cold scientific imports are outside the generator's deadline budget.
+    sse._core_fitting_runtime()
+
     class Status:
         SUCCEEDED = object()
         CANCELLED = object()
@@ -182,14 +185,14 @@ def test_sse_deadline_cancels_submit_and_releases_lock(monkeypatch):
     app.config["TESTING"] = True
     started = time.monotonic()
     response = app.test_client().get(
-        "/api/fit/stream?x=1,2,3&y=2,4,6&model=polynomial"
+        "/api/fit/stream?x=1,2,3&y=2,4,6&model=polynomial", buffered=True,
     )
-    elapsed = time.monotonic() - started
     body = response.data.decode("utf-8")
+    elapsed = time.monotonic() - started
 
     assert '"error": "Timeout"' in body
     assert observed
-    assert elapsed < 0.5
+    assert elapsed < 0.8
     assert sse._MP_SERIAL_LOCK.acquire(timeout=0.05)
     sse._MP_SERIAL_LOCK.release()
 
@@ -265,3 +268,98 @@ def test_fitter_gradient_checks_cancellation():
     with external_cancellation_scope(lambda: True):
         with pytest.raises(CoreJobCancelled):
             _solve_seed_from_gradients((lambda value: value - 1,), (0,))
+
+
+def test_expired_online_session_survives_sweep_and_full_capacity(collab_app, monkeypatch):
+    from app_web.blueprints import collaborate
+
+    app, sio = collab_app
+    monkeypatch.setattr(collaborate, "MAX_LIVE_SESSIONS", 1)
+    created = _post_session(app.test_client(), app).get_json()
+    owner = sio.test_client(app, namespace="/collab")
+    _join(owner, created["session_id"], created["join_token"], "alice")
+    future = collaborate._monotonic() + collaborate.SESSION_IDLE_TTL_SECONDS + 1
+    monkeypatch.setattr(collaborate, "_monotonic", lambda: future)
+
+    def snapshot():
+        return app.test_client().get(
+            f"/collab/session/{created['session_id']}",
+            headers={"X-Collab-Token": created["join_token"]},
+        )
+
+    # authenticate/get triggers the TTL sweep, without refreshing activity.
+    assert snapshot().status_code == 200
+    assert _post_session(app.test_client(), app).status_code == 503
+    assert snapshot().get_json()["participants"] == ["alice"]
+    owner.disconnect(namespace="/collab")
+
+
+def _socket_session(app, sio, client):
+    from flask import session
+
+    captured = []
+
+    @sio.on("test_capture_session", namespace="/collab")
+    def capture_session():
+        captured.append(session._get_current_object())
+
+    client.emit("test_capture_session", namespace="/collab")
+    return captured[0]
+
+
+def test_leave_revokes_authorization_and_rejects_state_update(collab_app):
+    app, sio = collab_app
+    created = _post_session(app.test_client(), app).get_json()
+    alice = sio.test_client(app, namespace="/collab")
+    bob = sio.test_client(app, namespace="/collab")
+    _join(alice, created["session_id"], created["join_token"], "alice")
+    _join(bob, created["session_id"], created["join_token"], "bob")
+    auth = _socket_session(app, sio, bob)
+    bob.emit("leave", {"session_id": created["session_id"]}, namespace="/collab")
+    bob.get_received(namespace="/collab")
+    alice.get_received(namespace="/collab")
+    bob.emit("state_update", {
+        **created, "patch": {"title": "after leave"},
+    }, namespace="/collab")
+    assert any(e["name"] == "error" and e["args"][0]["code"] == "not_joined"
+               for e in bob.get_received(namespace="/collab"))
+    assert created["session_id"] not in auth.get("collab_joined_sessions", [])
+    snapshot = app.test_client().get(
+        f"/collab/session/{created['session_id']}",
+        headers={"X-Collab-Token": created["join_token"]},
+    ).get_json()
+    assert snapshot["shared_state"] == {}
+    assert not any(e["name"] == "state_update" for e in alice.get_received(namespace="/collab"))
+    # A new successful join restores the connection's authorization.
+    _join(bob, created["session_id"], created["join_token"], "bob")
+    bob.emit("state_update", {**created, "patch": {"title": "rejoined"}}, namespace="/collab")
+    assert any(e["name"] == "state_update" for e in alice.get_received(namespace="/collab"))
+
+
+def test_state_update_requires_current_sid_membership(collab_app):
+    app, sio = collab_app
+    created = _post_session(app.test_client(), app).get_json()
+    client = sio.test_client(app, namespace="/collab")
+    auth = _socket_session(app, sio, client)
+    # Simulate a stale Flask grant without a live sid membership.
+    auth["collab_joined_sessions"] = [created["session_id"]]
+    client.emit("state_update", {**created, "patch": {"title": "stale"}}, namespace="/collab")
+    assert any(e["name"] == "error" and e["args"][0]["code"] == "not_joined"
+               for e in client.get_received(namespace="/collab"))
+    snapshot = app.test_client().get(
+        f"/collab/session/{created['session_id']}",
+        headers={"X-Collab-Token": created["join_token"]},
+    ).get_json()
+    assert snapshot["shared_state"] == {}
+
+
+def test_disconnect_clears_all_session_authorizations(collab_app):
+    app, sio = collab_app
+    client = sio.test_client(app, namespace="/collab")
+    for _ in range(2):
+        created = _post_session(app.test_client(), app).get_json()
+        _join(client, created["session_id"], created["join_token"], "alice")
+    auth = _socket_session(app, sio, client)
+    assert len(auth["collab_joined_sessions"]) == 2
+    client.disconnect(namespace="/collab")
+    assert not auth.get("collab_joined_sessions")
