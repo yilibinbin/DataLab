@@ -22,7 +22,10 @@ from .workers_core import (
     _safe_resolve_path,
     CalcJob,
 )
-from .workers_qt import CalcWorker, RootSolvingWorker
+from .workers_qt import CalcWorker, RootSolvingWorker, StatisticsWorkflowWorker
+from .workers_statistics import STATISTICS_WORKFLOW_RESULT_MODE
+from .workbench_toolbar import set_toolbar_run_state
+from .workbench_results import start_run_progress, stop_run_progress
 from .result_csv_spec import result_csv_filename, result_csv_headers
 
 _DIRECT_STATISTICS_WORKFLOWS = {
@@ -141,6 +144,8 @@ class WindowExtrapolationMixin:
             self.run_button.setProperty("datalab_run_state", "stop")
             self.run_button.style().unpolish(self.run_button)
             self.run_button.style().polish(self.run_button)
+        set_toolbar_run_state(self, running=True)
+        start_run_progress(self)
 
     def _set_button_to_run_mode(self):
         """Restore the run button to normal run mode."""
@@ -151,6 +156,8 @@ class WindowExtrapolationMixin:
             self.run_button.setProperty("datalab_run_state", "run")
             self.run_button.style().unpolish(self.run_button)
             self.run_button.style().polish(self.run_button)
+        set_toolbar_run_state(self, running=False)
+        stop_run_progress(self)
 
     def _stop_current_worker(self):
         """Request all running workers to stop."""
@@ -177,6 +184,18 @@ class WindowExtrapolationMixin:
         self._reset_csv_data(clear_non_tabular_result=True)
 
     # --------------------------------------------------------- Main Action --
+    def _start_calculation_if_idle(self):
+        """Toolbar Run: start a calculation when idle; never stop a running task."""
+        if self._has_running_worker():
+            self._append_log(
+                self._tr(
+                    "已有任务正在运行；请等待其完成或先停止。",
+                    "A task is already running; wait for it to finish or stop it first.",
+                )
+            )
+            return
+        self.run_calculation()
+
     def run_calculation(self):
         # Check if a worker is running - if so, stop it
         if self._has_running_worker():
@@ -390,8 +409,13 @@ class WindowExtrapolationMixin:
             if mode == "statistics":
                 workflow_mode = _combo_current_data(self, "stats_workflow_combo", "standard")
                 if workflow_mode in _DIRECT_STATISTICS_WORKFLOWS:
-                    self._run_statistics_mode(generate_latex, output_path)
-                    self.tabs.setCurrentIndex(self.result_tab_index)
+                    worker = StatisticsWorkflowWorker(self._prepare_statistics_mode(generate_latex, output_path))
+                    worker.finished_ok.connect(self._on_calc_finished)
+                    worker.failed.connect(self._on_calc_failed)
+                    worker.finished.connect(self._on_calc_thread_done)
+                    worker.cancelled.connect(self._on_worker_cancelled)
+                    self._calc_worker = worker
+                    self._start_worker_with_workbench_result_state(worker)
                     return
                 headers, rows, sigma_rows, segments, _ = self._collect_batched_fitting_dataset(precision_hint=self._peek_user_precision())
                 dataset = (headers, rows, sigma_rows)
@@ -603,6 +627,8 @@ class WindowExtrapolationMixin:
                         sigmas=sigmas,
                         render_plots=render_plots,
                     )
+            elif result.mode == STATISTICS_WORKFLOW_RESULT_MODE:
+                self._show_statistics_workflow_result(result)
             if latex_path:
                 self._load_latex_into_editor(latex_path)
             if result.warnings:

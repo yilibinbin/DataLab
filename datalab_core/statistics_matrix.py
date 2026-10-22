@@ -10,6 +10,7 @@ from shared.bilingual import _dual_msg
 from shared.precision import precision_guard
 from shared.unit_annotations import first_unit_annotation_text
 
+from .session import check_cancelled
 from ._payload import normalize_json_payload
 from .statistics_helpers import _bool_option
 
@@ -413,6 +414,7 @@ def _matrix_from_row_provider(
     diagnostics: list[dict[str, str]] = []
 
     for i in range(size):
+        check_cancelled()
         covariance_row: list[str | None] = []
         correlation_row: list[str | None] = []
         count_row: list[int | None] = []
@@ -422,6 +424,7 @@ def _matrix_from_row_provider(
         variance_x_row: list[str | None] = []
         variance_y_row: list[str | None] = []
         for j in range(size):
+            check_cancelled()
             rows = tuple(row_provider(i, j))
             x_values = tuple(row[0] if pairwise_rows else row[i] for row in rows)
             y_values = tuple(row[1] if pairwise_rows else row[j] for row in rows)
@@ -780,7 +783,9 @@ def _square_matrix(value: Any, *, size: int, name: str) -> list[list[Any]]:
 def _validate_symmetric(values: Sequence[Sequence[str | None]], name: str) -> None:
     size = len(values)
     for i in range(size):
+        check_cancelled()
         for j in range(size):
+            check_cancelled()
             left = values[i][j]
             right = values[j][i]
             if left is None or right is None:

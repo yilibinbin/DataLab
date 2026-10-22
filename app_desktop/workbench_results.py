@@ -6,12 +6,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtCore import QElapsedTimer, QTimer
+from PySide6.QtWidgets import (
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QProgressBar,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 from app_desktop.theme import result_overview_card_style
 
 MAX_RESULT_OVERVIEW_ROWS = 50
 MAX_RESULT_OVERVIEW_STATE_ROWS = 100
+RUN_ELAPSED_TICK_MS = 1000
 
 ResultOverviewKind = Literal["none", "running", "tabular", "plot", "text", "plot_text", "empty_success", "failed"]
 
@@ -65,6 +75,7 @@ def build_result_overview(owner: Any) -> QWidget:
     owner.workbench_result_status_badge.setProperty("datalab_result_status", "waiting")
     title_layout.addWidget(owner.workbench_result_status_badge, 0)
     layout.addWidget(title_row)
+    layout.addWidget(_build_run_progress_row(owner, widget))
 
     owner.workbench_result_overview = QLabel(owner._tr("暂无结果", "No results"))
     owner.workbench_result_overview.setObjectName("workbench_result_overview")
@@ -101,6 +112,74 @@ def build_result_overview(owner: Any) -> QWidget:
     owner.workbench_result_summary_grid = summary_grid
 
     return widget
+
+
+def _build_run_progress_row(owner: Any, parent: QWidget) -> QWidget:
+    row = QWidget()
+    row.setObjectName("workbench_run_progress_row")
+    row_layout = QHBoxLayout(row)
+    row_layout.setContentsMargins(0, 0, 0, 0)
+    row_layout.setSpacing(6)
+
+    owner.workbench_run_progress_bar = QProgressBar()
+    owner.workbench_run_progress_bar.setObjectName("workbench_run_progress_bar")
+    owner.workbench_run_progress_bar.setRange(0, 0)
+    owner.workbench_run_progress_bar.setTextVisible(False)
+    owner.workbench_run_progress_bar.setMaximumHeight(8)
+    owner.workbench_run_progress_bar.setAccessibleName(owner._tr("计算进行中", "Calculation in progress"))
+    owner._register_text(owner.workbench_run_progress_bar, "计算进行中", "Calculation in progress", "setAccessibleName")
+    row_layout.addWidget(owner.workbench_run_progress_bar, 1)
+
+    owner.workbench_run_elapsed_label = QLabel(format_run_elapsed(0))
+    owner.workbench_run_elapsed_label.setObjectName("workbench_run_elapsed_label")
+    owner.workbench_run_elapsed_label.setToolTip(owner._tr("已用时间", "Elapsed time"))
+    owner.workbench_run_elapsed_label.setAccessibleDescription(owner._tr("已用时间", "Elapsed time"))
+    owner._register_text(owner.workbench_run_elapsed_label, "已用时间", "Elapsed time", "setToolTip")
+    owner._register_text(owner.workbench_run_elapsed_label, "已用时间", "Elapsed time", "setAccessibleDescription")
+    row_layout.addWidget(owner.workbench_run_elapsed_label, 0)
+
+    owner.workbench_run_progress_row = row
+    owner._run_elapsed_clock = QElapsedTimer()
+    owner._run_progress_timer = QTimer(parent)
+    owner._run_progress_timer.setInterval(RUN_ELAPSED_TICK_MS)
+    owner._run_progress_timer.timeout.connect(lambda: refresh_run_elapsed(owner))
+    row.hide()
+    return row
+
+
+def format_run_elapsed(elapsed_ms: int) -> str:
+    total_seconds = max(0, int(elapsed_ms) // 1000)
+    hours, remainder = divmod(total_seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{seconds:02d}"
+    return f"{minutes:02d}:{seconds:02d}"
+
+
+def refresh_run_elapsed(owner: Any) -> None:
+    label = getattr(owner, "workbench_run_elapsed_label", None)
+    clock = getattr(owner, "_run_elapsed_clock", None)
+    if label is not None and clock is not None:
+        label.setText(format_run_elapsed(clock.elapsed()))
+
+
+def start_run_progress(owner: Any) -> None:
+    """Show the busy indicator and start the elapsed clock; a no-op while already running."""
+    timer = getattr(owner, "_run_progress_timer", None)
+    if timer is None or timer.isActive():
+        return
+    owner._run_elapsed_clock.start()
+    refresh_run_elapsed(owner)
+    owner.workbench_run_progress_row.show()
+    timer.start()
+
+
+def stop_run_progress(owner: Any) -> None:
+    timer = getattr(owner, "_run_progress_timer", None)
+    if timer is None:
+        return
+    timer.stop()
+    owner.workbench_run_progress_row.hide()
 
 
 def _summary_label(text: str) -> QLabel:
