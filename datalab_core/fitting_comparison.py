@@ -29,6 +29,7 @@ from .jobs import ComputeJobRequest, JobMode, JobOptions
 from .numeric_payload import numeric_payload_tree, request_digit_hint
 from .results import ResultEnvelope, ResultKind, ResultStatus
 from .session import check_cancelled
+from .statistics_helpers import _snapshot_clean_text
 
 _SUPPORTED_MODEL_TYPES = {"polynomial", "inverse_power", "custom"}
 _EXPECTED_CANDIDATE_FAILURES = (ValueError, TypeError, ArithmeticError)
@@ -721,10 +722,6 @@ def _snapshot_plain_mapping(value: Mapping[str, Any]) -> dict[str, object]:
         elif isinstance(item, (str, int, bool)) or item is None:
             payload[key] = item
     return payload
-
-
-def _snapshot_clean_text(value: Any) -> str:
-    return str(value).strip() if value is not None else ""
 
 
 def _snapshot_cell(value: Any) -> str:

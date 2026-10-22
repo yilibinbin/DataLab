@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import atexit
+import logging
 import multiprocessing
 import os
 import pickle
@@ -35,6 +36,7 @@ _PARALLEL_DEPTH_ENV = "DATALAB_PARALLEL_DEPTH"
 _parallel_depth_var: contextvars.ContextVar[int] = contextvars.ContextVar(
     "datalab_parallel_depth", default=0
 )
+_logger = logging.getLogger(__name__)
 
 
 def _env_parallel_depth() -> int:
@@ -229,6 +231,7 @@ class KillableHandle(Generic[R]):
             if timeout_seconds is None
             else time.monotonic() + max(0.0, float(timeout_seconds))
         )
+        cleaned_up = False
         try:
             while True:
                 if should_cancel is not None and should_cancel():
@@ -270,24 +273,41 @@ class KillableHandle(Generic[R]):
 
                 self._process.join(timeout=1.0)
                 return self._handle_result(status, payload)
+        except BaseException:
+            # A failing cleanup stop must not replace the error already propagating.
+            cleaned_up = True
+            try:
+                self._ensure_stopped()
+            except Exception:
+                _logger.exception("Stopping a killable process failed during error cleanup")
+            finally:
+                self._finalize()
+            raise
         finally:
-            self._ensure_stopped()
-            self._finalize_if_process_dead()
+            if not cleaned_up:
+                try:
+                    self._ensure_stopped()
+                finally:
+                    self._finalize()
 
     def terminate(self) -> None:
-        if self._process.is_alive():
-            self._process.terminate()
-            self._process.join(timeout=1.0)
+        try:
+            if self._process.is_alive():
+                self._process.terminate()
+                self._process.join(timeout=1.0)
+                if self._process.is_alive():
+                    self._process.kill()
+                    self._process.join(timeout=1.0)
+        finally:
+            self._finalize()
+
+    def kill(self) -> None:
+        try:
             if self._process.is_alive():
                 self._process.kill()
                 self._process.join(timeout=1.0)
-        self._finalize_if_process_dead()
-
-    def kill(self) -> None:
-        if self._process.is_alive():
-            self._process.kill()
-            self._process.join(timeout=1.0)
-        self._finalize_if_process_dead()
+        finally:
+            self._finalize()
 
     def _handle_result(self, status: object, payload: object) -> R:
         if status == "ok":
@@ -302,19 +322,30 @@ class KillableHandle(Generic[R]):
                 self._process.kill()
                 self._process.join(timeout=1.0)
 
-    def _finalize_if_process_dead(self) -> None:
-        if self._process.is_alive():
-            return
+    def _finalize(self) -> None:
         with self._finalize_lock:
             if self._closed:
                 return
+            try:
+                process_alive = self._process.is_alive()
+            except Exception:  # noqa: BLE001
+                process_alive = True
+            if process_alive:
+                _logger.error(
+                    "Killable process remained alive after termination; releasing worker budget"
+                )
             self._closed = True
             unregister = self._unregister_shutdown
             self._unregister_shutdown = None
-            self._close_queue()
-            self._release_budget()
-            if unregister is not None:
-                unregister()
+            try:
+                self._close_queue()
+            finally:
+                try:
+                    self._release_budget()
+                finally:
+                    if unregister is not None:
+                        with contextlib.suppress(Exception):
+                            unregister()
 
     def _close_queue(self) -> None:
         with contextlib.suppress(Exception):

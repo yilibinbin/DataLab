@@ -10,6 +10,7 @@ from typing import Any
 
 from mpmath import mp
 
+from root_solving.bounds import brackets_sign_change, validate_candidate_bounds
 from root_solving.expression import RootExpressionSystem, build_root_expression_system
 from root_solving.models import (
     RootBackend,
@@ -23,6 +24,7 @@ from root_solving.models import (
     immutable_mapping,
 )
 from root_solving.uncertainty_policy import attach_root_uncertainty
+from shared.bilingual import _dual_msg
 from shared.precision import MAX_MPMATH_DPS, MIN_MPMATH_DPS, precision_guard
 from shared.uncertainty import UncertainValue
 
@@ -35,6 +37,11 @@ _ROOT_CLASSIFICATION_TAGS = (
     "boundary",
     "unclassified",
 )
+
+
+def _solver_error(zh: str, en: str, diagnostic: object | None = None) -> str:
+    english = en if diagnostic is None else f"{en} Details: {diagnostic}"
+    return _dual_msg(zh, english)
 
 
 class _UnsafeFloatRouteError(ValueError):
@@ -82,6 +89,8 @@ def _solve_root_problem_with_system(
             candidate = _solve_with_scipy_or_fallback(problem, system, mode)
     else:
         candidate = _solve_mpmath(problem, system, mode)
+    if mode in {"scalar", "system"}:
+        _validate_candidate(system, candidate.values, mode, problem.precision, unknowns=problem.unknowns)
 
     roots = _root_values(system.unknown_names, candidate.values, mode)
     residual_norm = _residual_norm(system, candidate.values, mode)
@@ -188,7 +197,7 @@ def _solve_with_scipy_or_fallback(
 ) -> _Candidate:
     try:
         candidate = _solve_scipy(problem, system, mode)
-        _validate_candidate(system, candidate.values, mode, problem.precision)
+        _validate_candidate(system, candidate.values, mode, problem.precision, unknowns=problem.unknowns)
     except Exception:  # noqa: BLE001
         fallback = _solve_mpmath(problem, system, mode)
         return _Candidate(fallback.values, fallback.backend, (*fallback.warnings, _SCIPY_FALLBACK_WARNING))
@@ -405,7 +414,13 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
             for candidate in unique_candidates
         )
         if not unique_candidates:
-            raise ValueError("scan_multiple found no roots in the scan range.")
+            raise ValueError(
+                _solver_error(
+                    "scan_multiple 扫描区间内未找到根。",
+                    "scan_multiple found no roots in the scan range.",
+                    f"bounds=[{lower}, {upper}]",
+                )
+            )
         max_roots = _scan_max_roots(scan_config)
         if len(unique_candidates) > max_roots:
             unique_candidates = unique_candidates[:max_roots]
@@ -423,7 +438,9 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
             "scipy" if problem.precision <= 16 else "mpmath",
             details=details,
         )
-        _validate_candidate(system, candidate.values, "scan_multiple", problem.precision, scan_config)
+        _validate_candidate(
+            system, candidate.values, "scan_multiple", problem.precision, scan_config, unknowns=problem.unknowns
+        )
         return candidate
 
 
@@ -458,7 +475,7 @@ def _refine_scalar_bracket(
     def function(value: mp.mpf) -> mp.mpf:
         return system.evaluate({unknown_name: value})
 
-    return _finite_mpf(mp.findroot(function, (lower, upper)), "mpmath scan root")
+    return _finite_mpf(mp.findroot(function, (lower, upper), solver="anderson"), "mpmath scan root")
 
 
 def _refine_abs_minimum(
@@ -806,12 +823,23 @@ def _solve_mpmath(problem: RootProblem, system: RootExpressionSystem, mode: Root
             def function(value: mp.mpf) -> mp.mpf:
                 return system.evaluate({unknown.name: value})
 
-            root = mp.findroot(function, guesses if len(guesses) > 1 else guesses[0])
+            try:
+                if len(guesses) == 2 and brackets_sign_change(function, guesses[0], guesses[1]):
+                    root = mp.findroot(function, guesses, solver="anderson")
+                else:
+                    root = mp.findroot(function, guesses if len(guesses) > 1 else guesses[0])
+            except Exception as exc:  # noqa: BLE001
+                raise ValueError(
+                    _solver_error("标量求根未收敛。", "Scalar root solve did not converge.", exc)
+                ) from exc
             return _Candidate((_finite_mpf(root, "mpmath scalar root"),), "mpmath")
 
         unknown_names = system.unknown_names
         functions = tuple(_system_function(system, unknown_names, index) for index in range(len(system.expressions)))
-        roots = mp.findroot(functions, initials)
+        try:
+            roots = mp.findroot(functions, initials)
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(_solver_error("方程组求根未收敛。", "System root solve did not converge.", exc)) from exc
         root_values = tuple(roots)
         return _Candidate(tuple(_finite_mpf(value, "mpmath system root") for value in root_values), "mpmath")
 
@@ -834,9 +862,12 @@ def _validate_candidate(
     mode: RootMode,
     precision: int,
     scan_config: RootScanConfig | None = None,
+    *,
+    unknowns: Sequence[RootUnknown] = (),
 ) -> None:
     if any(not _is_finite_number(value) for value in values):
-        raise ValueError("Solver returned a non-finite root.")
+        raise ValueError(_solver_error("求解器返回了非有限根。", "Solver returned a non-finite root."))
+    validate_candidate_bounds(unknowns, values, mode, precision)
     residual_norm = _residual_norm(system, values, mode)
     tolerance = (
         _scan_residual_tolerance(system, precision, scan_config or RootScanConfig())
@@ -844,14 +875,20 @@ def _validate_candidate(
         else _residual_tolerance(system, precision)
     )
     if residual_norm > tolerance:
-        raise ValueError("Solver residual exceeded tolerance.")
+        raise ValueError(
+            _solver_error(
+                "求解器残差超过容差。",
+                "Solver residual exceeded tolerance.",
+                f"residual={residual_norm}; tolerance={tolerance}",
+            )
+        )
 
 
 def _residual_tolerance(system: RootExpressionSystem, precision: int) -> mp.mpf:
     with precision_guard(precision, clamp_min=MIN_MPMATH_DPS, clamp_max=MAX_MPMATH_DPS):
         target_scale = max((abs(value) for value in system.nominal_inputs.values()), default=mp.mpf("1"))
         target_scale = max(mp.mpf("1"), target_scale)
-        return mp.mpf(str(max(1e-10, 100 * math.sqrt(float(mp.eps))))) * target_scale
+        return 100 * mp.sqrt(mp.eps) * target_scale
 
 
 def _scan_residual_tolerance(

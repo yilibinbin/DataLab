@@ -19,6 +19,7 @@ from .results import (
     analysis_rows_to_json,
 )
 from .session import check_cancelled
+from .statistics_helpers import _snapshot_clean_text
 from .table_payload import normalize_headers
 from shared.precision import precision_guard
 from shared.root_solving_engine import (
@@ -1032,10 +1033,6 @@ def _snapshot_plain_mapping(value: Mapping[str, Any]) -> dict[str, object]:
             clean[str(key)] = item
     normalized = normalize_json_payload(clean, path="root_result_snapshot.mapping")
     return dict(normalized) if isinstance(normalized, Mapping) else {}
-
-
-def _snapshot_clean_text(value: Any) -> str:
-    return str(value or "").strip()
 
 
 def _snapshot_dedupe_text(values: Sequence[str]) -> list[str]:

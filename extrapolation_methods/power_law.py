@@ -15,6 +15,10 @@ class PowerLawComputationError(RuntimeError):
     """Raised when the power-law extrapolation cannot converge."""
 
 
+class PowerLawDomainError(ValueError):
+    """Raised when x / p fall outside the real-valued domain of E_inf + A*x^(-p)."""
+
+
 @dataclass
 class PowerLawConfig:
     """Configuration for the scientific power-law extrapolation."""
@@ -76,6 +80,7 @@ def extrapolate_power_law(
 
     with precision_guard(config.normalized_precision()):
         x1, x2, x3 = config.normalized_x()
+        _validate_real_domain((x1, x2, x3), config.normalized_override())
         e_values = [_mpf_from_numeric(val, f"E{i+1}") for i, val in enumerate(energies)]
         E1, E2, E3 = e_values
         # Derive degeneracy eps from mp.eps (the unit roundoff at the current
@@ -217,6 +222,50 @@ def extrapolate_power_law(
             exponent=p_sol,
             amplitude=amplitude,
         )
+
+
+def _validate_real_domain(x_values: tuple[mp.mpf, mp.mpf, mp.mpf], exponent: mp.mpf | None) -> None:
+    labels = ("x1", "x2", "x3")
+    for label, x in zip(labels, x_values):
+        if not mp.isfinite(x):
+            raise PowerLawDomainError(
+                _dual_msg(f"幂律外推的 {label} 必须是有限数：{x}", f"Power-law {label} must be finite: {x}")
+            )
+    if exponent is None:
+        non_positive = [label for label, x in zip(labels, x_values) if x <= 0]
+        if non_positive:
+            joined = ", ".join(non_positive)
+            raise PowerLawDomainError(
+                _dual_msg(
+                    f"求解幂律指数 p 时所有 x 必须为正数（x^(-p) 才是实数）：{joined}",
+                    f"All x must be positive when the power-law exponent p is solved (so x^(-p) is real): {joined}",
+                )
+            )
+        return
+    if not mp.isfinite(exponent):
+        raise PowerLawDomainError(
+            _dual_msg(f"幂律指数 p 必须是有限数：{exponent}", f"Power-law exponent p must be finite: {exponent}")
+        )
+    if not mp.isint(exponent):
+        negative = [label for label, x in zip(labels, x_values) if x < 0]
+        if negative:
+            joined = ", ".join(negative)
+            raise PowerLawDomainError(
+                _dual_msg(
+                    f"非整数指数 p={exponent} 时 x 不能为负（x^(-p) 会成为复数）：{joined}",
+                    f"x must not be negative for non-integer exponent p={exponent} (x^(-p) would be complex): {joined}",
+                )
+            )
+    if exponent >= 0:
+        zeros = [label for label, x in zip(labels, x_values) if x == 0]
+        if zeros:
+            joined = ", ".join(zeros)
+            raise PowerLawDomainError(
+                _dual_msg(
+                    f"指数 p={exponent} 时 x 不能为 0（x^(-p) 无定义）：{joined}",
+                    f"x must not be 0 for exponent p={exponent} (x^(-p) is undefined): {joined}",
+                )
+            )
 
 
 def _mpf_from_numeric(value: float | int | str | mp.mpf, label: str) -> mp.mpf:
