@@ -6,6 +6,7 @@ from typing import Any
 
 import mpmath as mp
 
+from .session import check_cancelled
 from ._payload import normalize_json_payload
 from .results import AnalysisRow, analysis_rows_from_json
 from .statistics_compute import type7_quantile
@@ -415,6 +416,7 @@ def _series_points(
         )
     points: list[dict[str, Any]] = []
     for index, value in enumerate(values):
+        check_cancelled()
         start, end = _window_bounds(index, len(values), options.window_size, options.alignment)
         window_values = list(values[start:end])
         window_sigmas = list(sigmas[start:end]) if sigmas is not None else None
@@ -459,6 +461,7 @@ def _ewma_points(
     adjusted_numerator = mp.mpf("0")
     adjusted_denominator = mp.mpf("0")
     for index, value in enumerate(values):
+        check_cancelled()
         if options.ewma_adjust:
             adjusted_numerator = alpha * value + (1 - alpha) * adjusted_numerator
             adjusted_denominator = alpha + (1 - alpha) * adjusted_denominator
