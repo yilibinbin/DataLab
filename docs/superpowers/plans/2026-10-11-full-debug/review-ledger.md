@@ -1,0 +1,218 @@
+# 审查台账（Findings Ledger）
+
+每次审查记录：命令/任务 id、审查者（模型）、覆盖的修订、每条发现及有证据的处置。处置取值：FIX（已核实，进入修复轮）、FIXED（修复已验证）、DISMISSED（附反证）、LEDGER（非阻塞，记录不修）。
+
+## L3 · 数值核心
+
+### 审查 1 — 规格 + 质量（Codex 只读）
+- 任务：`task-mvjrbneo-6u9bsf`，`gpt-6-astra` effort `high`，`--cwd fd-l3`
+- 覆盖：`fix/full-debug-20261011..e6584a0`（L3-1…L3-9 + 报告）
+- 协调者前置验收：accept_lane.sh 2140 passed；ruff/mypy 通过；L3-7/L3-9 撤掉产品代码后测试失败（RED 确认）
+
+| # | 严重度 | 发现 | 协调者核实 | 处置 |
+|---|---|---|---|---|
+| 1 | Important | `_build_symbol_table` 对规范化同名列自动加后缀，`a_b` 指向另一列 | 读代码 `shared/error_propagation_engine.py:38-55` 确认 | FIX（决定：拒绝而非加后缀） |
+| 2 | Important | `_normalize_constants` 去空格后静默覆盖同名常数 | 读代码 `datalab_core/uncertainty.py:2318+` 确认 | FIX |
+| 3 | Important | 停止操作抛异常时预算不释放（规格要求 finally） | 读代码确认 `wait()` finally 先 `_ensure_stopped()` | FIX |
+| 4 | Minor | 求根无根错误只有英文（L3-2 规格要求双语） | 审查者附 16/80 dps 复现输出 | FIX |
+| 5 | Minor | 报告只列 3 项、提交状态过时 | 读报告确认 | FIX |
+| 6 | Minor（协调者） | `_finalize_if_process_dead` 名不副实 | 读代码 | FIX（随 #3 一并改名） |
+
+- 修复轮 1：`task-mvjrqhms-muv39c`（gpt-6.1-sol high）
+
+## L5a · Web 主流程
+
+协调者验收：accept_lane.sh l5a 1699 passed；ruff/mypy/node 通过 → 提交 10591a5。审查：`task-mvjsr4la-ri9yy4`（gpt-6-astra medium）。
+
+### 协调者验收（审查前）
+| # | 严重度 | 发现 | 证据 | 处置 |
+|---|---|---|---|---|
+| 1 | Important | L5a-3 只修了前端：`app_web/logic/common.py::_format_with_precision` 以 `min(mp_precision, 50)` 截断，外推与误差传递页 `data-raw` 最多 50 位，“原始精度”CSV 仍丢精度 | `_format_rows` → `_format_with_precision`；error_propagation.py:108-109 同样 | FIX |
+
+## L6a · 桌面数据
+
+### 协调者验收（审查前）
+| # | 严重度 | 发现 | 证据 | 处置 |
+|---|---|---|---|---|
+| 1 | Important | L6a-4 对每个方程调用一次 `open_formula_preview_dialog`，而它内部 `dialog.exec()` 是模态 → N 个方程依次弹 N 个对话框；规格要求纵向组合成一张预览，任一行失败 ok=False | `app_desktop/views/root_solving.py` diff；`app_desktop/formula_preview.py:145-152` | FIX |
+| 2 | Important | L6a-3 新视觉契约 `constants_editor_overflow` 在 4 个已有界面扫描测试中触发 210 次（真实溢出或误报待查） | accept_lane.sh l6a：6 failed / 1912 passed；单独重跑 5 个仍失败 | FIX |
+| 3 | Important | L6a-5 回归：放大预览对话框固定浅色背景，渲染颜色却随主题变浅 → `test_formula_preview_dialog_uses_palette_independent_high_contrast` 失败 | 同上 | FIX |
+| 4 | — | `test_update_controller.py::test_qt_window_update_download_runs_in_worker_thread` 在高负载下失败，单独重跑通过 | 重跑 1 passed | LEDGER（偶发，非 L6a 引起） |
+
+- 修复轮 1：`task-mvjsr48x-83f7i1`（`--resume-last`，gpt-6.1-sol high）
+
+## L6b · 桌面运行
+
+协调者验收：accept_lane.sh l6b 1725 passed；ruff 通过 → 提交 688846c、e2e141b、e54242b。审查：`task-mvjsr56p-d95zni`（gpt-6-astra medium）。
+
+### 协调者验收（审查前）
+| # | 严重度 | 发现 | 证据 | 处置 |
+|---|---|---|---|---|
+| 1 | Minor | 报告把已提交的 L6b-1/L6b-3 标为 REJECTED（应为“前任已完成”） | 报告表格 | FIXED（协调者改报告） |
+| 2 | 已核 | L6b-2 报告承认 RED 未复现 | 协调者暂存撤掉 workbench_results.py / window_extrapolation_mixin.py 改动后 `tests/test_fd_l6b_run_progress.py` 11 failed | DISMISSED（RED 成立） |
+
+## L5b · Web 无障碍
+
+协调者验收：accept_lane.sh l5b 366 passed；ruff、node --check 通过 → 提交 c2db1cb、5ea7558。审查：`task-mvjrump8-jl4b50`（gpt-6-astra medium）。
+
+## L7a · 渲染与编译加固
+
+协调者验收：accept_lane.sh l7a 368 passed；ruff/mypy 通过；基线失败测试 `tests/test_latex_compile_e2e.py` 3 passed → 提交 1ef5725、456d7f3。审查：`task-mvjrum4k-6fhhzn`（gpt-6-astra high，安全相关）。
+
+### L7a 审查 1（`task-mvjrum4k-6fhhzn`，gpt-6-astra high，覆盖 1ef5725）
+| # | 严重度 | 发现 | 协调者核实 | 处置 |
+|---|---|---|---|---|
+| 1 | Important | `1e-3*x` → `1e-3 \cdot x`（语义改变）；`1_000`、`0x10` 同类 | 复现：基线 `0.001 \cdot x` | FIX |
+| 2 | Important | 合法标识符 `温度`、`a_b` 被拒，且错误单语 | 复现：基线正常 | FIX |
+| 3 | Important | `Power(-x,2)` → `-x^{2}`、`Power(x^2,3)` → 双重上标 | 复现 | FIX |
+| 4 | Important | 预览路径 Power/BesselJ/PolyLog 结构丢失 | 审查附实测输出 | FIX |
+| 5 | Important | 预览按第一个逗号切分已渲染参数，嵌套调用定界符错配 | 审查附实测输出 | FIX |
+| 6 | Important | `_FormulaParser` 是第二套解析器，与引擎规则分歧（`True`/`2j`/`%`），违反 CLAUDE.md | 复现 `x%2` 被拒 | FIX（设计决定：引擎 `_parse_validated_expression` → 已有 `_render_node`） |
+| 7 | Minor | 编译测试未断言外部无新增文件、未预注入 TEXMFOUTPUT | 读测试确认 | FIX |
+| — | — | 审查者在只读沙箱中无法实际编译 | 协调者已在可写环境跑 `tests/test_latex_compile_e2e.py` 3 passed | DISMISSED |
+
+- 修复轮 1：`task-mvjtkbfv-pptdvz`（gpt-6-astra high，新线程；简报写明设计）
+
+### L3 修复轮 1 验收
+- 协调者：accept_lane.sh l3 2253 passed；ruff/mypy 通过；无 `_finalize_if_process_dead` 残留 → 提交 a3b41c3、367dd83、9043fe0、e3a6a7e。
+- 复审：`task-mvjticu7-x82mh2`（gpt-6-astra high，范围 e6584a0..HEAD）
+
+### L5b 审查 1（`task-mvjrump8-jl4b50`，gpt-6-astra medium，覆盖 c2db1cb）
+| # | 严重度 | 发现 | 协调者核实 | 处置 |
+|---|---|---|---|---|
+| 1 | Important | `_focusables` 对 `querySelectorAll()` 结果直接 `.filter()`；浏览器 NodeList 无 filter → Tab 时 TypeError；测试夹具返回数组掩盖了问题 | 读 spreadsheet.js:218 确认；夹具改为 FakeNodeList 后 5 failed（RED） | FIXED（协调者自修，机械修正：Array.prototype.slice.call；127 passed；全部前端 JS 无同类误用）→ 提交见 fd-l5b 最新提交 |
+L5b 其余条目审查结论 ✅。L5b 可合并。
+
+### L5a 审查 1（`task-mvjsr4la-ri9yy4`，gpt-6-astra medium，覆盖 10591a5 及之前）
+| # | 严重度 | 发现 | 协调者核实 | 处置 |
+|---|---|---|---|---|
+| 1 | Important | `_format_with_precision` 50 位硬截断影响外推、误差传递、统计原始数据 CSV | 读 common.py:162、statistics.py:283/288 | FIX |
+| 2 | Important | 统计结果表 `data-raw` 固定 12 位（statistics.py:250） | 读代码确认 | FIX（并入 #1） |
+| 3 | Important | i18n 闭包扫描漏检新命名空间/多级键 | 审查附内存注入复现 | FIX |
+| 4 | Minor | 帮助弹窗测试只做源码字符串匹配 | 读测试确认 | FIX |
+| 5 | Minor | 帮助弹窗关闭按钮 `aria-label="Close"` 单语 | 读 ui_specs.js:725 | FIX |
+- 修复轮 1：`task-mvjtnehl-7apnvc`（gpt-6.1-sol high，新线程）
+
+### L6b 审查 1（`task-mvjsr56p-d95zni`，gpt-6-astra medium，覆盖 e54242b 及之前）
+| # | 严重度 | 发现 | 协调者核实 | 处置 |
+|---|---|---|---|---|
+| 1 | Important | 时间序列/矩阵核心循环无 `check_cancelled()`，Stop 不能中途停止 | grep：time_series 0、matrix 0、hypothesis 0（bootstrap 4、grouped 3） | FIX |
+| 2 | Minor | 单位帮助按钮名称不分主题，被 tooltip 注册覆盖 | 审查附 Qt 复现 | FIX |
+| 3 | Minor | 可访问性测试只比较中英文列表不等 | 读测试确认 | FIX |
+| — | — | `window_statistics_mixin.py:377` 仍有同步 submit | 审查确认 `_run_statistics_mode` 无生产调用点 | DISMISSED |
+- 修复轮 1：`task-mvjtnerf-fc1h2f`（gpt-6.1-sol medium，新线程）
+
+## L1 · 发布/CLI/导出
+- 协调者验收：accept_lane.sh l1 574 passed；ruff/mypy 通过。`tools/wheel_smoke.py` 首次在本机失败：新建 MPLCONFIGDIR 触发系统字体扫描，本机 `system_profiler -json SPFontsDataType` 返回 `{}` → matplotlib `KeyError: '_items'`（与 wheel 无关；同样命令在空 MPLCONFIGDIR 下直接 import matplotlib 也失败）。协调者改为沿用调用者的 Matplotlib 缓存（tools/wheel_smoke.py 两行），smoke exit 0「wheel smoke passed」→ 提交 5978df8、8f93183。
+- 审查：`task-mvjtzl3g-s4b350`（gpt-6-astra medium）
+
+## L4 · 并发与预算
+- 协调者验收：accept_lane.sh l4 2859 passed；ruff/mypy 通过；阅读锁实现；AST 扫描 guard 内 yield 仅 `app_desktop/workers_core.py:452`（@contextmanager 包装，同线程进出，安全）；RED 补验：撤掉锁后 31/77 交错测试失败。→ 提交 b6ffbe1、e2008bc、4f7c6a6。
+- 疑点交审查：worker 包装在 `dps is None` 时不进入 guard（不持锁）。
+- 审查：`task-mvjtzk0d-iv8uz7`（gpt-6-astra high）
+
+## L7b · Web 可靠性
+- 协调者验收：accept_lane.sh l7b 862 passed；ruff/mypy 通过；L7b-1 RED 补验（撤掉 3 个产品文件 → 7 failed）→ 提交 2b577f8、605d564、5c45556。
+- 审查：`task-mvjtzkjm-v0jz0h`（gpt-6-astra high）
+
+## L2 · 拟合统计语义
+- 协调者验收：accept_lane.sh l2 → 12 failed / 2715 passed：9 个 `test_mcmc_pre_flight_health.py`（`MCMCResult` 新增必填 `seed`、假任务无 `mcmc_seed`）；`test_file_size_ratchet`（`workspace_controller.py` 2081 > 2040+40）；`test_update_controller` 与 formula panel 重叠测试单独重跑通过（偶发）。未提交。
+- 验收修复：`task-mvjuiygy-gnwrph`（--resume-last，gpt-6.1-sol high）
+
+## L9 · 更新器
+- 协调者验收：ACCEPT_WORKERS=0 串行 478 → 1 failed：`test_fd_l9_updater.py::test_verify_worker_runs_launcher_off_gui_thread` 在全集中超时，单独 3 次通过（顺序依赖，疑似真实用户目录残留锁）。未提交。
+- 验收修复：`task-mvjuiyrz-uasjyx`（--resume-last，gpt-6.1-sol high）
+
+## 第三批（2026-10-22 夜）
+
+### L3 复审（`task-mvjticu7-x82mh2`，astra high，覆盖 e6584a0..e3a6a7e）
+| # | 结论 | 处置 |
+|---|---|---|
+| 1 同名列拒绝 | ✅ | — |
+| 2 常数去空格冲突 | ✅（recipe 入口传空常数，非问题） | — |
+| 3 停止异常预算 | 部分：`wait()` 第二次停止失败会替换首个异常（Important） | FIXED（协调者自修 f8093d3；RED：收到 ProcessLookupError；GREEN：PermissionError 原样抛出、预算恢复；61 passed） |
+| 4 求根双语 | ✅ | — |
+| 5 报告 | 部分：仍写“未提交” | FIXED（3df6753） |
+**L3 结束。**
+
+### L5a、L6b 修复轮 1 验收
+- L5a：accept 2245 passed / 1 failed（`test_example_workspaces.py::test_quantum_defect...` 单独重跑 1 passed，负载偶发）→ 提交（3 个）。复审 `task-mvjx72d2-q7yc7l`。
+- L6b：accept 2279 passed / 12 failed（全部单独重跑 12 passed，负载偶发；其中 `test_fd_l6b_statistics_worker` 停止测试对时序敏感，记 LEDGER）→ 提交（3 个）。复审 `task-mvjx72o5-xa4gzx`。
+- 注：首次复审派发因 bash 3.2 不支持 `${id^^}` 导致简报缺头，立即 cancel（无改动）并重派。
+
+### L1 审查（`task-mvjtzl3g-s4b350`，astra medium）
+| # | 严重度 | 发现 | 处置 |
+|---|---|---|---|
+| 1 | Important | `build_notebook` 未传 precision 时用 `max(50, mp.dps)` | DISMISSED：生产代码无调用方（仅库 API/测试）；docstring 明示“至少 50 位”下限，防止在 guard 外调用拿到默认 15 位；精确精度由调用方显式传 `precision=` |
+L1 其余条目 ✅。**L1 结束。**
+
+### L4 审查（`task-mvjtzk0d-iv8uz7`，astra high）
+| # | 严重度 | 发现（均附实测复现） | 处置 |
+|---|---|---|---|
+| 1 | Important | fork 子进程继承他线程持有的精度锁 → 死锁 | FIX（register_at_fork 重建锁） |
+| 2 | Important | worker 包装 `dps is None` 不进 guard（协调者先前疑点，已证实可达） | FIX |
+| 3 | Important | SSE 超限静默夹取 | FIX（决定：拒绝，上限 min(Web 上限,1000)） |
+| 4 | Important | 只校验显式精度，默认 80/50 绕过上限；上限<10 冲突 | FIX（决定：默认值降到上限；显式超限拒绝；上限<10 按 10 + 警告） |
+| 5 | Important | Web MC 工作量漏算引用常量 | FIX（复用依赖分析） |
+| 6 | Important | 底层 `error_propagation(method="mc")` 无硬上限 | FIX |
+| 7 | Minor | 工作量超限显示为通用错误 | FIX（ComputeBudgetError） |
+| 8 | Minor | 新消息 `English / 中文` 顺序反 | FIX |
+| 9 | Minor | 审计报告遗漏 | FIX |
+- 修复轮 1：`task-mvjx8pxb-eypbtp`（astra high，新线程）
+
+### L7b 审查（`task-mvjtzkjm-v0jz0h`，astra high）
+| # | 严重度 | 发现 | 协调者核实 | 处置 |
+|---|---|---|---|---|
+| 1 | Important | SSE 真实路径 `fit_linear_model` 无取消检查；检查点加在 SSE 不用的 hp_fitter | 读路径确认 | FIX |
+| 1b | Important（协调者） | `fitting/hp_fitter.py` 导入 `datalab_core.session` → 分层违规（基线 fitting/ 从无 datalab_core 导入） | git diff；全 lane 变体扫描仅 L7b | FIX（设计：取消原语下沉 `shared/cancellation.py`，session 重新导出；加分层测试） |
+| 2 | Important | TTL sweep 删除有参与者的会话 | 读代码 | FIX |
+| 3 | Important | leave 后 Flask session 授权未清，仍可 state_update | 读代码 | FIX |
+| 4 | Minor | 未知目录成员单语拒绝 | 读代码 | FIX |
+| 5 | Minor | SSE 时序测试阈值 0.5s 不稳 | 审查实测 0.70–1.77s | FIX |
+- 修复轮 1：`task-mvjx9vjm-dbqa3v`（gpt-6-astra high：方法错误升一级）
+
+### L7a 修复轮 1 验收
+- accept 首次运行 30 分钟超时（exit 124），无法复现：带 `--timeout=120` 重跑 527 passed / 30 s；lualatex/xelatex（含 fontspec）单次编译 0.3–0.6 s，与基线相同 → 推断为当时机器过载。集成全量测试时统一加 `--timeout` 复查。
+- 协调者复现原问题全部修复（`1e-3`→`1 \times 10^{-3}`、`温度`/`a_b` 接受、`Power` 括号、`x%2`、`True`/`2j`/字符串/`__import__` 双语拒绝）；`_FormulaParser` 已删除。
+- 修复轮在引擎 `_parse_validated_expression` 中加了 `_validate_expression_ast` → 影响所有计算路径；协调者扩大到 108 个公式相关测试文件：1195 passed / 3 failed（`test_fit_custom_model_rejects_unsafe_expressions` 断言“构建成功、求值才报错”的延迟行为；现于构建时报同一双语错误）。协调者改测试为“构建或求值时拒绝且消息正确”；核对前端调用点（window.py 内部生成表达式、recipes 已捕获 ValueError）。
+- 已有测试改动（协调者核对均为设计变化，非削弱）：`\left( \right)` 括号风格、函数名大小写跟随引擎（引擎本就拒绝 `sin(x)`）、引擎接受的下划线标识符不再拒绝。
+- 提交 3067f2c、c739307、395f0bd。复审 `task-mvjyraav-1d722o`（astra high，含引擎校验等价性核对）。
+- LEDGER：`Log[8,2]` 预览 `\ln\left(8, 2\right)` 应为 `\log_{2}(8)`（交复审判断是否本轮引入）。
+
+### L6a 修复轮 1 验收
+- 根因：真实溢出（构造期固定最小高度快照未随 QSS/布局更新）；修复后 1440×900 中英文 × custom/system 几何数据见 l6a 报告；契约仍能检出原缺陷反例。
+- 协调者 accept：1929 passed / 1 failed（`test_update_controller` 已知偶发）→ 提交 9a3ec75、5045b92、ebebdcd。
+- 完整审查 `task-mvjyra01-81gcth`（astra medium）。
+
+## 第四批
+
+### L5a 复审（`task-mvjx72d2-q7yc7l`）
+4 项：2–4 ✅；1 实现 ✅，真实 POST 测试在审查者只读沙箱受阻 → 协调者在可写环境跑 `test_fd_l5a_backend_precision.py` 等 25 passed。**L5a 结束。**
+
+### L6b 复审（`task-mvjx72o5-xa4gzx`）
+3 项全部 ✅，结论“可以合并”；GUI 动态验证受审查者沙箱阻塞 → 协调者 accept 已覆盖（2279 passed，12 项负载偶发单独重跑通过）。**L6b 结束。**
+
+### L7a 复审（`task-mvjyraav-1d722o`）
+| # | 结论 | 处置 |
+|---|---|---|
+| 1 数字 / 2 标识符 / 3 幂 / 5 参数切分 / 7 编译测试 | ✅ | — |
+| 引擎新验证器等价性 | ✅：29 函数、56 合法表达式、33 非法样例与原求值器一致，未拒绝此前合法表达式 | — |
+| 4 预览统一 AST | 部分：仅正则命中特定函数时走 AST；`1e-3*x`、`x^2^3` 预览仍错（基线亦错） | FIX（r2） |
+| 6 / 新增 | Important（本轮回归）：参数个数错误（`Power(x)`、`Sqrt()`、`Abs(1,2)`…）被验证器与格式化器接受，求值才 TypeError；基线格式化器会拒绝 | FIX（r2：引擎按元数校验） |
+| Minor | `Log[8,2]` 渲染 `\ln(8,2)` 非本轮引入，但新测试把错误输出固定为期望 | FIX（r2：`\log_{2}(8)`） |
+- 修复轮 2：`task-mvjzczkj-cjxni6`（astra high）
+
+### L6a 完整审查（`task-mvjyra01-81gcth`）
+| # | 严重度 | 发现 | 处置 |
+|---|---|---|---|
+| 1 | Important | 粘贴规范化仍依赖 float 有限性：`1,25e400` 丢失规范化文本；无表头时首行被当表头 | FIX（r2） |
+L6a-2…5 ✅。
+- 修复轮 2：`task-mvjzczvf-rldmze`（gpt-6.1-sol high）
+
+### L4 修复轮 1（报告摘要，待协调者验收）
+- 9 项均有 RED→GREEN；实现者 accept 2940 passed（在隔离 TeX 环境：本沙箱 STHeiti/luaotfload 缓存问题）。
+- 行为变化（协调者接受，需写入 CHANGELOG）：误差传递/统计/求根未填精度时默认 16（页面占位值），不再沿用进程全局 `mp.dps`（通常 15）。
+
+### L7b 修复轮 1（报告摘要，待协调者验收）
+- 取消原语下沉 `shared/cancellation.py`，`datalab_core.session` 重导出（协调者核对身份一致）；新增分层测试；`fitting/` 无 datalab_core 导入。
+- 越界但接受：`fit_linear_model` 改用 `mp.qr(..., mode="skinny")`，避免构造 n×n 完整 Q（原 SSE 5000 点即 2500 万高精度元素，属资源隐患）；实现者复核 60 位下 full/skinny 参数与协方差逐值相等。`_CancellableMatrix` 在 QR 元素访问处检查取消（无令牌时仅一次 ContextVar 查询）。
