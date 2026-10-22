@@ -149,3 +149,22 @@ def test_core_batch_row_reports_not_converged_for_bounds_without_root() -> None:
     assert batch.rows[0].result is None
     assert batch.rows[0].failure is not None
     _assert_bilingual(batch.rows[0].failure, "x")
+
+
+@pytest.mark.parametrize("precision", [16, 80])
+def test_scan_multiple_without_candidates_reports_bilingual_domain_error(precision: int) -> None:
+    with pytest.raises(ValueError) as exc_info:
+        solve_root_problem(
+            RootProblem(
+                equations=("(x-2)*(x-3)",),
+                unknowns=(RootUnknown("x", lower="0", upper="1"),),
+                mode="scan_multiple",
+                precision=precision,
+                scan_config=RootScanConfig(sample_count=25),
+            )
+        )
+    message = str(exc_info.value)
+    assert " / " in message
+    zh, en = message.split(" / ", 1)
+    assert "未找到" in zh
+    assert "no roots" in en

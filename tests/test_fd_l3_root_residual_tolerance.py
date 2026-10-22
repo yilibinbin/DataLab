@@ -42,6 +42,16 @@ def test_high_precision_accurate_candidate_is_still_accepted() -> None:
     _validate_candidate(system, (candidate,), "scalar", 80)
 
 
+def test_residual_rejection_message_is_bilingual() -> None:
+    system = _system("x - 1")
+    with pytest.raises(ValueError) as exc_info:
+        _validate_candidate(system, (mp.mpf("1.1"),), "scalar", 80)
+    message = str(exc_info.value)
+    assert " / " in message
+    assert "残差" in message
+    assert "residual" in message
+
+
 def test_high_precision_tolerance_scales_with_requested_digits() -> None:
     system = _system("x - 2")
 

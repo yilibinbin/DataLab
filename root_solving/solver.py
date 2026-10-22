@@ -24,6 +24,7 @@ from root_solving.models import (
     immutable_mapping,
 )
 from root_solving.uncertainty_policy import attach_root_uncertainty
+from shared.bilingual import _dual_msg
 from shared.precision import MAX_MPMATH_DPS, MIN_MPMATH_DPS, precision_guard
 from shared.uncertainty import UncertainValue
 
@@ -36,6 +37,11 @@ _ROOT_CLASSIFICATION_TAGS = (
     "boundary",
     "unclassified",
 )
+
+
+def _solver_error(zh: str, en: str, diagnostic: object | None = None) -> str:
+    english = en if diagnostic is None else f"{en} Details: {diagnostic}"
+    return _dual_msg(zh, english)
 
 
 class _UnsafeFloatRouteError(ValueError):
@@ -408,7 +414,13 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
             for candidate in unique_candidates
         )
         if not unique_candidates:
-            raise ValueError("scan_multiple found no roots in the scan range.")
+            raise ValueError(
+                _solver_error(
+                    "scan_multiple 扫描区间内未找到根。",
+                    "scan_multiple found no roots in the scan range.",
+                    f"bounds=[{lower}, {upper}]",
+                )
+            )
         max_roots = _scan_max_roots(scan_config)
         if len(unique_candidates) > max_roots:
             unique_candidates = unique_candidates[:max_roots]
@@ -811,15 +823,23 @@ def _solve_mpmath(problem: RootProblem, system: RootExpressionSystem, mode: Root
             def function(value: mp.mpf) -> mp.mpf:
                 return system.evaluate({unknown.name: value})
 
-            if len(guesses) == 2 and brackets_sign_change(function, guesses[0], guesses[1]):
-                root = mp.findroot(function, guesses, solver="anderson")
-            else:
-                root = mp.findroot(function, guesses if len(guesses) > 1 else guesses[0])
+            try:
+                if len(guesses) == 2 and brackets_sign_change(function, guesses[0], guesses[1]):
+                    root = mp.findroot(function, guesses, solver="anderson")
+                else:
+                    root = mp.findroot(function, guesses if len(guesses) > 1 else guesses[0])
+            except Exception as exc:  # noqa: BLE001
+                raise ValueError(
+                    _solver_error("标量求根未收敛。", "Scalar root solve did not converge.", exc)
+                ) from exc
             return _Candidate((_finite_mpf(root, "mpmath scalar root"),), "mpmath")
 
         unknown_names = system.unknown_names
         functions = tuple(_system_function(system, unknown_names, index) for index in range(len(system.expressions)))
-        roots = mp.findroot(functions, initials)
+        try:
+            roots = mp.findroot(functions, initials)
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(_solver_error("方程组求根未收敛。", "System root solve did not converge.", exc)) from exc
         root_values = tuple(roots)
         return _Candidate(tuple(_finite_mpf(value, "mpmath system root") for value in root_values), "mpmath")
 
@@ -846,7 +866,7 @@ def _validate_candidate(
     unknowns: Sequence[RootUnknown] = (),
 ) -> None:
     if any(not _is_finite_number(value) for value in values):
-        raise ValueError("Solver returned a non-finite root.")
+        raise ValueError(_solver_error("求解器返回了非有限根。", "Solver returned a non-finite root."))
     validate_candidate_bounds(unknowns, values, mode, precision)
     residual_norm = _residual_norm(system, values, mode)
     tolerance = (
@@ -855,7 +875,13 @@ def _validate_candidate(
         else _residual_tolerance(system, precision)
     )
     if residual_norm > tolerance:
-        raise ValueError("Solver residual exceeded tolerance.")
+        raise ValueError(
+            _solver_error(
+                "求解器残差超过容差。",
+                "Solver residual exceeded tolerance.",
+                f"residual={residual_norm}; tolerance={tolerance}",
+            )
+        )
 
 
 def _residual_tolerance(system: RootExpressionSystem, precision: int) -> mp.mpf:
