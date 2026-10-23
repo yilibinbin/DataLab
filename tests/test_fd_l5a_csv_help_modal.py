@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -38,9 +39,17 @@ H.emit({ raw: h.window.DLNumberFormat.tableToCsv(table, false, 10, false), displ
     assert result["raw"] != result["displayed"]
 
 
+def _template_with_includes(name: str) -> str:
+    templates = ROOT / "app_web/templates"
+    html = (templates / name).read_text(encoding="utf-8")
+    for included in re.findall(r"{%\s*include\s+['\"]([^'\"]+)['\"]", html):
+        html += (templates / included).read_text(encoding="utf-8")
+    return html
+
+
 def test_csv_pages_expose_raw_and_displayed_export_buttons() -> None:
     for template in ("index.html", "error.html", "stats.html"):
-        html = (ROOT / "app_web/templates" / template).read_text(encoding="utf-8")
+        html = _template_with_includes(template)
         assert ("download-displayed-btn" in html) or ("result-csv-displayed-btn" in html), template
         assert "btn.downloadCSVDisplayed" in html
 
