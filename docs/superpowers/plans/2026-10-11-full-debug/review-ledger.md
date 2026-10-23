@@ -253,3 +253,10 @@ L6a-2…5 ✅。
   1. `test_file_size_ratchet`：panels.py 2209、window_extrapolation_mixin.py 1173、hp_fitter.py 932，各超 1–2 行（多 lane 合并叠加）→ 不调基线，去重：panels 改用 `configure_help_button`、更新线程判断改循环、hp_fitter 合并为模块级导入 → 2200 / 1163 / 930（91516cc）。
   2. `test_release_import_hygiene…`：600 s 超时，栈停在 `subprocess._communicate` 的 `os.write` → `subprocess.run(input=…, capture_output=True)` 在本机 macOS 管道上死锁（main 检出同样复现，非本次改动引入；临时文件或写线程均 0.2 s 完成）→ 改为临时文件喂 stdin + 回归测试（RED 死锁 → GREEN 5.6 s）246a8a8。仓库内无其他 `input=` 子进程调用。
   3. `test_fd_l9_review_round1::test_shutdown_deletes_known_part…`：caplog 为空（日志状态被同 worker 先前测试污染；收集全部、仅运行该测试时通过，非导入期副作用）→ 用 logprobe 插件全量定位污染源（进行中）。
+
+## 第八批：集成偶发项定性
+- logprobe 全量（4699 passed / 5 failed）：`app_desktop.update_controller` 的 logger 状态在 L9 退出测试前从未被改动 → “日志污染”假设不成立。
+- L9 `test_shutdown_deletes_known_part…` 根因：假下载只阻塞 `release.wait(3)`，负载下从 `entered` 到 `cancel_and_wait` 超过 3 s 时线程已正常结束、不记警告（产品行为正确）。插入 3.2 s 延迟可稳定复现同一特征（只有 caplog 断言失败）→ 同文件 6 处改为由测试放行（上限 30 s，均在 finally 中 set）→ 延迟探针 GREEN，整文件 21 passed / 1.2 s。
+- 量子亏损隐式示例 ×2、公式面板按钮重叠：单独串行均通过 → 负载偶发。
+- `test_latex_compile_e2e::test_statistics_latex_options…`（xelatex “I can't write on file document.pdf”）：根因是 `app_web/latex_security.py` 的 `RLIMIT_NPROC` 软限制 2048 按**整个用户**计数，本机当时用户进程 2184（主要是其他 Codex/MCP 会话），XeTeX 无法 popen `xdvipdfmx`；把限制抬高即成功，pdflatex 不受影响。属既有、已在 deploy.en.md 记载的默认值取舍，未修改安全默认值 → 列入交付报告待用户决定。
+- 本机 `ps -U` 中无 DataLab 测试孤儿进程；已结束 fd-l9 遗留 38233/38234/40490。
