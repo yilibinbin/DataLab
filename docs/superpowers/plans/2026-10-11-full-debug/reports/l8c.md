@@ -1,6 +1,6 @@
 # L8c 报告
 
-状态：BLOCKED（L8c-1…L8c-4 实现完成；最终 lane 验收因继承基线的行数冻结失败，尚未满足“0 failed”）
+状态：DONE（L8c-1…L8c-4 与审查修复第 2 轮均完成；最终 lane 验收通过）
 
 ## 条目
 
@@ -114,3 +114,53 @@ Vendor：使用协调者提供并已核对 npm 官方 tarball integrity 的 **So
 - 本报告 `docs/superpowers/plans/2026-10-11-full-debug/reports/l8c.md`
 
 无越界修改。未执行 commit、push、切分支、stash、reset、clean 或 merge，改动留在工作区供协调者验收提交。
+
+## 审查修复第 2 轮
+
+状态：**DONE**。本轮基于 `be533e2`，未提交或修改分支。
+
+### 逐项根因、RED、修复与 GREEN
+
+1. **Important：无效表格文本草稿发布造成永久分歧 — FIXED**
+   - 根因：`_onTextViewInput` 未检查表格加载限制就更新隐藏字段并冒泡通知；协作的 64 KiB 检查无法阻止 51 列文本。
+   - RED：`test_invalid_text_view_draft_is_not_published_then_valid_text_syncs` 在旧实现上出现 `1 !== 0`（无效输入仍发送一次）。补齐测试后仅临时恢复 HEAD 的 `spreadsheet.js` 再验证，单客户端与双客户端回归均失败（2 failed）；随后恢复本轮修复。
+   - 修复：在文本输入写入隐藏字段前调用同一 `DataLabSpreadsheet.checkPasteLimits(text, PASTE_LIMITS)`，沿用 `_pasteNoticeKey` 与现有 alert；拒绝时草稿留在文本编辑器，隐藏字段不变且不派发同步事件。有效输入清除提示并继续原同步路径。最终只需 `spreadsheet.js` 增加 3 行；撤去临时的 UI 层重复校验，`collab-ui.js` 无最终差异。
+   - GREEN：单客户端验证无效输入不发包、隐藏字段保持原值、提示存在、修正后发包。`test_text_draft_two_clients_replay_real_server_packets` 使用两个隔离生产 JS 上下文（真实 spreadsheet/transport/UI 与 `loadFromText`），无效输入零发包且两端隐藏值和表格序列化一致；修正后的唯一提交交给真实 Flask-SocketIO 测试客户端，实际广播/确认回放后两端隐藏值一致，发送者切回表格后两端表格序列化一致。
+
+2. **Minor：广播泄露 `sender_sid` — FIXED**
+   - 根因：全员广播带发送者连接标识和序号，客户端通过 `socket.id` 判定确认。
+   - RED：修订 `test_interleaved_updates_echo_versions_and_converge` 后，在临时恢复 HEAD 的 `collaborate.py` 上运行，严格 `{patch, version}` 键集断言失败（1 failed），验证完恢复本轮代码。早先的回放夹具缺少 ack 不是旧后端缺陷的 RED，不以其作为证据。额外确认乱序用例在未设置版本门槛时得到 `'older peer' != 'local'`，随后修复。
+   - 修复：广播仅 `{patch, version}`；同一个 `ordered_events` 临界区中随后向 `to=sid` 发 `{client_sequence, version}` 的 `state_ack`。客户端从独立确认推进 acknowledged，等待其版本对应的状态已到达才释放缓冲；删除 `socket.id` 比较，重连清除确认版本门槛。registry 内递增版本、锁顺序与错误回复关联序号均未改变。
+   - GREEN：后端检查每端仅收到自己的确认、确认紧随对应版本广播；真实双端广播与确认回放（含逆序广播）收敛。前端覆盖确认先到、旧确认不覆盖更新在途输入、旧/重复版本、拒绝和重连。
+
+### 验证
+
+所有 pytest 使用 `/Users/fanghao/miniconda3/bin/python`，设置 `QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1`；最终命令均含 `-p no:cacheprovider --timeout=300`，并行不超过 2。
+
+- `pytest tests/test_fd_l8c_*.py tests/test_fd_l5b_*.py` → **178 passed**，1 个既有 debug 警告；L5b 焦点/粘贴/清空测试未修改。
+- `PYTEST_ADDOPTS=--timeout=300 ACCEPT_WORKERS=2 /private/var/folders/p6/mbyd_p7d1md2wcqhq2g07tw00000gn/T/opencode/datalab-debug/accept_lane.sh l8c` → **54 个测试文件，895 passed / 1 skipped / 0 failed（31.74 s），pytest rc=0**；1 个既有 debug 警告。
+- 指定脚本中的 ruff → **All checks passed，rc=0**；`node --check` 对两个本轮修改 JS 及脚本所列其他 JS 均通过。`git diff --check` 通过。
+- 验收脚本第 15 行 tee 的 `/dev/fd/62` 写入被沙箱拒绝，未阻断测试/静态检查；结果取自实际工具输出，不声称 tee 日志已保存。
+- 限定范围的独立只读代码复核未发现可操作缺陷；验收由主代理实际执行。
+- `collaborate.py` **870 行 ≤ 870**，未修改行数基线。
+- 无依赖安装、无真实服务/监听端口；Node DOM 模型与 Socket.IO 测试客户端不等同于真实浏览器验收。
+
+### 已有测试改动
+
+- `test_fd_l8c_backend.py::test_interleaved_updates_echo_versions_and_converge`：删除旧广播身份契约，增加私有确认内容/顺序断言，并回放服务器实际确认。
+- `test_fd_l8c_review.py`：`remote` 夹具模拟独立 `state_ack`，保留原收敛、在途输入及拒绝断言；新增草稿限制、确认版本门槛回归。
+- `test_fd_l8c_frontend.py::test_socket_client_events_csrf_and_leave`：补充发送与独立确认事件路径，保留原断言。
+
+### 改动文件
+
+- `app_web/blueprints/collaborate.py`
+- `app_web/static/js/collab.js`
+- `app_web/static/js/spreadsheet.js`
+- `tests/test_fd_l8c_backend.py`
+- `tests/test_fd_l8c_frontend.py`
+- `tests/test_fd_l8c_review.py`
+- `docs/web/collaboration.zh.md`
+- `docs/web/collaboration.en.md`
+- 本报告 `docs/superpowers/plans/2026-10-11-full-debug/reports/l8c.md`
+
+未执行 commit、push、切分支、stash、reset、clean 或 merge；改动留给协调者验收提交。
