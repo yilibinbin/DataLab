@@ -60,6 +60,15 @@ Full-project debugging pass (2026-10). Every item below has a regression test.
   PyInstaller builds use `--noupx`; release mode (`DATALAB_RELEASE=1`) makes
   OS code signing and notarisation hard gates.
 - CLI: colliding job outputs are rejected and results are written atomically.
+- Desktop updater: downloads can be cancelled and have stall and total
+  deadlines (short read timeouts, so cancel takes effect within about a
+  second); update checks and the final verification run off the GUI thread
+  with a real deadline; exit no longer force-terminates update threads and
+  removes partial downloads; stale update locks left by dead processes are
+  taken over; the verified installer is staged in a private directory and
+  re-verified (macOS `.pkg` signature checked) before launch; download URLs
+  must be HTTPS on allow-listed hosts at every redirect. Tests no longer read
+  or write the real user settings and update cache.
 - Desktop: advanced statistics run on a cancellable worker (core loops check
   for cancellation); a busy indicator and elapsed time are shown; the toolbar
   Run/Stop follows the run state; manual-table structure edits mark the
