@@ -227,3 +227,12 @@ L6a-2…5 ✅。
 ### L4 / L7b 修复轮 1 验收
 - L4：accept 3376 passed / 3 failed（`test_implicit_d8_runner_regression…quickly`、`test_implicit_fit_worker_cancellation…subprocess`、`test_update_controller`）→ 单独重跑 3 passed（负载偶发）→ 提交 b65f558、56f06ad、428bb41。复审 `task-mvk04klk-i6k8i9`。
 - L7b：accept 3123 passed / 3 failed（`test_implicit_fit_worker_cancellation`、`test_implicit_model…systematic_refits`、`test_update_controller`）→ 单独重跑 3 passed → 提交 36e770f、bb3c26f、510f72d。复审 `task-mvk04kwt-0wk42m`（含 skinny QR 逐值一致与开销核对）。
+
+## 第五批
+- L2 审查（`task-mvjzn1na-1gwll5`）：`compose()` 接受 NaN（Important）→ 协调者自修 5998deb（RED 3 failed；532 拟合测试 passed）。其余 ✅（三条协方差路径金标准独立复算通过）。**L2 结束并合并 b85c399。**
+- L9 审查（`task-mvjzn20q-g14nob`）：读取阻塞期间取消迟滞 + 退出 terminate 遗留 .part（Important）；检查时限事后判定（Important）；单语错误（Minor）；`.dmg/.app` 签名 → DISMISSED（发布与安装器只用 .pkg）。修复轮 `task-mvkbbsmd-rveo58`。
+- L4 复审（`task-mvk04klk-i6k8i9`）：custom/quadratic 默认精度被改为 80（Important，审查附基线对照：`1e90+1-1e90` 结果 1.0→0.0）→ 协调者自修 10403b7（按方法：power-law/加速 80，其余 16）；`1e5000` 预算消息越过 4300 位限制（Minor）→ 同提交修复。复审 `task-mvkbraff-tw5ua2`。
+- L7b 复审（`task-mvk04kwt-0wk42m`）：同 sid 重复 join 致永久幽灵房间（Important）→ 协调者自修 d31b253（`join(count=)` + `_is_tracked`；为守住 870 行基线合并三处 sid 获取为 `_current_sid()`、精简注释）。skinny QR 专项全部通过。复审 `task-mvkbraqg-7il663`。
+- L7a 修复轮 2：协调者扩大测试 1623 passed；ruff/mypy 通过 → 提交 842c9c9、3f71131。复审 `task-mvkdv3e1-6nlofi`。
+- L6a 修复轮 2：accept 1944 passed / 1 已知偶发 → 提交 9f8fe34、e09915b。LEDGER：window.py 主题刷新的延迟构建防护被并入解析提交（提交粒度瑕疵，不改写历史）。复审 `task-mvkdv3ph-k6bhsq`。
+- 工具修正：accept_lane.sh 改用三点 diff（此前对已前进集成分支的两点 diff 过度包含）。
