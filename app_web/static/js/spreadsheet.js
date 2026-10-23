@@ -553,6 +553,8 @@
   };
 
   DataLabSpreadsheet.prototype._syncDebounced = function () {
+    // Mark pending cell/header edits before the deferred serialization.
+    if (typeof Event === 'function' && this._hiddenEl.dispatchEvent) this._hiddenEl.dispatchEvent(new Event('input', {bubbles: true}));
     clearTimeout(this._syncTimer);
     var self = this;
     this._syncTimer = setTimeout(function () { self._sync(); self._updatePreview(); }, 150);
@@ -631,6 +633,7 @@
 
   DataLabSpreadsheet.prototype._onTextViewInput = function () {
     this._hiddenEl.value = this._textViewEl.value;
+    if (typeof Event === 'function' && this._hiddenEl.dispatchEvent) this._hiddenEl.dispatchEvent(new Event('input', {bubbles: true}));
   };
 
   /* ------------------------------------------------------------------ */

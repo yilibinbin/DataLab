@@ -110,9 +110,9 @@ vm.createContext(context);vm.runInContext(fs.readFileSync('app_web/static/js/col
  const c=context.window.DATALAB_COLLAB;await c.createSession();
  let update;const joined=c.joinSession('abc','token','alice',p=>update=p);
  handlers.connect();assert.equal(sent[0][0],'join');
- handlers.session_state({session_id:'abc',participants:['alice'],shared_state:{}});await joined;
+ handlers.session_state({session_id:'abc',version:0,participants:['alice'],shared_state:{}});await joined;
  for(const k of ['joined','left']) handlers[k]({session_id:'abc',participant:'bob'});
- handlers.state_update({patch:{fit:{x:'3'}}});assert.equal(update.fit.x,'3');
+ handlers.state_update({version:1,patch:{fit:{x:'3'}}});assert.equal(update.fit.x,'3');
  handlers.error({code:'patch_too_large'});
  for(const k of ['session_state','joined','left','state_update','error']) assert(events.some(e=>e.type==='collab:'+k));
  await c.leaveSession();assert.equal(sent.at(-1)[0],'leave');assert(disconnected);assert.equal(c.currentSessionId(),null);

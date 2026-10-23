@@ -225,6 +225,7 @@ class CollabSession:
     )
     participants: dict[str, int] = field(default_factory=dict)
     shared_state: dict[str, Any] = field(default_factory=dict)
+    version: int = 0
     # monotonic seconds of last activity (create / join / leave /
     # set_state). The registry's GC sweep evicts sessions whose
     # last_activity is more than SESSION_IDLE_TTL_SECONDS ago.
@@ -303,6 +304,7 @@ class SessionRegistry:
             join_token=session.join_token,
             participants=dict(session.participants),
             shared_state=copy.deepcopy(session.shared_state),
+            version=session.version,
             last_activity=session.last_activity,
         )
 
@@ -456,6 +458,7 @@ class SessionRegistry:
             # doesn't observe the mutation — matches the
             # "ALWAYS create new objects, NEVER mutate" project rule.
             session.shared_state = merged
+            session.version += 1
             session.last_activity = _monotonic()
             return self._snapshot_locked(session)
 
@@ -679,7 +682,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
         return jsonify({
             "session_id": session.session_id,
             "participants": sorted(session.participants),
-            "shared_state": session.shared_state,
+            "shared_state": session.shared_state, "version": session.version,
         })
 
     @socketio.on("join", namespace="/collab")
@@ -721,7 +724,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
             pass
         emit("session_state", {
             "session_id": session_id, "participants": sorted(session.participants),
-            "shared_state": session.shared_state,
+            "shared_state": session.shared_state, "version": session.version,
         })
         emit(
             "joined",
@@ -772,14 +775,21 @@ def create_collab_blueprint(socketio: Any) -> Any:
     @socketio.on("state_update", namespace="/collab")
     @ordered
     def on_state_update(data):  # noqa: ANN001
+        sequence = (data or {}).get("client_sequence")
+        if type(sequence) is not int or not 0 < sequence <= 9007199254740991:
+            sequence = None
+
+        def reject(code):
+            emit("error", {"code": code, "client_sequence": sequence})
+
         session_id = (data or {}).get("session_id")
         patch = (data or {}).get("patch")
         if not isinstance(session_id, str) or not session_id:
-            emit("error", {"code": ErrorCode.MISSING_SESSION_ID})
+            reject(ErrorCode.MISSING_SESSION_ID)
             return
         ok, err_code = _validate_patch(patch)
         if not ok:
-            emit("error", {"code": err_code})
+            reject(err_code)
             return
         # Require both a Flask grant and current membership for this sid.
         # A stale grant after leave/disconnect must not authorize updates.
@@ -796,7 +806,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
                 for joined_id, _ in _sid_to_joined.get(sid, set())
             )
         if session_id not in joined or not is_member:
-            emit("error", {"code": ErrorCode.NOT_JOINED})
+            reject(ErrorCode.NOT_JOINED)
             return
         # Re-verify the token on every state_update so a client
         # that lost state (e.g. the Flask session expired) can't
@@ -805,7 +815,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
         # that legitimately joined.
         token = (data or {}).get("join_token") or (data or {}).get("token")
         if not isinstance(token, str):
-            emit("error", {"code": ErrorCode.MISSING_JOIN_TOKEN})
+            reject(ErrorCode.MISSING_JOIN_TOKEN)
             return
         updated = registry.set_state(session_id, patch, token)
         if updated is None:
@@ -814,13 +824,13 @@ def create_collab_blueprint(socketio: Any) -> Any:
             # only at the per-error-code level so an attacker can't
             # use the rejection as an oracle. Clients can re-attempt
             # with a smaller patch.
-            emit("error", {"code": ErrorCode.UNAUTHORIZED_OR_STATE_TOO_LARGE})
+            reject(ErrorCode.UNAUTHORIZED_OR_STATE_TOO_LARGE)
             return
         emit(
             "state_update",
-            {"patch": patch},
+            {"patch": updated.shared_state, "version": updated.version,
+             "sender_sid": sid, "client_sequence": sequence},
             room=session_id,
-            include_self=False,
         )
 
     @socketio.on("disconnect", namespace="/collab")

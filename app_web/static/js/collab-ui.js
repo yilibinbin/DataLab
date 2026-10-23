@@ -44,13 +44,48 @@
       } else {
         if (typeof value !== 'string') return;
         if (field.value !== value) {
-          changed.push(field);
+          var sheet = field._datalabSpreadsheet;
+          var restore = sheet ? preserveSheetFocus(sheet) : function () {};
+          if (sheet && sheet.loadFromText(value) === false) return;
           field.value = value;
-          if (field._datalabSpreadsheet) field._datalabSpreadsheet.loadFromText(value);
+          restore();
+          changed.push(field);
         }
       }
     });
     return changed;
+  }
+  function preserveSheetFocus(sheet) {
+    var active = document.activeElement, table = sheet._tableEl;
+    if (!table || !sheet._modalEl.classList.contains('open') || !table.contains(active) ||
+        active.getAttribute('contenteditable') !== 'true') return function () {};
+    var row = active.dataset.row === undefined ? -1 : Number(active.dataset.row);
+    var col = Number(active.dataset.col), offsets = null;
+    var selection = window.getSelection && window.getSelection();
+    if (selection && selection.rangeCount) {
+      var range = selection.getRangeAt(0);
+      if (active.contains(range.startContainer) && active.contains(range.endContainer)) {
+        var prefix = document.createRange();
+        prefix.selectNodeContents(active); prefix.setEnd(range.startContainer, range.startOffset);
+        var start = prefix.toString().length;
+        prefix.setEnd(range.endContainer, range.endOffset);
+        offsets = [start, prefix.toString().length];
+      }
+    }
+    return function () {
+      var section = table.querySelector(row < 0 ? 'thead' : 'tbody');
+      var tr = section.rows[row < 0 ? 0 : Math.min(row, section.rows.length - 1)];
+      var cell = tr && tr.children[Math.min(col + 1, tr.children.length - 1)];
+      if (!cell || cell.getAttribute('contenteditable') !== 'true') return;
+      sheet._setGridTabStop(cell); cell.focus();
+      if (offsets) {
+        var range = document.createRange(), text = cell.firstChild || cell;
+        var length = cell.firstChild ? cell.textContent.length : 0;
+        range.setStart(text, Math.min(offsets[0], length));
+        range.setEnd(text, Math.min(offsets[1], length));
+        selection.removeAllRanges(); selection.addRange(range);
+      }
+    };
   }
   function patchFits(patch) {
     // Python's validator uses json.dumps(..., ensure_ascii=False), with spaces.
@@ -89,7 +124,7 @@
     var join = document.getElementById('collab-join');
     var leave = document.getElementById('collab-leave');
     var invitation = parseFragment(window.location.hash);
-    var opener = null, applying = false, active = false, busy = false;
+    var opener = null, applying = false, active = false, busy = false, dirty = false;
     var backgrounds = Array.from(document.querySelectorAll('body > header, body > main, body > footer'));
     var oldInert = [], participantRequest = 0, operation = 0, pendingValues = {};
     function t(key) { var fullKey = 'collab.' + key; return window.i18nModule.t(fullKey); }
@@ -159,7 +194,7 @@
       new MutationObserver(applyPending).observe(panel, {childList: true, subtree: true});
     }
     function receive(patch) {
-      if (!patch || !patch[page]) return;
+      if (dirty || !patch || !patch[page]) return;
       pendingValues = Object.assign({}, patch[page]);
       applying = true;
       try {
@@ -183,12 +218,13 @@
       var patch = buildPatch(page, fields());
       patch[page] = Object.assign({}, pendingValues, patch[page]);
       if (!patchFits(patch)) { notice('tooLarge'); return; }
-      try { api.sendStateUpdate(patch); } catch (error) { notice('error'); }
+      try { api.sendStateUpdate(patch); dirty = false; } catch (error) { notice('error'); }
     }
     var schedule = debounce(send, 300);
     ['input', 'change'].forEach(function (event) {
       main.addEventListener(event, function (e) {
         if (!applying && active) {
+          dirty = true;
           if (e.target && e.target.name === 'method') pendingValues = {};
           schedule();
         }
@@ -199,7 +235,7 @@
       var entering = ++operation;
       busy = true; buttons();
       try {
-        schedule.cancel();
+        schedule.cancel(); dirty = false;
         if (makeSession) {
           var created = await api.createSession();
           if (entering !== operation) return;
@@ -214,7 +250,7 @@
     create.addEventListener('click', function () { enter(true); });
     join.addEventListener('click', function () { enter(false); });
     leave.addEventListener('click', function () {
-      operation++; busy = false; pendingValues = {};
+      operation++; busy = false; pendingValues = {}; dirty = false;
       schedule.cancel(); active = false; api.leaveSession();
       renderParticipants([]); notice('disconnected'); buttons();
     });
@@ -226,7 +262,8 @@
       var snapshot = event.detail;
       participantRequest++; active = true; buttons(); renderParticipants(snapshot.participants);
       receive(snapshot.shared_state);
-      if (!Object.prototype.hasOwnProperty.call(snapshot.shared_state, page)) send();
+      if (dirty) schedule();
+      else if (!Object.prototype.hasOwnProperty.call(snapshot.shared_state, page)) send();
     });
     ['joined', 'left'].forEach(function (event) {
       window.addEventListener('collab:' + event, function (e) {
@@ -240,7 +277,7 @@
       active = false; schedule.cancel(); buttons(); notice('disconnected');
     });
     window.addEventListener('pagehide', function () {
-      operation++; busy = false; pendingValues = {};
+      operation++; busy = false; pendingValues = {}; dirty = false;
       schedule.cancel(); active = false; participantRequest++;
       api.leaveSession(); renderParticipants([]); buttons(); notice('disconnected');
     });

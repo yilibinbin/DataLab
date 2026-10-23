@@ -40,7 +40,8 @@
     }
     leaveSession();
     var socket = window.io('/collab', {transports: ['polling', 'websocket']});
-    var current = {socket: socket, sessionId: sessionId, joinToken: joinToken};
+    var current = {socket: socket, sessionId: sessionId, joinToken: joinToken,
+      version: -1, sent: 0, acknowledged: 0, buffered: null, state: null};
     session = current;
     return new Promise(function (resolve, reject) {
       var ready = false;
@@ -49,8 +50,20 @@
         clearTimeout(timer);
         if (!ready) reject({code: 'cancelled'});
       };
+      function deliver() {
+        if (current.buffered && current.acknowledged === current.sent) {
+          var latest = current.buffered;
+          current.buffered = null;
+          if (typeof onUpdate === 'function') onUpdate(latest.patch);
+        }
+      }
       function fail(error) {
         if (session !== current) return;
+        if (Number.isSafeInteger(error.client_sequence)) {
+          current.acknowledged = Math.max(current.acknowledged, error.client_sequence);
+          current.buffered = current.state;
+          deliver();
+        }
         notify('error', error);
         if (!ready) {
           clearTimeout(timer);
@@ -60,12 +73,18 @@
         }
       }
       socket.on('connect', function () {
-        if (session === current) socket.emit('join', {
+        if (session !== current) return;
+        current.sent = current.acknowledged = 0;
+        current.buffered = null;
+        socket.emit('join', {
           session_id: sessionId, join_token: joinToken, participant: participant
         });
       });
       socket.on('session_state', function (data) {
         if (session !== current || data.session_id !== sessionId) return;
+        if (!Number.isSafeInteger(data.version) || data.version < current.version) return;
+        current.version = data.version;
+        current.state = {patch: data.shared_state};
         ready = true;
         clearTimeout(timer);
         notify('session_state', data);
@@ -74,8 +93,19 @@
       ['joined', 'left', 'state_update'].forEach(function (name) {
         socket.on(name, function (data) {
           if (session !== current) return;
-          notify(name, data);
-          if (name === 'state_update' && typeof onUpdate === 'function') onUpdate(data.patch);
+          if (name !== 'state_update') { notify(name, data); return; }
+          if (!Number.isSafeInteger(data.version)) return;
+          // Echoes acknowledge local submissions even if delivery is reordered.
+          if (data.sender_sid === socket.id && Number.isSafeInteger(data.client_sequence)) {
+            current.acknowledged = Math.max(current.acknowledged, data.client_sequence);
+          }
+          if (data.version > current.version) {
+            current.version = data.version;
+            current.state = current.buffered = data;
+            notify(name, data);
+          }
+          // Keep newer in-flight local input until its own server acceptance.
+          deliver();
         });
       });
       socket.on('error', fail);
@@ -89,7 +119,8 @@
   function sendStateUpdate(patch) {
     if (!session || !session.socket.connected) throw new Error('协作连接已断开 / Collaboration disconnected');
     session.socket.emit('state_update', {
-      session_id: session.sessionId, join_token: session.joinToken, patch: patch
+      session_id: session.sessionId, join_token: session.joinToken, patch: patch,
+      client_sequence: ++session.sent
     });
   }
 
