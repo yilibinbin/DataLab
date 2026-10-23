@@ -7,6 +7,8 @@ without GUI dependencies. Installer launch remains a desktop-layer concern.
 from __future__ import annotations
 
 import hashlib
+import http.client
+import io
 import json
 import os
 import platform
@@ -19,7 +21,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, BinaryIO, Literal
 from urllib.parse import SplitResult, urlsplit
 
 try:
@@ -197,6 +199,61 @@ def loads_manifest(raw: bytes) -> dict[str, Any]:
     return data
 
 
+class _PollingSocketReader(io.RawIOBase):
+    """Retry at recv boundaries so buffered HTTP parsing never loses bytes."""
+
+    def __init__(self, sock: socket.socket, keepalive: BinaryIO) -> None:
+        super().__init__()
+        self._sock = sock
+        # Retain the makefile reference until close, including Connection: close.
+        self._keepalive = keepalive
+        self.poll: Callable[[], None] | None = None
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        while True:
+            if self.poll is not None:
+                self.poll()
+            try:
+                return self._sock.recv_into(buffer)
+            except socket.timeout:
+                if self.poll is None:
+                    raise
+                self.poll()
+
+    def close(self) -> None:
+        try:
+            self._keepalive.close()
+        finally:
+            super().close()
+
+
+class _PollingHTTPResponse(http.client.HTTPResponse):
+    def __init__(self, sock: socket.socket, **kwargs: Any) -> None:
+        super().__init__(sock, **kwargs)
+        assert self.fp is not None
+        self._reader = _PollingSocketReader(sock, self.fp)
+        self.fp = io.BufferedReader(self._reader)
+
+    def set_poll_callback(self, callback: Callable[[], None]) -> None:
+        self._reader.poll = callback
+
+
+class _PollingHTTPSConnection(http.client.HTTPSConnection):
+    response_class = _PollingHTTPResponse
+
+
+class _PollingHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, context: ssl.SSLContext) -> None:
+        super().__init__(context=context)
+        self._download_context = context
+
+    def https_open(self, req: urllib.request.Request) -> Any:
+        return self.do_open(_PollingHTTPSConnection, req, context=self._download_context)
+
+
 def _urlopen(request: urllib.request.Request, timeout: float) -> Any:
     # Use certifi's CA bundle like update_checker does, so HTTPS verification
     # works on frozen builds whose default OpenSSL context has no system CA store
@@ -204,7 +261,7 @@ def _urlopen(request: urllib.request.Request, timeout: float) -> Any:
     # fetch — audit F8). Integrity is still SHA-256/size-pinned downstream.
     context = ssl.create_default_context(cafile=certifi.where() if certifi is not None else None)
     opener = urllib.request.build_opener(
-        _SafeRedirectHandler(), urllib.request.HTTPSHandler(context=context)
+        _SafeRedirectHandler(), _PollingHTTPSHandler(context=context)
     )
     return opener.open(request, timeout=timeout)  # noqa: S310
 
@@ -328,6 +385,11 @@ def _safe_target_path(cache_dir: Path, name: str) -> Path:
     return cache_dir / name
 
 
+def installer_partial_path(asset: InstallerAsset) -> Path:
+    target = _safe_target_path(update_cache_dir(), asset.name)
+    return target.with_name(f"{target.name}.part")
+
+
 def _notify_download_progress(
     progress_callback: Callable[[DownloadProgress], None] | None,
     progress: DownloadProgress,
@@ -354,6 +416,8 @@ def download_and_verify_installer(
     if asset.size_bytes <= 0 or asset.size_bytes > MAX_INSTALLER_BYTES:
         raise UpdatePayloadError("size_bytes is outside the allowed range")
 
+    if cancel_check is not None and cancel_check():
+        raise UpdatePayloadError("下载已取消 / Download cancelled")
     cache_dir = update_cache_dir()
     cache_dir.mkdir(parents=True, exist_ok=True)
     target = _safe_target_path(cache_dir, asset.name)
@@ -361,24 +425,36 @@ def download_and_verify_installer(
     validate_download_url(asset.url)
     request = urllib.request.Request(asset.url, headers={"User-Agent": "DataLab Update Checker"})
     read_timeout = min(
-        value for value in (timeout, stall_timeout, total_timeout) if value > 0
-    ) if any(value > 0 for value in (timeout, stall_timeout, total_timeout)) else timeout
+        value for value in (1.0, timeout, stall_timeout, total_timeout) if value > 0
+    )
 
     try:
         bytes_written = 0
         started_at = time.monotonic()
         last_progress_at = started_at
+        def poll() -> None:
+            if cancel_check is not None and cancel_check():
+                raise UpdatePayloadError("下载已取消 / Download cancelled")
+            now = time.monotonic()
+            if total_timeout > 0 and now - started_at > total_timeout:
+                raise UpdatePayloadError("下载超过总时限 / Download timed out")
+            if stall_timeout > 0 and now - last_progress_at > stall_timeout:
+                raise UpdatePayloadError("下载停滞 / Download stalled")
+
         with _urlopen(request, read_timeout) as response:
+            if isinstance(response, _PollingHTTPResponse):
+                response.set_poll_callback(poll)
+            if cancel_check is not None and cancel_check():
+                raise UpdatePayloadError("下载已取消 / Download cancelled")
             with partial.open("wb") as file:
                 while True:
-                    if cancel_check is not None and cancel_check():
-                        raise UpdatePayloadError("下载已取消 / Download cancelled")
-                    now = time.monotonic()
-                    if total_timeout > 0 and now - started_at > total_timeout:
-                        raise UpdatePayloadError("下载超过总时限 / Download timed out")
-                    if stall_timeout > 0 and now - last_progress_at > stall_timeout:
-                        raise UpdatePayloadError("下载停滞 / Download stalled")
-                    chunk = response.read(_DOWNLOAD_CHUNK_BYTES)
+                    poll()
+                    try:
+                        read = response.read1 if isinstance(response, _PollingHTTPResponse) else response.read
+                        chunk = read(_DOWNLOAD_CHUNK_BYTES)
+                    except socket.timeout:
+                        # A polling timeout is not the configured stall/deadline.
+                        continue
                     if not chunk:
                         break
                     now = time.monotonic()
@@ -406,6 +482,8 @@ def download_and_verify_installer(
         if bytes_written != asset.size_bytes:
             raise UpdatePayloadError(f"size mismatch: expected {asset.size_bytes}, got {bytes_written}")
         verify_installer_file(partial, asset)
+        if cancel_check is not None and cancel_check():
+            raise UpdatePayloadError("下载已取消 / Download cancelled")
         partial.replace(target)
         return target
     except Exception:
@@ -429,8 +507,10 @@ def resolve_update_payload_for_release(
     release: ReleaseInfo,
     current_version: str,
     platform_key: str | None = None,
+    *,
+    timeout: float = DEFAULT_DOWNLOAD_TIMEOUT,
 ) -> UpdatePayload:
-    manifest = fetch_manifest_for_release(release)
+    manifest = fetch_manifest_for_release(release, timeout=timeout)
     return select_update_payload(
         release=release,
         manifest=manifest,

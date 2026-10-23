@@ -360,7 +360,7 @@ def test_download_installer_verifies_size_and_sha(
 
     assert seen == {
         "url": asset.url,
-        "timeout": 7,
+        "timeout": 1.0,
         "user_agent": "DataLab Update Checker",
     }
     assert path == tmp_path / asset.name
