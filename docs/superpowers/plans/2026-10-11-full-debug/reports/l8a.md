@@ -145,3 +145,12 @@
 - `docs/web/statistics.zh.md`
 - `docs/web/statistics.en.md`
 - `docs/superpowers/plans/2026-10-11-full-debug/reports/l8a.md`
+
+## 审查修复第 3 轮（协调者完成）
+
+| 项目 | 根因 | RED 证据 | 修复 | GREEN 证据 |
+|---|---|---|---|---|
+| Important：标准解析器把内部异常文本包进双语用户消息 | `app_web/logic/statistics.py::_parse_stats_data` 捕获任意异常并把 `({exc})` 嵌入 `_dual_msg`；第 2 轮起标准路径显示双语 `ValueError`，内层原文随之外露 | `tests/test_fd_l8a_review3.py`：注入 `ValueError/RuntimeError('INTERNAL_SENTINEL / private service detail')` 时页面显示哨兵；RuntimeError 未走通用键；“不确定度不是有限数”被外层包装吞掉 → 5 failed / 1 passed | 只包装 `ValueError`，只回显出错单元格/行，不嵌入内层原文；其他异常原样上抛（路由记日志 + 通用键）；有限性检查移出 try | 同文件 6 passed |
+| Minor：默认值字面量 | 桌面 `fitted_parameter_count … else 0`、Web `or 0` 与 `adjust` 默认 `False` 未引用共享规格 | 复审逐行核对 | 改为 `HYPOTHESIS_FITTED_PARAMETER_DEFAULT`、`TIME_SERIES_EWMA_ADJUST_DEFAULT`（数值不变） | 见下方验收 |
+
+同类写法（`fitting.py`、`common.py` 上传解码、`root_solving.py`）不在统计页路径上，列入 L8b（五页统一错误显示）一并清理。
