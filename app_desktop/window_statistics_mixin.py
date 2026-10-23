@@ -1,18 +1,34 @@
 from __future__ import annotations
 
-import csv
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import replace
-from io import StringIO
 from pathlib import Path
 
 import mpmath as mp
 
-from data_extrapolation_latex_latest import _dual_msg, parse_uncertainty_format
-from datalab_core.jobs import ComputeJobRequest, JobMode, JobOptions
+from data_extrapolation_latex_latest import _dual_msg
 from datalab_core.results import ResultStatus
 from datalab_core.service_factory import create_core_session_service
+from datalab_core.statistics_workflow_requests import (
+    BootstrapStatisticsOptions,
+    GroupedStatisticsOptions,
+    HypothesisStatisticsOptions,
+    MatrixStatisticsOptions,
+    TimeSeriesStatisticsOptions,
+    build_bootstrap_statistics_requests,
+    build_grouped_statistics_request,
+    build_hypothesis_statistics_request,
+    build_matrix_statistics_request,
+    build_time_series_statistics_requests,
+)
+from datalab_core.statistics_table_input import (
+    statistics_column_names,
+    statistics_column_values,
+    statistics_first_column_name,
+    statistics_raw_table_preserving_cells,
+    statistics_time_series_parse_numeric_token,
+)
 from datalab_core.statistics import (
     build_multi_column_statistics_requests,
     build_statistics_result_snapshot,
@@ -74,12 +90,11 @@ def _statistics_values_from_source_rows(
     return values
 
 
-def _statistics_first_column_name(text: str, *, default: str = "") -> str:
-    for item in str(text or "").split(","):
-        column = item.strip()
-        if column:
-            return column
-    return default
+_statistics_first_column_name = statistics_first_column_name
+_statistics_column_names = statistics_column_names
+_statistics_column_values = statistics_column_values
+_statistics_raw_table_preserving_cells = statistics_raw_table_preserving_cells
+_statistics_time_series_parse_numeric_token = statistics_time_series_parse_numeric_token
 
 
 def _statistics_output_unit_from_snapshot(snapshot: Mapping[str, object], *keys: object) -> str:
@@ -96,10 +111,6 @@ def _statistics_output_unit_from_snapshot(snapshot: Mapping[str, object], *keys:
     return ""
 
 
-def _statistics_column_names(text: str) -> list[str]:
-    return [item.strip() for item in str(text or "").split(",") if item.strip()]
-
-
 def _statistics_value_unit_for_label(units: object, value_col: object) -> str:
     label = str(value_col or "").strip()
     if not isinstance(units, Mapping):
@@ -109,136 +120,6 @@ def _statistics_value_unit_for_label(units: object, value_col: object) -> str:
         if input_units.get(label):
             return input_units[label]
     return unit_annotation_text(units, "outputs", "mean") or unit_annotation_text(units, "outputs", "result")
-
-
-def _statistics_column_values(
-    headers: Sequence[str],
-    rows: Sequence[Sequence[object]],
-    column: str,
-) -> tuple[list[str], list[str]]:
-    if column not in headers:
-        raise ValueError(f"Statistics column not found: {column}")
-    index = list(headers).index(column)
-    values: list[str] = []
-    row_ids: list[str] = []
-    for row_index, row in enumerate(rows, 1):
-        values.append(str(row[index]))
-        row_ids.append(str(row_index))
-    return values, row_ids
-
-
-def _statistics_raw_table(text: str) -> tuple[list[str], list[list[str]]]:
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if len(lines) < 2:
-        raise ValueError(
-            _dual_msg(
-                "输入内容需要至少包含表头和一行数据。",
-                "Input must include a header and at least one data row.",
-            )
-        )
-    headers = lines[0].split()
-    if not headers:
-        raise ValueError(_dual_msg("表头至少需要一列。", "Header must contain at least one column."))
-    rows: list[list[str]] = []
-    for line_num, line in enumerate(lines[1:], 2):
-        parts = line.split()
-        if len(parts) != len(headers):
-            raise ValueError(
-                _dual_msg(
-                    f"第 {line_num} 行列数与表头不匹配（期望 {len(headers)} 列，实际 {len(parts)} 列）。",
-                    f"Column count mismatch on line {line_num} (expected {len(headers)}, got {len(parts)}).",
-                )
-            )
-        rows.append(parts)
-    return headers, rows
-
-
-def _statistics_raw_table_preserving_cells(text: str) -> tuple[list[str], list[list[str]]]:
-    lines = [line for line in text.splitlines() if line.strip()]
-    if len(lines) < 2:
-        raise ValueError(
-            _dual_msg(
-                "输入内容需要至少包含表头和一行数据。",
-                "Input must include a header and at least one data row.",
-            )
-        )
-    delimiter = next((candidate for candidate in ("\t", ",", ";") if candidate in lines[0]), "")
-    if not delimiter:
-        return _statistics_raw_table(text)
-
-    reader = csv.reader(StringIO("\n".join(lines)), delimiter=delimiter)
-    table = [[cell.strip() for cell in row] for row in reader]
-    if not table:
-        raise ValueError(_dual_msg("表头至少需要一列。", "Header must contain at least one column."))
-    headers = table[0]
-    if not headers or any(not header for header in headers):
-        raise ValueError(_dual_msg("表头不能包含空列名。", "Header cannot contain blank column names."))
-    rows: list[list[str]] = []
-    for line_num, row in enumerate(table[1:], 2):
-        if len(row) != len(headers):
-            raise ValueError(
-                _dual_msg(
-                    f"第 {line_num} 行列数与表头不匹配（期望 {len(headers)} 列，实际 {len(row)} 列）。",
-                    f"Column count mismatch on line {line_num} (expected {len(headers)}, got {len(row)}).",
-                )
-            )
-        rows.append(row)
-    if not rows:
-        raise ValueError(
-            _dual_msg(
-                "输入内容需要至少包含表头和一行数据。",
-                "Input must include a header and at least one data row.",
-            )
-        )
-    return headers, rows
-
-
-def _statistics_mpf_text(value: object, precision: int) -> str:
-    return mp.nstr(mp.mpf(value), max(16, int(precision)))
-
-
-def _statistics_time_series_parse_numeric_token(token: str, *, lang: str, precision: int, line_num: int) -> str:
-    try:
-        uncertain = parse_uncertainty_format(token, lang=lang, precision=precision)
-    except (ValueError, TypeError, AttributeError) as exc:
-        raise ValueError(
-            _dual_msg(
-                f"第 {line_num} 行存在无法解析的数字: {token} ({exc})",
-                f"Cannot parse value on line {line_num}: {token} ({exc})",
-            )
-        ) from exc
-    try:
-        embedded_uncertainty = mp.mpf(uncertain.uncertainty)
-    except Exception as exc:
-        raise ValueError(
-            _dual_msg(
-                f"第 {line_num} 行包含无效不确定度: {token} ({exc})",
-                f"Invalid uncertainty on line {line_num}: {token} ({exc})",
-            )
-        ) from exc
-    if not mp.isfinite(embedded_uncertainty):
-        raise ValueError(
-            _dual_msg(
-                f"第 {line_num} 行包含非有限不确定度: {token}",
-                f"Line {line_num} contains non-finite uncertainty: {token}",
-            )
-        )
-    if embedded_uncertainty != 0:
-        raise ValueError(
-            _dual_msg(
-                f"第 {line_num} 行包含不支持的内嵌不确定度: {token}。时间序列目前仅支持显式不确定度列。",
-                f"Line {line_num} contains unsupported embedded uncertainty: {token}. Time-series currently requires explicit sigma columns.",
-            )
-        )
-    try:
-        return _statistics_mpf_text(uncertain.value, precision)
-    except Exception as exc:
-        raise ValueError(
-            _dual_msg(
-                f"第 {line_num} 行包含无效数字: {exc}",
-                f"Invalid numeric value on line {line_num}: {exc}",
-            )
-        ) from exc
 
 
 class WindowStatisticsMixin:
@@ -485,53 +366,24 @@ class WindowStatisticsMixin:
         output_path: str,
         sigma_col: str,
     ) -> StatisticsWorkflowJob:
-        source_text = self._statistics_source_text()
-        headers, raw_rows = _statistics_raw_table_preserving_cells(source_text)
-        value_columns = _statistics_column_names(value_columns_text)
-        if not value_columns:
-            raise ValueError(_dual_msg("请指定至少一个数值列。", "Please specify at least one value column."))
-        group_column = (
-            self.stats_group_column_edit.text().strip()
-            if hasattr(self, "stats_group_column_edit")
-            else ""
+        headers, raw_rows = _statistics_raw_table_preserving_cells(self._statistics_source_text())
+        units = self._collect_statistics_units_config()
+        options = GroupedStatisticsOptions(
+            group_column=self.stats_group_column_edit.text().strip() if hasattr(self, "stats_group_column_edit") else "",
+            sigma_column=sigma_col or None,
+            stats_mode=str(self.stats_mode_combo.currentData() or "mean"),
+            use_sample=bool(self.stats_sample_checkbox.isChecked()) if hasattr(self, "stats_sample_checkbox") else True,
+            use_weighted_variance=bool(self.stats_weight_variance_checkbox.isChecked()) if hasattr(self, "stats_weight_variance_checkbox") else False,
+            trim_fraction=self.stats_trim_fraction_edit.text() if hasattr(self, "stats_trim_fraction_edit") else None,
+            precision_digits=precision,
+            uncertainty_digits=self._uncertainty_digits_value(),
+            parallel=self._parallel_options_mapping(),
         )
-        if not group_column:
-            raise ValueError(_dual_msg("请指定分组列。", "Please specify the group column."))
-        stats_units_config = self._collect_statistics_units_config()
-        inputs: dict[str, object] = {
-            "workflow_mode": GROUPED_WORKFLOW_MODE,
-            "headers": tuple(headers),
-            "rows": tuple(tuple(row) for row in raw_rows),
-            "group_column": group_column,
-            "value_columns": tuple(value_columns),
-            "sigma_column": sigma_col if sigma_col else None,
-            "stats_mode": str(self.stats_mode_combo.currentData() or "mean"),
-            "use_sample": bool(self.stats_sample_checkbox.isChecked())
-            if hasattr(self, "stats_sample_checkbox")
-            else True,
-            "use_weighted_variance": bool(self.stats_weight_variance_checkbox.isChecked())
-            if hasattr(self, "stats_weight_variance_checkbox")
-            else False,
-            "trim_fraction": self.stats_trim_fraction_edit.text()
-            if hasattr(self, "stats_trim_fraction_edit")
-            else None,
-            "source_row_ids": tuple(str(index) for index in range(1, len(raw_rows) + 1)),
-        }
-        if stats_units_config is not None:
-            inputs["units"] = stats_units_config
-        request = ComputeJobRequest(
-            mode=JobMode.STATISTICS,
-            inputs=inputs,
-            options=JobOptions(
-                precision_digits=precision,
-                uncertainty_digits=self._uncertainty_digits_value(),
-                parallel=self._parallel_options_mapping(),
-            ),
-            request_id="desktop-statistics-grouped",
+        plan = build_grouped_statistics_request(
+            headers=headers, rows=raw_rows, value_columns=value_columns_text, options=options,
+            precision_digits=precision, uncertainty_digits=self._uncertainty_digits_value(), units=units,
         )
-        return StatisticsWorkflowJob(
-            GROUPED_WORKFLOW_MODE, (request,), "Grouped statistics failed.", precision, generate_latex, output_path
-        )
+        return StatisticsWorkflowJob(plan.workflow_mode, plan.requests, "Grouped statistics failed.", precision, generate_latex, output_path)
 
     def _show_statistics_grouped_result(self, job: StatisticsWorkflowJob, payloads: list[dict[str, object]]) -> None:
         payload = payloads[0]
@@ -593,48 +445,19 @@ class WindowStatisticsMixin:
         generate_latex: bool,
         output_path: str,
     ) -> StatisticsWorkflowJob:
-        source_text = self._statistics_source_text()
-        headers, raw_rows = _statistics_raw_table_preserving_cells(source_text)
-        value_columns = _statistics_column_names(value_columns_text)
-        if len(value_columns) < 2:
-            raise ValueError(
-                _dual_msg(
-                    "协方差/相关矩阵需要至少两个数值列。",
-                    "Covariance/correlation matrix requires at least two value columns.",
-                )
-            )
-        missing_policy = (
-            str(self.stats_matrix_missing_policy_combo.currentData() or "listwise")
-            if hasattr(self, "stats_matrix_missing_policy_combo")
-            else "listwise"
+        headers, raw_rows = _statistics_raw_table_preserving_cells(self._statistics_source_text())
+        options = MatrixStatisticsOptions(
+            missing_policy=str(self.stats_matrix_missing_policy_combo.currentData() or "listwise") if hasattr(self, "stats_matrix_missing_policy_combo") else "listwise",
+            use_sample=bool(self.stats_sample_checkbox.isChecked()) if hasattr(self, "stats_sample_checkbox") else True,
+            precision_digits=precision,
+            uncertainty_digits=self._uncertainty_digits_value(),
+            parallel=self._parallel_options_mapping(),
         )
-        stats_units_config = self._collect_statistics_units_config()
-        inputs: dict[str, object] = {
-            "workflow_mode": MATRIX_WORKFLOW_MODE,
-            "headers": tuple(headers),
-            "rows": tuple(tuple(row) for row in raw_rows),
-            "value_columns": tuple(value_columns),
-            "missing_policy": missing_policy,
-            "use_sample": bool(self.stats_sample_checkbox.isChecked())
-            if hasattr(self, "stats_sample_checkbox")
-            else True,
-            "source_row_ids": tuple(str(index) for index in range(1, len(raw_rows) + 1)),
-        }
-        if stats_units_config is not None:
-            inputs["units"] = stats_units_config
-        request = ComputeJobRequest(
-            mode=JobMode.STATISTICS,
-            inputs=inputs,
-            options=JobOptions(
-                precision_digits=precision,
-                uncertainty_digits=self._uncertainty_digits_value(),
-                parallel=self._parallel_options_mapping(),
-            ),
-            request_id="desktop-statistics-matrix",
+        plan = build_matrix_statistics_request(
+            headers=headers, rows=raw_rows, value_columns=value_columns_text, options=options,
+            precision_digits=precision, uncertainty_digits=self._uncertainty_digits_value(), units=self._collect_statistics_units_config(),
         )
-        return StatisticsWorkflowJob(
-            MATRIX_WORKFLOW_MODE, (request,), "Covariance/correlation matrix failed.", precision, generate_latex, output_path
-        )
+        return StatisticsWorkflowJob(plan.workflow_mode, plan.requests, "Covariance/correlation matrix failed.", precision, generate_latex, output_path)
 
     def _show_statistics_matrix_result(self, job: StatisticsWorkflowJob, payloads: list[dict[str, object]]) -> None:
         payload = payloads[0]
@@ -772,153 +595,31 @@ class WindowStatisticsMixin:
         generate_latex: bool,
         output_path: str,
     ) -> StatisticsWorkflowJob:
-        source_text = self._statistics_source_text()
-        headers, raw_rows = _statistics_raw_table_preserving_cells(source_text)
+        headers, raw_rows = _statistics_raw_table_preserving_cells(self._statistics_source_text())
         value_columns = _statistics_column_names(value_columns_text)
-        if not value_columns:
-            raise ValueError(_dual_msg("请指定至少一个数值列。", "Please specify at least one value column."))
-        header_index = {header: index for index, header in enumerate(headers)}
-        missing_columns = [column for column in value_columns if column not in header_index]
-        if missing_columns:
-            raise ValueError(
-                _dual_msg(
-                    f"找不到时间序列数值列: {', '.join(missing_columns)}",
-                    f"Time-series value column(s) not found: {', '.join(missing_columns)}",
-                )
-            )
-        method = (
-            str(self.stats_time_series_method_combo.currentData() or "rolling_mean")
-            if hasattr(self, "stats_time_series_method_combo")
-            else "rolling_mean"
-        )
+        method = str(self.stats_time_series_method_combo.currentData() or "rolling_mean") if hasattr(self, "stats_time_series_method_combo") else "rolling_mean"
         sigma_columns = self._statistics_time_series_sigma_columns(value_columns) if method == "rolling_mean" else {}
-        missing_sigma_columns = [column for column in sigma_columns.values() if column not in header_index]
-        if missing_sigma_columns:
-            raise ValueError(
-                _dual_msg(
-                    f"找不到时间序列不确定度列: {', '.join(missing_sigma_columns)}",
-                    f"Time-series sigma column(s) not found: {', '.join(missing_sigma_columns)}",
-                )
-            )
-        time_column = (
-            self.stats_time_series_time_column_edit.text().strip()
-            if hasattr(self, "stats_time_series_time_column_edit")
-            else ""
+        options = TimeSeriesStatisticsOptions(
+            series_method=method,
+            time_column=self.stats_time_series_time_column_edit.text().strip() if hasattr(self, "stats_time_series_time_column_edit") else "",
+            sigma_columns=tuple(sigma_columns.get(column, "") for column in value_columns),
+            window_size=int(self.stats_time_series_window_size_spin.value()) if hasattr(self, "stats_time_series_window_size_spin") else 3,
+            min_periods=int(self.stats_time_series_min_periods_spin.value()) if hasattr(self, "stats_time_series_min_periods_spin") else 3,
+            alignment=str(self.stats_time_series_alignment_combo.currentData() or "right") if hasattr(self, "stats_time_series_alignment_combo") else "right",
+            denominator=str(self.stats_time_series_denominator_combo.currentData() or "sample") if hasattr(self, "stats_time_series_denominator_combo") else "sample",
+            ewma_parameter=str(self.stats_time_series_ewma_parameter_combo.currentData() or "alpha") if hasattr(self, "stats_time_series_ewma_parameter_combo") else "alpha",
+            ewma_value=(self.stats_time_series_ewma_value_edit.text().strip() if hasattr(self, "stats_time_series_ewma_value_edit") else "") or "0.5",
+            adjust=bool(self.stats_time_series_ewma_adjust_checkbox.isChecked()) if hasattr(self, "stats_time_series_ewma_adjust_checkbox") else False,
+            precision_digits=precision,
+            uncertainty_digits=self._uncertainty_digits_value(),
+            parallel=self._parallel_options_mapping(),
         )
-        if time_column and time_column not in header_index:
-            raise ValueError(
-                _dual_msg(
-                    f"找不到时间/索引列: {time_column}",
-                    f"Time/index column not found: {time_column}",
-                )
-            )
-        lang = "en" if self._is_en() else "zh"
-        source_row_ids = [str(index) for index in range(1, len(raw_rows) + 1)]
-        time_labels = [row[header_index[time_column]] for row in raw_rows] if time_column else []
-        requests: list[ComputeJobRequest] = []
-        stats_units_config = self._collect_statistics_units_config()
-        for column_index, value_column in enumerate(value_columns, 1):
-            value_index = header_index[value_column]
-            values = [
-                _statistics_time_series_parse_numeric_token(
-                    row[value_index],
-                    lang=lang,
-                    precision=precision,
-                    line_num=row_index,
-                )
-                for row_index, row in enumerate(raw_rows, 2)
-            ]
-            inputs: dict[str, object] = {
-                "workflow_mode": TIME_SERIES_WORKFLOW_MODE,
-                "series_method": method,
-                "values": tuple(values),
-                "source_row_ids": tuple(source_row_ids),
-                "value_column": value_column,
-                "column_index": column_index,
-                "time_column": time_column,
-            }
-            if stats_units_config is not None:
-                inputs["units"] = stats_units_config
-            if time_labels:
-                inputs["time_labels"] = tuple(time_labels)
-            sigma_column = sigma_columns.get(value_column)
-            if sigma_column:
-                sigma_index = header_index[sigma_column]
-                sigmas: list[str] = []
-                for row_index, row in enumerate(raw_rows, 2):
-                    sigma_text = _statistics_time_series_parse_numeric_token(
-                        row[sigma_index],
-                        lang=lang,
-                        precision=precision,
-                        line_num=row_index,
-                    )
-                    sigma_value = mp.mpf(sigma_text)
-                    if sigma_value < 0:
-                        raise ValueError(
-                            _dual_msg(
-                                f"第 {row_index} 行包含负不确定度: {row[sigma_index]}",
-                                f"Negative uncertainty on line {row_index}: {row[sigma_index]}",
-                            )
-                        )
-                    sigmas.append(sigma_text)
-                inputs["sigmas"] = tuple(sigmas)
-                inputs["sigma_column"] = sigma_column
-            if method == "ewma":
-                parameter = (
-                    str(self.stats_time_series_ewma_parameter_combo.currentData() or "alpha")
-                    if hasattr(self, "stats_time_series_ewma_parameter_combo")
-                    else "alpha"
-                )
-                parameter_value = (
-                    self.stats_time_series_ewma_value_edit.text().strip()
-                    if hasattr(self, "stats_time_series_ewma_value_edit")
-                    else ""
-                )
-                inputs[parameter] = parameter_value or ("0.5" if parameter == "alpha" else "3")
-                inputs["adjust"] = (
-                    bool(self.stats_time_series_ewma_adjust_checkbox.isChecked())
-                    if hasattr(self, "stats_time_series_ewma_adjust_checkbox")
-                    else False
-                )
-            else:
-                window_size = (
-                    int(self.stats_time_series_window_size_spin.value())
-                    if hasattr(self, "stats_time_series_window_size_spin")
-                    else 3
-                )
-                min_periods = (
-                    int(self.stats_time_series_min_periods_spin.value())
-                    if hasattr(self, "stats_time_series_min_periods_spin")
-                    else window_size
-                )
-                inputs["window_size"] = window_size
-                inputs["min_periods"] = min_periods
-                inputs["alignment"] = (
-                    str(self.stats_time_series_alignment_combo.currentData() or "right")
-                    if hasattr(self, "stats_time_series_alignment_combo")
-                    else "right"
-                )
-                if method == "rolling_std":
-                    inputs["denominator"] = (
-                        str(self.stats_time_series_denominator_combo.currentData() or "sample")
-                        if hasattr(self, "stats_time_series_denominator_combo")
-                        else "sample"
-                    )
-            requests.append(
-                ComputeJobRequest(
-                    mode=JobMode.STATISTICS,
-                    inputs=inputs,
-                    options=JobOptions(
-                        precision_digits=precision,
-                        uncertainty_digits=self._uncertainty_digits_value(),
-                        parallel=self._parallel_options_mapping(),
-                    ),
-                    request_id=f"desktop-statistics-time-series-c{column_index}",
-                )
-            )
-        return StatisticsWorkflowJob(
-            TIME_SERIES_WORKFLOW_MODE, tuple(requests), "Time-series statistics failed.", precision, generate_latex, output_path
+        plan = build_time_series_statistics_requests(
+            headers=headers, rows=raw_rows, value_columns=value_columns, options=options,
+            precision_digits=precision, uncertainty_digits=self._uncertainty_digits_value(), units=self._collect_statistics_units_config(),
+            lang="en" if self._is_en() else "zh",
         )
+        return StatisticsWorkflowJob(plan.workflow_mode, plan.requests, "Time-series statistics failed.", precision, generate_latex, output_path)
 
     def _show_statistics_time_series_result(self, job: StatisticsWorkflowJob, payloads: list[dict[str, object]]) -> None:
         precision, generate_latex, output_path = job.precision, job.generate_latex, job.output_path
@@ -1104,92 +805,27 @@ class WindowStatisticsMixin:
         generate_latex: bool,
         output_path: str,
     ) -> StatisticsWorkflowJob:
-        value_column = _statistics_first_column_name(
-            self.stats_value_column_edit.text() if hasattr(self, "stats_value_column_edit") else "",
-            default="A",
+        value_column = _statistics_first_column_name(self.stats_value_column_edit.text() if hasattr(self, "stats_value_column_edit") else "", default="A")
+        test_kind = str(self.stats_hypothesis_test_combo.currentData() or "one_sample_t") if hasattr(self, "stats_hypothesis_test_combo") else "one_sample_t"
+        second_column = _statistics_first_column_name(self.stats_hypothesis_b_column_edit.text() if hasattr(self, "stats_hypothesis_b_column_edit") else "", default="B")
+        options = HypothesisStatisticsOptions(
+            value_column=value_column,
+            test_kind=test_kind,
+            second_column=second_column,
+            null_parameter=(self.stats_hypothesis_null_edit.text().strip() if hasattr(self, "stats_hypothesis_null_edit") else "") or "0",
+            alternative=str(self.stats_hypothesis_alternative_combo.currentData() or "two_sided") if hasattr(self, "stats_hypothesis_alternative_combo") else "two_sided",
+            alpha=(self.stats_hypothesis_alpha_edit.text().strip() if hasattr(self, "stats_hypothesis_alpha_edit") else "") or "0.05",
+            expected_source=str(self.stats_hypothesis_expected_source_combo.currentData() or "counts") if hasattr(self, "stats_hypothesis_expected_source_combo") else "counts",
+            fitted_parameter_count=int(self.stats_hypothesis_fitted_parameters_spin.value()) if hasattr(self, "stats_hypothesis_fitted_parameters_spin") else 0,
+            precision_digits=precision,
+            uncertainty_digits=self._uncertainty_digits_value(),
+            parallel=self._parallel_options_mapping(),
         )
-        values, source_row_ids = _statistics_column_values(headers, rows, value_column)
-        test_kind = (
-            str(self.stats_hypothesis_test_combo.currentData() or "one_sample_t")
-            if hasattr(self, "stats_hypothesis_test_combo")
-            else "one_sample_t"
+        plan = build_hypothesis_statistics_request(
+            headers=headers, rows=rows, options=options,
+            precision_digits=precision, uncertainty_digits=self._uncertainty_digits_value(), units=self._collect_statistics_units_config(),
         )
-        alternative = (
-            str(self.stats_hypothesis_alternative_combo.currentData() or "two_sided")
-            if hasattr(self, "stats_hypothesis_alternative_combo")
-            else "two_sided"
-        )
-        alpha_text = self.stats_hypothesis_alpha_edit.text().strip() if hasattr(self, "stats_hypothesis_alpha_edit") else ""
-        null_text = self.stats_hypothesis_null_edit.text().strip() if hasattr(self, "stats_hypothesis_null_edit") else ""
-        inputs: dict[str, object] = {
-            "workflow_mode": "hypothesis_tests",
-            "test_kind": test_kind,
-            "values": tuple(values),
-            "source_row_ids": tuple(source_row_ids),
-            "value_column": value_column,
-            "alpha": alpha_text or "0.05",
-        }
-        stats_units_config = self._collect_statistics_units_config()
-        if stats_units_config is not None:
-            inputs["units"] = stats_units_config
-        if test_kind != "chi_square_gof":
-            inputs["alternative"] = alternative
-        if test_kind == "one_sample_t":
-            inputs["mu0"] = null_text or "0"
-        elif test_kind == "sign_test":
-            inputs["m0"] = null_text or "0"
-            inputs["sign_mode"] = "one_sample"
-        elif test_kind in {"paired_t", "welch_t"}:
-            inputs["delta0"] = null_text or "0"
-            second_column = _statistics_first_column_name(
-                self.stats_hypothesis_b_column_edit.text()
-                if hasattr(self, "stats_hypothesis_b_column_edit")
-                else "",
-                default="B",
-            )
-            second_values, second_source_row_ids = _statistics_column_values(headers, rows, second_column)
-            inputs["value_column_b"] = second_column
-            inputs["source_row_ids_b"] = tuple(second_source_row_ids)
-            if test_kind == "paired_t":
-                inputs["paired_values"] = tuple(second_values)
-            else:
-                inputs["values_b"] = tuple(second_values)
-        elif test_kind == "chi_square_gof":
-            second_column = _statistics_first_column_name(
-                self.stats_hypothesis_b_column_edit.text()
-                if hasattr(self, "stats_hypothesis_b_column_edit")
-                else "",
-                default="B",
-            )
-            expected_values, _expected_source_row_ids = _statistics_column_values(headers, rows, second_column)
-            expected_source = (
-                str(self.stats_hypothesis_expected_source_combo.currentData() or "counts")
-                if hasattr(self, "stats_hypothesis_expected_source_combo")
-                else "counts"
-            )
-            inputs["expected_column"] = second_column
-            inputs["fitted_parameter_count"] = (
-                int(self.stats_hypothesis_fitted_parameters_spin.value())
-                if hasattr(self, "stats_hypothesis_fitted_parameters_spin")
-                else 0
-            )
-            if expected_source == "probabilities":
-                inputs["expected_probabilities"] = tuple(expected_values)
-            else:
-                inputs["expected_counts"] = tuple(expected_values)
-        request = ComputeJobRequest(
-            mode=JobMode.STATISTICS,
-            inputs=inputs,
-            options=JobOptions(
-                precision_digits=precision,
-                uncertainty_digits=self._uncertainty_digits_value(),
-                parallel=self._parallel_options_mapping(),
-            ),
-            request_id="desktop-statistics-hypothesis",
-        )
-        return StatisticsWorkflowJob(
-            "hypothesis_tests", (request,), "Hypothesis test failed.", precision, generate_latex, output_path
-        )
+        return StatisticsWorkflowJob(plan.workflow_mode, plan.requests, "Hypothesis test failed.", precision, generate_latex, output_path)
 
     def _show_statistics_hypothesis_result(self, job: StatisticsWorkflowJob, payloads: list[dict[str, object]]) -> None:
         payload = payloads[0]
@@ -1244,70 +880,25 @@ class WindowStatisticsMixin:
         generate_latex: bool,
         output_path: str,
     ) -> StatisticsWorkflowJob:
-        column_groups = build_multi_column_statistics_requests(
-            headers=headers,
-            rows=rows,
-            sigma_rows=sigma_rows,
-            value_columns=value_columns_text,
-            sigma_col=None,
-            stats_mode="mean",
-            use_sample=self.stats_sample_checkbox.isChecked(),
-            use_weighted_variance=False,
-            trim_fraction=None,
+        target = str(self.stats_bootstrap_target_combo.currentData() or "mean") if hasattr(self, "stats_bootstrap_target_combo") else "mean"
+        seed_text = self.stats_bootstrap_seed_edit.text().strip() if hasattr(self, "stats_bootstrap_seed_edit") else ""
+        options = BootstrapStatisticsOptions(
+            target_statistic=target,
+            confidence_level="0.95",
+            resample_count=int(self.stats_bootstrap_resamples_spin.value()) if hasattr(self, "stats_bootstrap_resamples_spin") else 2000,
+            seed=int(seed_text) if seed_text else None,
+            sample_mode="sample" if self.stats_sample_checkbox.isChecked() else "population",
+            trim_fraction=self.stats_trim_fraction_edit.text().strip() if hasattr(self, "stats_trim_fraction_edit") else None,
             precision_digits=precision,
             uncertainty_digits=self._uncertainty_digits_value(),
+            parallel=self._parallel_options_mapping(),
+        )
+        plan = build_bootstrap_statistics_requests(
+            headers=headers, rows=rows, sigma_rows=sigma_rows, value_columns=value_columns_text, options=options,
+            precision_digits=precision, uncertainty_digits=self._uncertainty_digits_value(), units=self._collect_statistics_units_config(),
             request_id_prefix="desktop-statistics-bootstrap",
         )
-        target = (
-            str(self.stats_bootstrap_target_combo.currentData() or "mean")
-            if hasattr(self, "stats_bootstrap_target_combo")
-            else "mean"
-        )
-        resample_count = (
-            int(self.stats_bootstrap_resamples_spin.value())
-            if hasattr(self, "stats_bootstrap_resamples_spin")
-            else 2000
-        )
-        seed_text = self.stats_bootstrap_seed_edit.text().strip() if hasattr(self, "stats_bootstrap_seed_edit") else ""
-        seed: int | None = int(seed_text) if seed_text else None
-        trim_fraction = self.stats_trim_fraction_edit.text().strip() if hasattr(self, "stats_trim_fraction_edit") else ""
-        sample_mode = "sample" if self.stats_sample_checkbox.isChecked() else "population"
-        stats_units_config = self._collect_statistics_units_config()
-        requests: list[ComputeJobRequest] = []
-        for column_group in column_groups:
-            for core_batch in column_group.batches:
-                inputs: dict[str, object] = {
-                    "workflow_mode": "bootstrap_confidence_intervals",
-                    "values": tuple(core_batch.request.inputs["values"]),
-                    "source_row_ids": tuple(core_batch.source_row_ids),
-                    "value_column": column_group.value_col,
-                    "column_index": column_group.column_index,
-                    "target_statistic": target,
-                    "confidence_level": "0.95",
-                    "resample_count": resample_count,
-                    "sample_mode": sample_mode,
-                }
-                if stats_units_config is not None:
-                    inputs["units"] = stats_units_config
-                if seed is not None:
-                    inputs["seed"] = seed
-                if target == "trimmed_mean" and trim_fraction:
-                    inputs["trim_fraction"] = trim_fraction
-                requests.append(
-                    ComputeJobRequest(
-                        mode=JobMode.STATISTICS,
-                        inputs=inputs,
-                        options=JobOptions(
-                            precision_digits=precision,
-                            uncertainty_digits=self._uncertainty_digits_value(),
-                            parallel=self._parallel_options_mapping(),
-                        ),
-                        request_id=f"desktop-statistics-bootstrap-c{column_group.column_index}-b{core_batch.index}",
-                    )
-                )
-        return StatisticsWorkflowJob(
-            "bootstrap_confidence_intervals", tuple(requests), "Bootstrap statistics failed.", precision, generate_latex, output_path
-        )
+        return StatisticsWorkflowJob(plan.workflow_mode, plan.requests, "Bootstrap statistics failed.", precision, generate_latex, output_path)
 
     def _show_statistics_bootstrap_result(self, job: StatisticsWorkflowJob, payloads: list[dict[str, object]]) -> None:
         precision, generate_latex, output_path = job.precision, job.generate_latex, job.output_path

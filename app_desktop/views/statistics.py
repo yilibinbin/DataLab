@@ -17,6 +17,18 @@ from app_desktop.ui_schema_binder import bind_choices, bind_field
 from app_desktop.ui_schema_runtime import register_schema_text_refresh
 from app_desktop.views import helpers as view_helpers
 from shared.ui_schema import ChoiceSpec, FormFieldSpec, LocalizedText
+from shared.statistics_workflow_specs import (
+    BOOTSTRAP_RESAMPLE_DEFAULT, BOOTSTRAP_RESAMPLE_MAX, BOOTSTRAP_RESAMPLE_MIN,
+    BOOTSTRAP_TARGET_CHOICES, HYPOTHESIS_ALTERNATIVE_CHOICES,
+    HYPOTHESIS_EXPECTED_SOURCE_CHOICES, HYPOTHESIS_FITTED_PARAMETER_DEFAULT,
+    HYPOTHESIS_FITTED_PARAMETER_MAX, HYPOTHESIS_FITTED_PARAMETER_MIN,
+    HYPOTHESIS_TEST_CHOICES, MATRIX_MISSING_POLICY_CHOICES, STATISTICS_MODE_CHOICES,
+    STATISTICS_WORKFLOW_CHOICES, TIME_SERIES_ALIGNMENT_CHOICES,
+    TIME_SERIES_DENOMINATOR_CHOICES, TIME_SERIES_EWMA_PARAMETER_CHOICES,
+    TIME_SERIES_EWMA_ADJUST_DEFAULT, TIME_SERIES_EWMA_VALUE_DEFAULT, TIME_SERIES_METHOD_CHOICES,
+    TIME_SERIES_MIN_PERIODS_DEFAULT, TIME_SERIES_WINDOW_DEFAULT,
+    TIME_SERIES_WINDOW_MAX, TIME_SERIES_WINDOW_MIN,
+)
 
 
 def build_statistics_mode_view(owner: Any) -> QGroupBox:
@@ -41,14 +53,7 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     stats_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
     stats_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
     owner.stats_workflow_combo = QComboBox()
-    workflow_items = [
-        ("常规统计", "Standard statistics", "standard"),
-        ("协方差/相关矩阵", "Covariance/correlation matrix", "covariance_correlation"),
-        ("分组统计", "Grouped statistics", "grouped_statistics"),
-        ("Bootstrap 置信区间", "Bootstrap confidence intervals", "bootstrap_confidence_intervals"),
-        ("假设检验", "Hypothesis tests", "hypothesis_tests"),
-        ("时间序列/滚动统计", "Time-series / rolling", "time_series_rolling"),
-    ]
+    workflow_items = list(STATISTICS_WORKFLOW_CHOICES)
     for zh, _en, data in workflow_items:
         owner.stats_workflow_combo.addItem(zh, data)
     owner._register_combo(owner.stats_workflow_combo, workflow_items)
@@ -74,11 +79,7 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     stats_layout.addRow(lbl_stats_sigma, owner.stats_sigma_column_edit)
 
     owner.stats_mode_combo = QComboBox()
-    stats_items = [
-        ("算术平均", "Arithmetic mean", "mean"),
-        ("描述统计", "Descriptive statistics", "descriptive"),
-        ("加权平均（σ 加权）", "Weighted mean (σ)", "weighted_sigma"),
-    ]
+    stats_items = list(STATISTICS_MODE_CHOICES)
     for zh, _en, data in stats_items:
         owner.stats_mode_combo.addItem(zh, data)
     owner._register_combo(owner.stats_mode_combo, stats_items)
@@ -88,13 +89,7 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     stats_layout.addRow(lbl_stats_type, owner.stats_mode_combo)
 
     owner.stats_bootstrap_target_combo = QComboBox()
-    bootstrap_target_items = [
-        ("均值", "Mean", "mean"),
-        ("中位数", "Median", "median"),
-        ("修剪均值", "Trimmed mean", "trimmed_mean"),
-        ("标准差", "Standard deviation", "std"),
-        ("方差", "Variance", "variance"),
-    ]
+    bootstrap_target_items = list(BOOTSTRAP_TARGET_CHOICES)
     for zh, _en, data in bootstrap_target_items:
         owner.stats_bootstrap_target_combo.addItem(zh, data)
     owner._register_combo(owner.stats_bootstrap_target_combo, bootstrap_target_items)
@@ -111,8 +106,8 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     stats_layout.addRow(lbl_bootstrap_confidence, owner.stats_bootstrap_confidence_edit)
 
     owner.stats_bootstrap_resamples_spin = QSpinBox()
-    owner.stats_bootstrap_resamples_spin.setRange(100, 100000)
-    owner.stats_bootstrap_resamples_spin.setValue(2000)
+    owner.stats_bootstrap_resamples_spin.setRange(BOOTSTRAP_RESAMPLE_MIN, BOOTSTRAP_RESAMPLE_MAX)
+    owner.stats_bootstrap_resamples_spin.setValue(BOOTSTRAP_RESAMPLE_DEFAULT)
     lbl_bootstrap_resamples = QLabel("重采样次数：")
     owner._register_text(lbl_bootstrap_resamples, "重采样次数：", "Resamples:")
     owner.stats_bootstrap_resamples_label = lbl_bootstrap_resamples
@@ -125,13 +120,7 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     stats_layout.addRow(lbl_bootstrap_seed, owner.stats_bootstrap_seed_edit)
 
     owner.stats_hypothesis_test_combo = QComboBox()
-    hypothesis_test_items = [
-        ("单样本 t 检验", "One-sample t-test", "one_sample_t"),
-        ("配对 t 检验", "Paired t-test", "paired_t"),
-        ("Welch t 检验", "Welch t-test", "welch_t"),
-        ("精确符号检验", "Exact sign test", "sign_test"),
-        ("卡方拟合优度", "Chi-square goodness-of-fit", "chi_square_gof"),
-    ]
+    hypothesis_test_items = list(HYPOTHESIS_TEST_CHOICES)
     for zh, _en, data in hypothesis_test_items:
         owner.stats_hypothesis_test_combo.addItem(zh, data)
     owner._register_combo(owner.stats_hypothesis_test_combo, hypothesis_test_items)
@@ -153,11 +142,7 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     stats_layout.addRow(lbl_hypothesis_null, owner.stats_hypothesis_null_edit)
 
     owner.stats_hypothesis_alternative_combo = QComboBox()
-    hypothesis_alternative_items = [
-        ("双侧", "Two-sided", "two_sided"),
-        ("小于", "Less", "less"),
-        ("大于", "Greater", "greater"),
-    ]
+    hypothesis_alternative_items = list(HYPOTHESIS_ALTERNATIVE_CHOICES)
     for zh, _en, data in hypothesis_alternative_items:
         owner.stats_hypothesis_alternative_combo.addItem(zh, data)
     owner._register_combo(owner.stats_hypothesis_alternative_combo, hypothesis_alternative_items)
@@ -173,10 +158,7 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     stats_layout.addRow(lbl_hypothesis_alpha, owner.stats_hypothesis_alpha_edit)
 
     owner.stats_hypothesis_expected_source_combo = QComboBox()
-    hypothesis_expected_source_items = [
-        ("期望计数", "Expected counts", "counts"),
-        ("期望概率", "Expected probabilities", "probabilities"),
-    ]
+    hypothesis_expected_source_items = list(HYPOTHESIS_EXPECTED_SOURCE_CHOICES)
     for zh, _en, data in hypothesis_expected_source_items:
         owner.stats_hypothesis_expected_source_combo.addItem(zh, data)
     owner._register_combo(owner.stats_hypothesis_expected_source_combo, hypothesis_expected_source_items)
@@ -186,20 +168,15 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     stats_layout.addRow(lbl_hypothesis_expected_source, owner.stats_hypothesis_expected_source_combo)
 
     owner.stats_hypothesis_fitted_parameters_spin = QSpinBox()
-    owner.stats_hypothesis_fitted_parameters_spin.setRange(0, 100)
-    owner.stats_hypothesis_fitted_parameters_spin.setValue(0)
+    owner.stats_hypothesis_fitted_parameters_spin.setRange(HYPOTHESIS_FITTED_PARAMETER_MIN, HYPOTHESIS_FITTED_PARAMETER_MAX)
+    owner.stats_hypothesis_fitted_parameters_spin.setValue(HYPOTHESIS_FITTED_PARAMETER_DEFAULT)
     lbl_hypothesis_fitted_parameters = QLabel("拟合参数数：")
     owner._register_text(lbl_hypothesis_fitted_parameters, "拟合参数数：", "Fitted parameters:")
     owner.stats_hypothesis_fitted_parameters_label = lbl_hypothesis_fitted_parameters
     stats_layout.addRow(lbl_hypothesis_fitted_parameters, owner.stats_hypothesis_fitted_parameters_spin)
 
     owner.stats_time_series_method_combo = QComboBox()
-    time_series_method_items = [
-        ("滚动均值", "Rolling mean", "rolling_mean"),
-        ("滚动中位数", "Rolling median", "rolling_median"),
-        ("滚动标准差", "Rolling standard deviation", "rolling_std"),
-        ("指数加权移动平均", "EWMA", "ewma"),
-    ]
+    time_series_method_items = list(TIME_SERIES_METHOD_CHOICES)
     for zh, _en, data in time_series_method_items:
         owner.stats_time_series_method_combo.addItem(zh, data)
     owner._register_combo(owner.stats_time_series_method_combo, time_series_method_items)
@@ -215,26 +192,23 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     stats_layout.addRow(lbl_time_series_time_column, owner.stats_time_series_time_column_edit)
 
     owner.stats_time_series_window_size_spin = QSpinBox()
-    owner.stats_time_series_window_size_spin.setRange(1, 100000)
-    owner.stats_time_series_window_size_spin.setValue(3)
+    owner.stats_time_series_window_size_spin.setRange(TIME_SERIES_WINDOW_MIN, TIME_SERIES_WINDOW_MAX)
+    owner.stats_time_series_window_size_spin.setValue(TIME_SERIES_WINDOW_DEFAULT)
     lbl_time_series_window_size = QLabel("窗口大小：")
     owner._register_text(lbl_time_series_window_size, "窗口大小：", "Window size:")
     owner.stats_time_series_window_size_label = lbl_time_series_window_size
     stats_layout.addRow(lbl_time_series_window_size, owner.stats_time_series_window_size_spin)
 
     owner.stats_time_series_min_periods_spin = QSpinBox()
-    owner.stats_time_series_min_periods_spin.setRange(1, 100000)
-    owner.stats_time_series_min_periods_spin.setValue(3)
+    owner.stats_time_series_min_periods_spin.setRange(TIME_SERIES_WINDOW_MIN, TIME_SERIES_WINDOW_MAX)
+    owner.stats_time_series_min_periods_spin.setValue(TIME_SERIES_MIN_PERIODS_DEFAULT)
     lbl_time_series_min_periods = QLabel("最少点数：")
     owner._register_text(lbl_time_series_min_periods, "最少点数：", "Min periods:")
     owner.stats_time_series_min_periods_label = lbl_time_series_min_periods
     stats_layout.addRow(lbl_time_series_min_periods, owner.stats_time_series_min_periods_spin)
 
     owner.stats_time_series_alignment_combo = QComboBox()
-    time_series_alignment_items = [
-        ("右对齐", "Right", "right"),
-        ("居中", "Center", "center"),
-    ]
+    time_series_alignment_items = list(TIME_SERIES_ALIGNMENT_CHOICES)
     for zh, _en, data in time_series_alignment_items:
         owner.stats_time_series_alignment_combo.addItem(zh, data)
     owner._register_combo(owner.stats_time_series_alignment_combo, time_series_alignment_items)
@@ -244,10 +218,7 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     stats_layout.addRow(lbl_time_series_alignment, owner.stats_time_series_alignment_combo)
 
     owner.stats_time_series_denominator_combo = QComboBox()
-    time_series_denominator_items = [
-        ("样本 (n-1)", "Sample (n-1)", "sample"),
-        ("总体 (n)", "Population (n)", "population"),
-    ]
+    time_series_denominator_items = list(TIME_SERIES_DENOMINATOR_CHOICES)
     for zh, _en, data in time_series_denominator_items:
         owner.stats_time_series_denominator_combo.addItem(zh, data)
     owner._register_combo(owner.stats_time_series_denominator_combo, time_series_denominator_items)
@@ -257,10 +228,7 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     stats_layout.addRow(lbl_time_series_denominator, owner.stats_time_series_denominator_combo)
 
     owner.stats_time_series_ewma_parameter_combo = QComboBox()
-    time_series_ewma_parameter_items = [
-        ("alpha", "alpha", "alpha"),
-        ("span", "span", "span"),
-    ]
+    time_series_ewma_parameter_items = list(TIME_SERIES_EWMA_PARAMETER_CHOICES)
     for zh, _en, data in time_series_ewma_parameter_items:
         owner.stats_time_series_ewma_parameter_combo.addItem(zh, data)
     owner._register_combo(owner.stats_time_series_ewma_parameter_combo, time_series_ewma_parameter_items)
@@ -269,14 +237,14 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     owner.stats_time_series_ewma_parameter_label = lbl_time_series_ewma_parameter
     stats_layout.addRow(lbl_time_series_ewma_parameter, owner.stats_time_series_ewma_parameter_combo)
 
-    owner.stats_time_series_ewma_value_edit = QLineEdit("0.5")
+    owner.stats_time_series_ewma_value_edit = QLineEdit(TIME_SERIES_EWMA_VALUE_DEFAULT)
     lbl_time_series_ewma_value = QLabel("EWMA 数值：")
     owner._register_text(lbl_time_series_ewma_value, "EWMA 数值：", "EWMA value:")
     owner.stats_time_series_ewma_value_label = lbl_time_series_ewma_value
     stats_layout.addRow(lbl_time_series_ewma_value, owner.stats_time_series_ewma_value_edit)
 
     owner.stats_time_series_ewma_adjust_checkbox = QCheckBox("使用 adjust 归一化")
-    owner.stats_time_series_ewma_adjust_checkbox.setChecked(False)
+    owner.stats_time_series_ewma_adjust_checkbox.setChecked(TIME_SERIES_EWMA_ADJUST_DEFAULT)
     owner._register_text(owner.stats_time_series_ewma_adjust_checkbox, "使用 adjust 归一化", "Use adjusted normalization")
     lbl_time_series_ewma_adjust = QLabel("EWMA adjust：")
     owner._register_text(lbl_time_series_ewma_adjust, "EWMA adjust：", "EWMA adjust:")
@@ -284,10 +252,7 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     stats_layout.addRow(lbl_time_series_ewma_adjust, owner.stats_time_series_ewma_adjust_checkbox)
 
     owner.stats_matrix_missing_policy_combo = QComboBox()
-    matrix_missing_policy_items = [
-        ("按行删除缺失值", "Listwise deletion", "listwise"),
-        ("按对删除缺失值", "Pairwise deletion", "pairwise"),
-    ]
+    matrix_missing_policy_items = list(MATRIX_MISSING_POLICY_CHOICES)
     for zh, _en, data in matrix_missing_policy_items:
         owner.stats_matrix_missing_policy_combo.addItem(zh, data)
     owner._register_combo(owner.stats_matrix_missing_policy_combo, matrix_missing_policy_items)
