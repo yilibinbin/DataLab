@@ -45,7 +45,8 @@ vm.runInContext(fs.readFileSync('app_web/static/js/collab-ui.js','utf8'), sandbo
 const api = sandbox.DATALAB_COLLAB, ui = sandbox.DATALAB_COLLAB_UI;
 function patch(value) { return {fit:{data_text:value}}; }
 function remote(value, version, sender='bob', sequence=1) {
-  handlers.state_update({session_id:'room',version,patch:patch(value),sender_sid:sender,client_sequence:sequence});
+  handlers.state_update({version,patch:patch(value)});
+  if (sender === 'alice') handlers.state_ack({version,client_sequence:sequence});
 }
 async function start() {
   const joined = api.joinSession('room','token','alice', value => {
@@ -83,7 +84,8 @@ def test_transport_interleaving_discards_stale_versions_and_preserves_inflight_e
  s.sheet._hiddenEl.value='D'; api.sendStateUpdate(patch('D'));
  remote('C',3,'alice',2);
  assert.equal(s.sheet._hiddenEl.value,'D','older own echo must not erase later in-flight edit');
- remote('D',4,'alice',3); assert.equal(s.sheet._hiddenEl.value,'D');
+ remote('D',4,'alice',3);
+ assert.equal(s.sheet._hiddenEl.value,'D');
 })();
 ''')
 
@@ -132,6 +134,27 @@ def test_text_view_input_bubbles_to_collaboration_and_debounces():
  tick(300);
  const updates=sent.filter(e=>e.name==='state_update');
  assert.equal(updates.length,1); assert.equal(updates[0].patch.fit.data_text,'A B\n9 10');
+})();
+''')
+
+
+def test_invalid_text_view_draft_is_not_published_then_valid_text_syncs():
+    node(HARNESS + r'''
+(async()=>{
+ await enterUI();
+ s.sheet._openModal(); tick(100); s.sheet._toggleView();
+ tick(300); sent.length=0;
+ const text=s.sheet._textViewEl, before=s.sheet._hiddenEl.value;
+ text.value=Array(51).fill('x').join('\t');
+ text.dispatchEvent(new FakeEvent('input'));
+ tick(300);
+ assert.equal(sent.filter(e=>e.name==='state_update').length,0,
+   'loadFromText-rejected spreadsheet drafts must remain local');
+ assert.equal(s.sheet._hiddenEl.value,before,'invalid draft must not change accepted hidden value');
+ assert(s.sheet._modalContent.querySelector('.spreadsheet-notice'),
+   'the existing spreadsheet paste-limit notice should be shown');
+ text.value='A B\n7 8'; text.dispatchEvent(new FakeEvent('input')); tick(300);
+ assert.equal(sent.filter(e=>e.name==='state_update').at(-1).patch.fit.data_text,'A B\n7 8');
 })();
 ''')
 
@@ -225,4 +248,18 @@ assert.equal(selected.startOffset,2); assert.equal(selected.endOffset,3);
 ui.applyPatch('fit',[s.sheet._hiddenEl],patch('A\n'));
 assert(document.activeElement===cellAt(0,0));
 assert.equal(selected.startOffset,0); assert.equal(selected.endOffset,0);
+''')
+
+
+def test_ack_waits_for_its_version_before_releasing_buffered_state():
+    node(HARNESS + r'''
+(async()=>{
+ await start();
+ s.sheet._hiddenEl.value='local'; api.sendStateUpdate(patch('local'));
+ remote('older peer',1);
+ handlers.state_ack({client_sequence:1,version:2});
+ assert.equal(s.sheet._hiddenEl.value,'local','ack must wait for corresponding state version');
+ remote('accepted',2);
+ assert.equal(s.sheet._hiddenEl.value,'accepted');
+})();
 ''')

@@ -828,9 +828,15 @@ def create_collab_blueprint(socketio: Any) -> Any:
             return
         emit(
             "state_update",
-            {"patch": updated.shared_state, "version": updated.version,
-             "sender_sid": sid, "client_sequence": sequence},
+            {"patch": updated.shared_state, "version": updated.version},
             room=session_id,
+        )
+        # Confirm only to the submitting connection.  The room-wide state
+        # packet intentionally carries no connection identifier.
+        emit(
+            "state_ack",
+            {"client_sequence": sequence, "version": updated.version},
+            to=sid,
         )
 
     @socketio.on("disconnect", namespace="/collab")

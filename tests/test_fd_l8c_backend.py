@@ -133,12 +133,24 @@ def test_interleaved_updates_echo_versions_and_converge(collab):
     for client, value in ((alice, "A"), (bob, "B")):
         client.emit("state_update", {**data, "patch": {"fit": {"data_text": value}}, "client_sequence": 1}, namespace="/collab")
     traces = []
+    acknowledgements = []
     for client in (alice, bob):
-        updates = [e["args"][0] for e in client.get_received("/collab") if e["name"] == "state_update"]
+        events = client.get_received("/collab")
+        updates = [e["args"][0] for e in events if e["name"] == "state_update"]
+        acknowledgements.append([e["args"][0] for e in events if e["name"] == "state_ack"])
+        ack_index = next(i for i, e in enumerate(events) if e["name"] == "state_ack")
+        assert events[ack_index - 1]["name"] == "state_update"
+        assert events[ack_index - 1]["args"][0]["version"] == events[ack_index]["args"][0]["version"]
         traces.append(updates)
         assert [u["version"] for u in updates] == [1, 2]
         assert [u["patch"]["fit"]["data_text"] for u in updates] == ["A", "B"]
-        assert all(u["client_sequence"] == 1 and u["sender_sid"] for u in updates)
+        assert all(set(u) == {"patch", "version"} for u in updates)
+    # The submitting connection receives a version-bound acknowledgement;
+    # the room-wide packets contain no connection identifier.
+    assert acknowledgements == [
+        [{"client_sequence": 1, "version": 1}],
+        [{"client_sequence": 1, "version": 2}],
+    ]
     snapshot = app.test_client().get(f'/collab/session/{data["session_id"]}', headers={"X-Collab-Token": data["join_token"]}).get_json()
     assert snapshot["version"] == 2
     assert snapshot["shared_state"] == {"fit": {"data_text": "B"}}
@@ -159,9 +171,9 @@ def test_interleaved_updates_echo_versions_and_converge(collab):
       socket.id=id;
       return {start, api, patch, handlers, hidden:s.sheet._hiddenEl};
     }
-    """ + "const traces=" + json.dumps(traces) + r""";
+    """ + "const acks=" + json.dumps(acknowledgements) + ";const traces=" + json.dumps(traces) + r""";
     (async()=>{
-      const clients = [makeClient(traces[0][0].sender_sid), makeClient(traces[0][1].sender_sid)];
+      const clients = [makeClient('alice'), makeClient('bob')];
       for (let i=0;i<2;i++) {
         const c=clients[i]; await c.start();
         c.hidden.value=i===0?'A':'B'; c.api.sendStateUpdate(c.patch(c.hidden.value));
@@ -169,6 +181,7 @@ def test_interleaved_updates_echo_versions_and_converge(collab):
       // Bob consumes reversed delivery; snapshots allow safe stale dropping.
       traces[1].reverse();
       for (let i=0;i<2;i++) for (const packet of traces[i]) clients[i].handlers.state_update(packet);
+      for (let i=0;i<2;i++) clients[i].handlers.state_ack(acks[i][0]);
       for (const c of clients) require('node:assert/strict').equal(c.hidden.value,'B');
     })();
     """)
@@ -205,3 +218,62 @@ def test_registry_versions_match_atomic_snapshots_under_concurrent_writers():
     current = registry.get(session.session_id)
     assert current.version == 12 and current.shared_state == last.shared_state
     assert before.version == 0 and before.shared_state == {}
+
+
+def test_text_draft_two_clients_replay_real_server_packets(collab):
+    import json
+    import shutil
+    import subprocess
+    from test_fd_l8c_frontend import node, ROOT
+    from test_fd_l8c_review import HARNESS
+
+    executable = shutil.which('node')
+    if not executable:
+        pytest.skip('node unavailable')
+    setup = 'function makeClient() {' + HARNESS + r'''
+      return {enterUI, handlers, sent, sheet:s.sheet, tick, edit(value) {
+        s.sheet._textViewEl.value=value;
+        s.sheet._textViewEl.dispatchEvent(new FakeEvent('input'));
+        tick(300);
+      }, open() {s.sheet._openModal();tick(100);s.sheet._toggleView();tick(300);sent.length=0;}};
+    }
+    async function prepare() {
+      const a=makeClient(), b=makeClient(); await a.enterUI(); await b.enterUI(); a.open();
+      const before=a.sheet._hiddenEl.value;
+      a.edit(Array(51).fill('x').join('\t'));
+      const assert=require('node:assert/strict');
+      assert.equal(a.sent.length,0);
+      assert.equal(a.sheet._hiddenEl.value,before);
+      assert.equal(b.sheet._hiddenEl.value,before);
+      assert.equal(a.sheet.serialize(),b.sheet.serialize());
+      assert.equal(a.sheet._textViewEl.value,Array(51).fill('x').join('\t'));
+      a.edit('A\tB\n7\t8');
+      return [a,b];
+    }
+    '''
+    result = subprocess.run([executable, '-e', setup + r'''
+      (async()=>{const [a]=await prepare();console.log(JSON.stringify(a.sent));})();
+    '''], cwd=ROOT, capture_output=True, text=True, check=True)
+    submissions = json.loads(result.stdout)
+    assert len(submissions) == 1
+    app, sio, data = collab
+    clients = [join(sio, app, data, name) for name in ('alice', 'bob')]
+    for client in clients:
+        client.get_received('/collab')
+    submission = submissions[0]
+    assert submission.pop('name') == 'state_update'
+    clients[0].emit('state_update', {**submission, **data}, namespace='/collab')
+    traces = [client.get_received('/collab') for client in clients]
+    assert [e['name'] for e in traces[0]] == ['state_update', 'state_ack']
+    assert [e['name'] for e in traces[1]] == ['state_update']
+    node(setup + 'const traces=' + json.dumps(traces) + r''';
+      (async()=>{
+        const clients=await prepare();
+        clients.forEach((client,i)=>traces[i].forEach(e=>client.handlers[e.name](e.args[0])));
+        const assert=require('node:assert/strict');
+        for(const c of clients) assert.equal(c.sheet._hiddenEl.value,'A\tB\n7\t8');
+        // The sender's text view is committed through its real table toggle.
+        clients[0].sheet._toggleView();
+        assert.equal(clients[0].sheet.serialize(),clients[1].sheet.serialize());
+      })();
+    ''')

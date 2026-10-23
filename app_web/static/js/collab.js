@@ -41,7 +41,7 @@
     leaveSession();
     var socket = window.io('/collab', {transports: ['polling', 'websocket']});
     var current = {socket: socket, sessionId: sessionId, joinToken: joinToken,
-      version: -1, sent: 0, acknowledged: 0, buffered: null, state: null};
+      version: -1, ackVersion: -1, sent: 0, acknowledged: 0, buffered: null, state: null};
     session = current;
     return new Promise(function (resolve, reject) {
       var ready = false;
@@ -51,7 +51,7 @@
         if (!ready) reject({code: 'cancelled'});
       };
       function deliver() {
-        if (current.buffered && current.acknowledged === current.sent) {
+        if (current.buffered && current.acknowledged === current.sent && current.version >= current.ackVersion) {
           var latest = current.buffered;
           current.buffered = null;
           if (typeof onUpdate === 'function') onUpdate(latest.patch);
@@ -75,6 +75,7 @@
       socket.on('connect', function () {
         if (session !== current) return;
         current.sent = current.acknowledged = 0;
+        current.ackVersion = -1;
         current.buffered = null;
         socket.emit('join', {
           session_id: sessionId, join_token: joinToken, participant: participant
@@ -95,10 +96,6 @@
           if (session !== current) return;
           if (name !== 'state_update') { notify(name, data); return; }
           if (!Number.isSafeInteger(data.version)) return;
-          // Echoes acknowledge local submissions even if delivery is reordered.
-          if (data.sender_sid === socket.id && Number.isSafeInteger(data.client_sequence)) {
-            current.acknowledged = Math.max(current.acknowledged, data.client_sequence);
-          }
           if (data.version > current.version) {
             current.version = data.version;
             current.state = current.buffered = data;
@@ -107,6 +104,15 @@
           // Keep newer in-flight local input until its own server acceptance.
           deliver();
         });
+      });
+      socket.on('state_ack', function (data) {
+        if (session !== current || !data ||
+            !Number.isSafeInteger(data.version) ||
+            !Number.isSafeInteger(data.client_sequence) ||
+            data.client_sequence <= 0 || data.client_sequence > current.sent) return;
+        current.ackVersion = Math.max(current.ackVersion, data.version);
+        current.acknowledged = Math.max(current.acknowledged, data.client_sequence);
+        deliver();
       });
       socket.on('error', fail);
       socket.on('connect_error', fail);

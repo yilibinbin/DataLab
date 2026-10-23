@@ -632,6 +632,9 @@
   };
 
   DataLabSpreadsheet.prototype._onTextViewInput = function () {
+    var limit = DataLabSpreadsheet.checkPasteLimits(this._textViewEl.value, DataLabSpreadsheet.PASTE_LIMITS);
+    if (limit) { this._showNotice(_pasteNoticeKey(limit.reason)); return; }
+    this._clearNotice();
     this._hiddenEl.value = this._textViewEl.value;
     if (typeof Event === 'function' && this._hiddenEl.dispatchEvent) this._hiddenEl.dispatchEvent(new Event('input', {bubbles: true}));
   };
