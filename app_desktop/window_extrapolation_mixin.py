@@ -119,6 +119,21 @@ class WindowExtrapolationMixin:
             or (self._fit_worker and self._fit_worker.isRunning())
             or (getattr(self, "_root_worker", None) and self._root_worker.isRunning())
             or (getattr(self, "_latex_compile_worker", None) and self._latex_compile_worker.isRunning())
+            or (
+                getattr(self, "_update_controller", None)
+                and getattr(self._update_controller, "_download_thread", None)
+                and self._update_controller._download_thread.isRunning()
+            )
+            or (
+                getattr(self, "_update_controller", None)
+                and getattr(self._update_controller, "_check_thread", None)
+                and self._update_controller._check_thread.isRunning()
+            )
+            or (
+                getattr(self, "_update_controller", None)
+                and getattr(self._update_controller, "_verify_thread", None)
+                and self._update_controller._verify_thread.isRunning()
+            )
         )
 
     def _reapply_run_button_shortcut(self):
@@ -788,6 +803,9 @@ class WindowExtrapolationMixin:
 
     def _cleanup_workers(self):
         """Ensure background threads are stopped when the app exits."""
+        update_controller = getattr(self, "_update_controller", None)
+        if update_controller is not None:
+            update_controller.cancel_and_wait(2000)
         for attr in ("_fit_worker", "_calc_worker", "_root_worker"):
             worker = getattr(self, attr, None)
             if not worker:

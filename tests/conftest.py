@@ -4,6 +4,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 # Ensure the DataLab project root is importable regardless of pytest rootdir/import-mode.
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -32,3 +34,23 @@ if str(ROOT) not in sys.path:
 #
 # and inspect the return code / stderr there.
 os.environ.setdefault("DATALAB_DEBUG", "1")
+
+
+@pytest.fixture(autouse=True)
+def _isolate_qt_user_state(request, tmp_path, monkeypatch):
+    if not {"qtbot", "qapp"}.intersection(request.fixturenames):
+        return
+
+    from PySide6.QtCore import QSettings
+
+    from shared import settings_store, update_payload
+
+    # NativeFormat ignores QSettings.setPath() on macOS; use an explicit INI file.
+    monkeypatch.setattr(
+        settings_store,
+        "QSettings",
+        lambda _organization, _application: QSettings(
+            str(tmp_path / "settings.ini"), QSettings.Format.IniFormat
+        ),
+    )
+    monkeypatch.setattr(update_payload, "update_cache_dir", lambda: tmp_path / "update-cache")
