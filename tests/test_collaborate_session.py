@@ -63,15 +63,14 @@ def test_registry_leave_removes_participant():
     assert "bob" in remaining.participants
 
 
-def test_registry_leave_removes_empty_session():
-    """When the last participant leaves, the session is garbage-
-    collected so a long-running process doesn't accumulate dead rooms."""
+def test_registry_leave_retains_empty_session():
+    """Empty rooms survive a refresh until the idle TTL sweep."""
     reg = SessionRegistry()
     session = reg.create()
     reg.join(session.session_id, "alice", session.join_token)
     reg.leave(session.session_id, "alice")
-    assert reg.get(session.session_id) is None
-    assert reg.count() == 0
+    assert reg.get(session.session_id).participants == {}
+    assert reg.count() == 1
 
 
 def test_registry_set_state_merges_patch():

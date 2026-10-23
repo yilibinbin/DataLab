@@ -11,7 +11,7 @@ Auth model (post-security-review hardening):
   joined the session in the current SocketIO connection (tracked
   via ``flask.session`` on the WS handshake).
 - ``GET /collab/session/<id>`` requires the token via
-  ``X-Collab-Token`` header or ``?token=`` query arg to read
+  ``X-Collab-Token`` header to read
   ``shared_state`` — the session id alone is insufficient.
 
 Hardening:
@@ -79,7 +79,7 @@ _logger = logging.getLogger(__name__)
 
 try:
     from flask import Blueprint, jsonify, request, session as flask_session
-    from flask_socketio import SocketIO, emit, join_room
+    from flask_socketio import SocketIO, emit, join_room, leave_room
 
     HAS_SOCKETIO = True
 except ImportError:
@@ -410,12 +410,7 @@ class SessionRegistry:
             else:
                 session.participants[name] = current - 1
             session.last_activity = _monotonic()
-            # Auto-delete empty sessions so a long-running process
-            # doesn't accumulate dead rooms. The refcount invariant
-            # (pop-on-zero above) guarantees no name → 0 entries
-            # exist, so emptiness equals "no participants".
-            if not session.participants:
-                self._sessions.pop(session_id, None)
+            # Empty rooms survive refresh until the idle TTL sweep.
 
     def set_state(
         self, session_id: str, state: dict[str, Any], token: str
@@ -578,9 +573,9 @@ def create_collab_blueprint(socketio: Any) -> Any:
     Exposes:
     - ``POST /session`` (CSRF-protected): mint a new session, return
       ``{session_id, join_token}``. Both are required to participate.
-    - ``GET /session/<id>?token=<tok>``: read shared state (participant
-      list + last known state). Requires the token via ``?token=`` or
-      ``X-Collab-Token`` header so the session id alone is insufficient.
+    - ``GET /session/<id>``: read shared state (participant
+      list + last known state). Requires the ``X-Collab-Token`` header;
+      the session id alone is insufficient.
     - SocketIO ``join`` event on namespace ``/collab``: requires
       ``{session_id, join_token, participant}`` payload. Rejects any
       join without a valid token so a cross-origin server-side script
@@ -610,6 +605,9 @@ def create_collab_blueprint(socketio: Any) -> Any:
     # ghost participants in the abandoned sessions until the TTL sweep.
     _sid_to_joined: dict[str, set[tuple[str, str]]] = {}
     _sid_lock = threading.Lock()
+    from app_web.blueprints.collab_events import ordered_events
+
+    ordered = ordered_events()
 
     def _current_sid() -> str | None:
         try:
@@ -670,15 +668,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
 
     @bp.route("/session/<session_id>", methods=["GET"])
     def get_session(session_id: str):
-        # Token via header (preferred) or query arg (fallback for
-        # EventSource-class clients that can't set custom headers).
-        # NOTE: the query-arg path is documented as fallback because
-        # tokens in URLs leak through Referer headers and access logs.
-        # New clients should always use ``X-Collab-Token``.
-        token = (
-            request.headers.get("X-Collab-Token")
-            or request.args.get("token", "")
-        )
+        token = request.headers.get("X-Collab-Token", "")
         session = registry.authenticate(session_id, token)
         if session is None:
             # Ambiguous 404 vs 403 deliberately: don't leak whether
@@ -693,6 +683,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
         })
 
     @socketio.on("join", namespace="/collab")
+    @ordered
     def on_join(data):  # noqa: ANN001
         session_id = (data or {}).get("session_id")
         join_token = (data or {}).get("join_token") or (data or {}).get("token")
@@ -728,6 +719,10 @@ def create_collab_blueprint(socketio: Any) -> Any:
             )
         except Exception:  # noqa: BLE001 — flask_session may be unavailable in some test modes
             pass
+        emit("session_state", {
+            "session_id": session_id, "participants": sorted(session.participants),
+            "shared_state": session.shared_state,
+        })
         emit(
             "joined",
             {"session_id": session_id, "participant": participant_name},
@@ -735,6 +730,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
         )
 
     @socketio.on("leave", namespace="/collab")
+    @ordered
     def on_leave(data):  # noqa: ANN001
         """Voluntary leave — independent of the transport-level
         disconnect. Lets a multi-tab user switch sessions without
@@ -762,6 +758,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
             joined_id for joined_id in flask_session.get("collab_joined_sessions", [])
             if joined_id != session_id
         ]
+        leave_room(session_id)
         # Notify peers (but not the leaver) so the participant list
         # updates immediately for everyone else. include_self=False
         # because the leaver is presumably about to navigate away.
@@ -773,6 +770,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
         )
 
     @socketio.on("state_update", namespace="/collab")
+    @ordered
     def on_state_update(data):  # noqa: ANN001
         session_id = (data or {}).get("session_id")
         patch = (data or {}).get("patch")
@@ -826,6 +824,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
         )
 
     @socketio.on("disconnect", namespace="/collab")
+    @ordered
     def on_disconnect():
         """Evict the disconnecting participant from EVERY session
         they were tracked in. Without this, a crashed / tab-closed
@@ -844,6 +843,8 @@ def create_collab_blueprint(socketio: Any) -> Any:
         for session_id, participant in entries:
             try:
                 registry.leave(session_id, participant)
+                emit("left", {"session_id": session_id, "participant": participant},
+                     room=session_id, include_self=False)
             except Exception as exc:  # noqa: BLE001
                 _logger.warning(
                     "on_disconnect: leave(%s, %r) raised: %s",

@@ -24,6 +24,7 @@ def _app_and_sio(monkeypatch):
     POST would need a pre-flight CSRF token); keeps all other
     security on so the token-gated collab path is exercised."""
     monkeypatch.setenv("DATALAB_WEB_SECRET", "test-only-secret-do-not-use")
+    monkeypatch.setenv("DATALAB_ENABLE_COLLAB", "1")
     from app_web.server import create_app_with_socketio
 
     app, socketio = create_app_with_socketio()
@@ -96,6 +97,7 @@ print("ok")
 """
     env = dict(os.environ)
     env["DATALAB_WEB_SECRET"] = "collab-startup-import-test-secret"
+    env["DATALAB_ENABLE_COLLAB"] = "1"
 
     completed = subprocess.run(
         [sys.executable, "-c", script],
@@ -192,16 +194,14 @@ def test_collab_session_get_accepts_token_via_header(_app_and_sio):
     assert "join_token" not in data
 
 
-def test_collab_session_get_accepts_token_via_query(_app_and_sio):
+def test_collab_session_get_rejects_token_via_query(_app_and_sio):
     app, _ = _app_and_sio
     client = app.test_client()
     created = _post_with_csrf(client, "/collab/session", app).get_json()
     sid = created["session_id"]
     tok = created["join_token"]
     resp = client.get(f"/collab/session/{sid}?token={tok}")
-    assert resp.status_code == 200
-    # Same security pin as above — query-arg flavour also must not
-    # echo the token in the response body.
+    assert resp.status_code == 404
     assert "join_token" not in resp.get_json()
 
 
