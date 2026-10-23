@@ -935,3 +935,18 @@ tbody tr:hover td {
   .spreadsheet-table th,
   .spreadsheet-table td { font-size: 14px; min-width: 60px; padding: 6px 8px; }
 }
+
+/* Optional collaboration dialog */
+.collab-dialog[hidden] { display: none; }
+.collab-dialog {
+  position: fixed; inset: 10% auto auto 50%; transform: translateX(-50%);
+  width: min(32rem, 90vw); max-height: 80vh; overflow: auto; z-index: 1200;
+  padding: 1.5rem; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--panel, #20252e); color: var(--text, #eee);
+  box-shadow: 0 0 0 100vmax #0008;
+}
+.collab-dialog label, .collab-dialog input { display: block; width: 100%; margin: .5rem 0; }
+.collab-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+
+.collab-notice { margin: .5rem 1rem; }
+.collab-notice:empty { margin: 0; }

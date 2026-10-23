@@ -9,6 +9,28 @@
   // Complete translation dictionaries
   const translations = {
     zh: {
+      // Collaboration
+      'collab.open': '协作',
+      'collab.close': '关闭',
+      'collab.name': '显示名',
+      'collab.create': '创建会话',
+      'collab.join': '加入会话',
+      'collab.leave': '离开',
+      'collab.link': '分享链接（持有者可读写）',
+      'collab.copy': '复制链接',
+      'collab.participants': '参与者',
+      'collab.connected': '已连接',
+      'collab.disconnected': '已断开连接',
+      'collab.joined': '参与者加入：',
+      'collab.left': '参与者离开：',
+      'collab.error': '协作请求失败，请重试。',
+      'collab.copied': '链接已复制。',
+      'collab.copyFailed': '复制失败，请手动复制链接。',
+      'collab.nameRequired': '请先输入显示名。',
+      'collab.invited': '收到协作邀请，请输入显示名后加入。',
+      'collab.invalidLink': '协作链接无效。',
+      'collab.tooLarge': '同步数据过大（补丁上限 64 KiB，共享状态上限 512 KiB）。',
+
       // Navigation
       'nav.extrapolation': '序列外推',
       'nav.uncertainty': '误差传递',
@@ -458,6 +480,28 @@
     },
 
     en: {
+      // Collaboration
+      'collab.open': 'Collaborate',
+      'collab.close': 'Close',
+      'collab.name': 'Display name',
+      'collab.create': 'Create session',
+      'collab.join': 'Join session',
+      'collab.leave': 'Leave',
+      'collab.link': 'Share link (holders can read and edit)',
+      'collab.copy': 'Copy link',
+      'collab.participants': 'Participants',
+      'collab.connected': 'Connected',
+      'collab.disconnected': 'Disconnected',
+      'collab.joined': 'Participant joined:',
+      'collab.left': 'Participant left:',
+      'collab.error': 'Collaboration request failed. Please retry.',
+      'collab.copied': 'Link copied.',
+      'collab.copyFailed': 'Copy failed. Please copy the link manually.',
+      'collab.nameRequired': 'Enter a display name first.',
+      'collab.invited': 'Invitation received. Enter a display name to join.',
+      'collab.invalidLink': 'Invalid collaboration link.',
+      'collab.tooLarge': 'Data too large (64 KiB patch, 512 KiB shared state limit).',
+
       // Navigation
       'nav.extrapolation': 'Extrapolation',
       'nav.uncertainty': 'Error Propagation',

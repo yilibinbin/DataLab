@@ -444,6 +444,8 @@
   DataLabSpreadsheet.prototype._sync = function () {
     var text = this.serialize();
     this._hiddenEl.value = text;
+    this._hiddenEl._datalabSpreadsheet = this;
+    if (typeof Event === 'function' && this._hiddenEl.dispatchEvent) this._hiddenEl.dispatchEvent(new Event('input', {bubbles: true}));
     if (this._textViewEl) this._textViewEl.value = text;
     if (this.onSync) this.onSync(text);
   };
