@@ -9,6 +9,16 @@ DataLab follows [Semantic Versioning](https://semver.org/) and the
 Full-project debugging pass (2026-10). Every item below has a regression test.
 
 ### Added
+- Web advanced statistics: bootstrap confidence intervals, covariance /
+  correlation matrices, grouped statistics, hypothesis tests and rolling /
+  EWMA time series are now available on the web statistics page, using the
+  same request builders and table parser as the desktop (one shared
+  implementation, checked against a frozen copy of the previous desktop
+  code). Results keep full precision in the raw CSV, bootstrap work is
+  checked against the web Monte Carlo limits before the computation lock,
+  and only bilingual user-input errors are shown; internal errors show a
+  generic message and are logged. Core failure envelopes now carry an
+  `error_category` (`user_input` or `internal`).
 - Web real-time collaboration UI (opt-in with `DATALAB_ENABLE_COLLAB=1`,
   off by default): create or join a room from any page, share form inputs and
   the data table with a bilingual participant list. Updates carry a
