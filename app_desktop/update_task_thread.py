@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 
+import shiboken6
 from PySide6.QtCore import QObject, Signal
 
 
@@ -19,8 +20,16 @@ class UpdateTaskThread(QObject):
     def _run(self) -> None:
         try:
             self._run_task()
+        except RuntimeError:
+            # The task's Qt signal sources may already be gone at shutdown.
+            if shiboken6.isValid(self):
+                raise
         finally:
-            self.finished.emit()
+            if shiboken6.isValid(self):
+                try:
+                    self.finished.emit()
+                except RuntimeError:  # deleted between the check and the emit
+                    pass
 
     def start(self) -> None:
         self._thread.start()

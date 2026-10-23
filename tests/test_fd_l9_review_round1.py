@@ -486,3 +486,29 @@ def test_late_check_cleanup_does_not_touch_destroyed_dialog(qtbot: Any, update_w
     finally:
         release.set()
         assert thread.wait(1000)
+
+
+def test_update_task_thread_survives_qt_object_deletion_at_shutdown() -> None:
+    import threading as _threading
+
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication
+
+    from app_desktop.update_task_thread import UpdateTaskThread
+
+    QCoreApplication.instance() or QCoreApplication([])
+    release = _threading.Event()
+    errors: list[BaseException] = []
+    previous_hook = _threading.excepthook
+    _threading.excepthook = lambda args: errors.append(args.exc_value)
+    try:
+        task = UpdateTaskThread(lambda: release.wait(5))
+        task.start()
+        worker = task._thread
+        shiboken6.delete(task)
+        release.set()
+        worker.join(5)
+    finally:
+        _threading.excepthook = previous_hook
+    assert not worker.is_alive()
+    assert errors == []
