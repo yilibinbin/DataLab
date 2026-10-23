@@ -166,3 +166,16 @@ def test_desktop_mcmc_records_actual_generated_seed(monkeypatch) -> None:
     assert isinstance(seed, int)
     assert result.details["mcmc_refinement"]["seed"] == seed
     assert f"MCMC seed = {seed}" in summarize_fit_result(result)
+
+
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf"])
+def test_compose_rejects_non_finite_free_parameter(bad: str) -> None:
+    from mpmath import mp
+
+    from fitting.constraints import build_parameter_state
+
+    state = build_parameter_state(
+        {"a": {"initial": 1, "min": 0, "max": 10}}, ["a"]
+    )
+    with pytest.raises(ValueError, match=" / "):
+        state.compose((mp.mpf(bad),))

@@ -87,6 +87,13 @@ class ParameterState:
             if lower is not None and upper is not None and lower > upper:
                 raise ValueError(_dual_msg(f"参数 {name} 的最小值不能大于最大值。", f"Parameter {name} minimum cannot exceed maximum."))
             mp_value = mp.mpf(value)
+            if not mp.isfinite(mp_value):
+                raise ValueError(
+                    _dual_msg(
+                        f"参数 {name} 的值不是有限数：{mp_value}。",
+                        f"Parameter {name} value is not finite: {mp_value}.",
+                    )
+                )
             if lower is not None and mp_value < lower:
                 mp_value = lower
             if upper is not None and mp_value > upper:
