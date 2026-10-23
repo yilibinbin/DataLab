@@ -791,7 +791,7 @@ class WindowStatisticsMixin:
             alternative=str(self.stats_hypothesis_alternative_combo.currentData() or "two_sided") if hasattr(self, "stats_hypothesis_alternative_combo") else "two_sided",
             alpha=(self.stats_hypothesis_alpha_edit.text().strip() if hasattr(self, "stats_hypothesis_alpha_edit") else "") or stats_specs.HYPOTHESIS_ALPHA_DEFAULT,
             expected_source=str(self.stats_hypothesis_expected_source_combo.currentData() or "counts") if hasattr(self, "stats_hypothesis_expected_source_combo") else "counts",
-            fitted_parameter_count=int(self.stats_hypothesis_fitted_parameters_spin.value()) if hasattr(self, "stats_hypothesis_fitted_parameters_spin") else 0,
+            fitted_parameter_count=int(self.stats_hypothesis_fitted_parameters_spin.value()) if hasattr(self, "stats_hypothesis_fitted_parameters_spin") else stats_specs.HYPOTHESIS_FITTED_PARAMETER_DEFAULT,
             precision_digits=precision,
             uncertainty_digits=self._uncertainty_digits_value(),
             parallel=self._parallel_options_mapping(),

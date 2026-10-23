@@ -101,11 +101,12 @@ def _parse_stats_data(text: str):
                     if has_explicit_uncertainty(token)
                     else None
                 )
-            except Exception as exc:
+            except ValueError as exc:
+                # Echo the offending cell only; inner error text is not user-facing.
                 raise ValueError(
                     _dual_msg(
-                        f"第 {line_num} 行无法解析数字: {parts[0]} ({exc})",
-                        f"Could not parse number on line {line_num}: {parts[0]} ({exc})",
+                        f"第 {line_num} 行无法解析数字: {parts[0]}",
+                        f"Could not parse number on line {line_num}: {parts[0]}",
                     )
                 ) from exc
 
@@ -129,21 +130,20 @@ def _parse_stats_data(text: str):
                     sigma_val = mp.mpf(uv2.value)
                 except Exception:
                     sigma_val = mp.mpf(token2)
-                if not mp.isfinite(sigma_val):
-                    raise ValueError(
-                        _dual_msg(
-                            f"第 {line_num} 行的不确定度不是有限数: {parts[1]}",
-                            f"Uncertainty on line {line_num} is not finite: {parts[1]}",
-                        )
-                    )
-
-            except Exception as exc:
+            except ValueError as exc:
                 raise ValueError(
                     _dual_msg(
-                        f"第 {line_num} 行无法解析为数字: {line} ({exc})",
-                        f"Could not parse line {line_num} as numbers: {line} ({exc})",
+                        f"第 {line_num} 行无法解析为数字: {line}",
+                        f"Could not parse line {line_num} as numbers: {line}",
                     )
                 ) from exc
+            if not mp.isfinite(sigma_val):
+                raise ValueError(
+                    _dual_msg(
+                        f"第 {line_num} 行的不确定度不是有限数: {parts[1]}",
+                        f"Uncertainty on line {line_num} is not finite: {parts[1]}",
+                    )
+                )
 
             values.append(val)
             sigmas.append(sigma_val)

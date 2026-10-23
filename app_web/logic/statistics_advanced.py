@@ -94,7 +94,7 @@ def _advanced_options(form, workflow: str, precision: int, uncertainty_digits: i
             alternative=_text(form, "stats_hypothesis_alternative", "two_sided"),
             alpha=_text(form, "stats_hypothesis_alpha", specs.HYPOTHESIS_ALPHA_DEFAULT),
             expected_source=_text(form, "stats_hypothesis_expected_source", "counts"),
-            fitted_parameter_count=_parse_int(form.get("stats_hypothesis_fitted_parameters")) or 0,
+            fitted_parameter_count=_parse_int(form.get("stats_hypothesis_fitted_parameters")) or specs.HYPOTHESIS_FITTED_PARAMETER_DEFAULT,
             precision_digits=precision, uncertainty_digits=uncertainty_digits, parallel=parallel,
         )
     window_value = _parse_int(form.get("stats_time_series_window_size"))
@@ -110,7 +110,7 @@ def _advanced_options(form, workflow: str, precision: int, uncertainty_digits: i
         denominator=_text(form, "stats_time_series_denominator", specs.TIME_SERIES_DENOMINATOR_DEFAULT),
         ewma_parameter=ewma_parameter,
         ewma_value=_text(form, "stats_time_series_ewma_value") or specs.time_series_ewma_value_default(ewma_parameter),
-        adjust=_is_checked(form, "stats_time_series_adjust", False),
+        adjust=_is_checked(form, "stats_time_series_adjust", specs.TIME_SERIES_EWMA_ADJUST_DEFAULT),
         precision_digits=precision, uncertainty_digits=uncertainty_digits, parallel=parallel,
     )
 
