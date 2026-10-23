@@ -18,6 +18,7 @@ from shared.archive_validation import (
     normalize_archive_member_name,
     validate_archive_members,
     validate_archive_payloads,
+    validate_exact_archive_members,
 )
 from shared.workspace_schema import sha256_bytes
 from .recipe_provenance import RecipeProvenanceError, normalize_recipe_provenance
@@ -520,13 +521,10 @@ def _load_and_validate(path: Path) -> ReportBundleReadResult:
             members = _validate_zip_members(zf)
             manifest = _read_manifest(zf, members["manifest.json"])
             expected_paths = collect_report_attachment_paths(manifest)
-            archive_paths = set(members).difference({"manifest.json"})
-            extra_paths = archive_paths.difference(expected_paths)
-            if extra_paths:
-                raise ReportBundleValidationError(f"unlisted attachment: {sorted(extra_paths)[0]}")
-            missing_paths = expected_paths.difference(archive_paths)
-            if missing_paths:
-                raise ReportBundleValidationError(f"missing attachment: {sorted(missing_paths)[0]}")
+            try:
+                validate_exact_archive_members(members, expected_paths)
+            except ArchiveValidationError as exc:
+                raise ReportBundleValidationError(str(exc)) from exc
             attachments = {name: _read_zip_member(zf, members[name]) for name in sorted(expected_paths)}
             validate_archive_payloads(
                 attachments,

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import posixpath
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
+
+from .bilingual import _dual_msg
 
 
 class ArchiveValidationError(ValueError):
@@ -43,7 +45,9 @@ class ArchiveValidationPolicy:
     rules: tuple[ArchiveMemberRule, ...]
     total_uncompressed_bytes: int | None = None
     unsafe_path_error: str = "unsafe archive path: {raw!r}"
-    unsupported_path_error: str = "unsupported archive path: {raw!r}"
+    unsupported_path_error: str = _dual_msg(
+        "归档包含不支持的路径：{raw!r}", "unsupported archive path: {raw!r}",
+    )
     duplicate_error: str = "duplicate archive entry: {name}"
     symlink_error: str = "symlink entries are not allowed: {name}"
     directory_error: str = "directory entries are not allowed: {name}"
@@ -112,6 +116,33 @@ def validate_archive_members(
         normalized[name] = info
 
     return normalized
+
+
+def validate_exact_archive_members(
+    member_names: Iterable[str],
+    declared_paths: Iterable[str],
+    *,
+    fixed_members: Collection[str] = ("manifest.json",),
+    unlisted_error: str = _dual_msg(
+        "归档包含未在清单中声明的附件：{name}", "unlisted attachment: {name}",
+    ),
+    missing_error: str = "missing attachment: {name}",
+) -> None:
+    """Require the archive members to equal the manifest-declared paths.
+
+    ``fixed_members`` (the manifest itself) are required in addition to the
+    declared paths. An undeclared member is rejected rather than ignored: a
+    reader that drops it would silently delete it on the next save.
+    """
+
+    archive_paths = set(member_names)
+    declared = set(declared_paths).union(fixed_members)
+    extra = archive_paths.difference(declared)
+    if extra:
+        raise ArchiveValidationError(unlisted_error.format(name=sorted(extra)[0]))
+    missing = declared.difference(archive_paths)
+    if missing:
+        raise ArchiveValidationError(missing_error.format(name=sorted(missing)[0]))
 
 
 def validate_archive_payloads(

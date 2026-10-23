@@ -534,15 +534,15 @@ def test_root_page_visible_only_in_root_mode(window: Any, qtbot: Any) -> None:
 def test_root_formula_preview_uses_f_left_hand_side(window: Any, monkeypatch: pytest.MonkeyPatch, qtbot: Any) -> None:
     captured = []
 
-    def fake_open(parent: Any, expression: str, lhs: str | None = None) -> None:
-        captured.append((parent, expression, lhs))
+    def fake_open(parent: Any, expression: str = "", lhs: str | None = None, *, formulas=None) -> None:
+        captured.append((parent, expression, lhs, formulas))
 
     monkeypatch.setattr("app_desktop.views.root_solving.open_formula_preview_dialog", fake_open)
     window.root_equations_edit.setPlainText("x^2 - C\nx + y - 3")
 
     qtbot.mouseClick(window.root_formula_preview_button, Qt.MouseButton.LeftButton)
 
-    assert captured == [(window, "x^2 - C\nx + y - 3", "F_i")]
+    assert captured == [(window, "", None, (("x^2 - C", "F_1"), ("x + y - 3", "F_2")))]
 
 
 def test_custom_and_root_detected_rows_use_same_helper(window: Any, monkeypatch: pytest.MonkeyPatch) -> None:

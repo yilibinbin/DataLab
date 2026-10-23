@@ -34,7 +34,7 @@ def _asset(data: bytes) -> InstallerAsset:
     return InstallerAsset(
         platform_key="macos",
         name="DataLab-test.pkg",
-        url="https://example.invalid/DataLab-test.pkg",
+        url="https://github.com/DataLab-test.pkg",
         sha256=hashlib.sha256(data).hexdigest(),
         size_bytes=len(data),
     )

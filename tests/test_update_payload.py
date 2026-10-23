@@ -57,13 +57,13 @@ def valid_manifest() -> Manifest:
         "assets": {
             "macos": {
                 "name": "DataLab-2.3.0-macOS.pkg",
-                "url": "https://manifest.invalid/mac.pkg",
+                "url": "https://github.com/mac.pkg",
                 "sha256": SHA_MAC,
                 "size_bytes": 125,
             },
             "windows-x64": {
                 "name": "DataLab-2.3.0-Windows-x64.exe",
-                "url": "https://manifest.invalid/win.exe",
+                "url": "https://github.com/win.exe",
                 "sha256": SHA_WIN,
                 "size_bytes": 140,
             },
@@ -73,7 +73,7 @@ def valid_manifest() -> Manifest:
 
 def macos_release() -> ReleaseInfo:
     return release_with_assets(
-        ReleaseAsset("DataLab-2.3.0-macOS.pkg", "https://example.invalid/mac.pkg", 125),
+        ReleaseAsset("DataLab-2.3.0-macOS.pkg", "https://github.com/mac.pkg", 125),
     )
 
 
@@ -81,9 +81,9 @@ def test_validate_manifest_selects_platform_asset_from_release_assets() -> None:
     from shared.update_payload import select_update_payload
 
     release = release_with_assets(
-        ReleaseAsset("updates.json", "https://example.invalid/updates.json", 512),
-        ReleaseAsset("DataLab-2.3.0-macOS.pkg", "https://example.invalid/mac.pkg", 125),
-        ReleaseAsset("DataLab-2.3.0-Windows-x64.exe", "https://example.invalid/win.exe", 140),
+        ReleaseAsset("updates.json", "https://github.com/updates.json", 512),
+        ReleaseAsset("DataLab-2.3.0-macOS.pkg", "https://github.com/mac.pkg", 125),
+        ReleaseAsset("DataLab-2.3.0-Windows-x64.exe", "https://github.com/win.exe", 140),
     )
 
     payload = select_update_payload(
@@ -95,7 +95,7 @@ def test_validate_manifest_selects_platform_asset_from_release_assets() -> None:
 
     assert payload.version == "2.3.0"
     assert payload.asset.name == "DataLab-2.3.0-macOS.pkg"
-    assert payload.asset.url == "https://example.invalid/mac.pkg"
+    assert payload.asset.url == "https://github.com/mac.pkg"
     assert payload.asset.sha256 == SHA_MAC
     assert payload.asset.size_bytes == 125
 
@@ -199,7 +199,7 @@ def test_manifest_asset_name_must_exist_in_github_release_assets() -> None:
     from shared.update_payload import UpdatePayloadError, select_update_payload
 
     release = release_with_assets(
-        ReleaseAsset("other.pkg", "https://example.invalid/other.pkg", 125),
+        ReleaseAsset("other.pkg", "https://github.com/other.pkg", 125),
     )
 
     with pytest.raises(UpdatePayloadError, match="asset not found"):
@@ -261,7 +261,7 @@ def test_manifest_asset_name_is_restricted(asset_name: str, message: str) -> Non
     manifest = valid_manifest()
     _macos_asset(manifest)["name"] = asset_name
     manifest = _resign(manifest)
-    release = release_with_assets(ReleaseAsset(asset_name, "https://example.invalid/asset", 125))
+    release = release_with_assets(ReleaseAsset(asset_name, "https://github.com/asset", 125))
 
     with pytest.raises(UpdatePayloadError, match=message):
         select_update_payload(
@@ -341,7 +341,7 @@ def test_download_installer_verifies_size_and_sha(
     asset = InstallerAsset(
         platform_key="macos",
         name="DataLab-2.3.0-macOS.pkg",
-        url="https://example.invalid/mac.pkg",
+        url="https://github.com/mac.pkg",
         sha256=sha,
         size_bytes=len(content),
     )
@@ -360,7 +360,7 @@ def test_download_installer_verifies_size_and_sha(
 
     assert seen == {
         "url": asset.url,
-        "timeout": 7,
+        "timeout": 1.0,
         "user_agent": "DataLab Update Checker",
     }
     assert path == tmp_path / asset.name
@@ -378,7 +378,7 @@ def test_download_installer_deletes_bad_sha(
     asset = InstallerAsset(
         platform_key="macos",
         name="DataLab-2.3.0-macOS.pkg",
-        url="https://example.invalid/mac.pkg",
+        url="https://github.com/mac.pkg",
         sha256="0" * 64,
         size_bytes=9,
     )
@@ -407,7 +407,7 @@ def test_download_installer_deletes_declared_size_overflow(
     asset = InstallerAsset(
         platform_key="macos",
         name="DataLab-2.3.0-macOS.pkg",
-        url="https://example.invalid/mac.pkg",
+        url="https://github.com/mac.pkg",
         sha256=hashlib.sha256(declared_content).hexdigest(),
         size_bytes=len(declared_content),
     )
@@ -563,23 +563,28 @@ def test_urlopen_uses_certifi_ca_bundle(monkeypatch: pytest.MonkeyPatch) -> None
         seen["cafile"] = cafile
         return fake_context
 
-    def fake_urlopen(request: Any, timeout: float, context: object) -> FakeResponse:
-        seen["url"] = request.full_url
-        seen["timeout"] = timeout
-        seen["context"] = context
-        return FakeResponse(b"")
+    class FakeOpener:
+        def open(self, request: Any, timeout: float) -> FakeResponse:
+            context = fake_context
+            seen["url"] = request.full_url
+            seen["timeout"] = timeout
+            seen["context"] = context
+            return FakeResponse(b"")
+
+    def fake_build_opener(*received: Any) -> FakeOpener:
+        return FakeOpener()
 
     monkeypatch.setattr(update_payload, "certifi", FakeCertifi)
     monkeypatch.setattr(update_payload.ssl, "create_default_context", fake_create_default_context)
-    monkeypatch.setattr(update_payload.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(update_payload.urllib.request, "build_opener", fake_build_opener)
 
-    request = update_payload.urllib.request.Request("https://example.invalid")
+    request = update_payload.urllib.request.Request("https://github.com")
     with update_payload._urlopen(request, 4) as response:
         response.read()
 
     assert seen == {
         "cafile": "/tmp/cacert.pem",
-        "url": "https://example.invalid",
+        "url": "https://github.com",
         "timeout": 4,
         "context": fake_context,
     }

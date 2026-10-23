@@ -22,6 +22,7 @@ import ast
 import importlib.util
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -72,13 +73,18 @@ def git_index_python_sources(root: Path = ROOT) -> tuple[set[str], dict[str, str
 
     sorted_paths = sorted(blob_by_path)
     batch_input = "".join(f"{blob_by_path[path]}\n" for path in sorted_paths).encode("ascii")
-    cat_result = subprocess.run(
-        ["git", "-C", str(root), "cat-file", "--batch"],
-        input=batch_input,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=False,
-    )
+    # Feed stdin from a file: writing ``input=`` while capturing several MB of
+    # output can deadlock on macOS pipes (and then ignores any timeout).
+    with tempfile.TemporaryFile() as batch_file:
+        batch_file.write(batch_input)
+        batch_file.seek(0)
+        cat_result = subprocess.run(
+            ["git", "-C", str(root), "cat-file", "--batch"],
+            stdin=batch_file,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
     if cat_result.returncode != 0:
         stderr = cat_result.stderr.decode("utf-8", "replace").strip()
         raise GitMetadataUnavailable(stderr or "git cat-file --batch failed")

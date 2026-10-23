@@ -177,6 +177,17 @@ python -c "import secrets; print(secrets.token_hex(32))"
 | `DATALAB_LATEX_MAX_FILE` | `50` | Max output file size (MB) per LaTeX subprocess (POSIX `RLIMIT_FSIZE`) |
 | `DATALAB_LATEX_MAX_PROC` | `2048` | Max processes per user for the LaTeX subprocess (POSIX `RLIMIT_NPROC`); lower values can break XeLaTeX/LuaLaTeX on busy machines |
 
+### Collaboration Session Limits
+
+Session creation is rate-limited per client IP. When capacity is reached, empty sessions are reclaimed first; sessions with online participants are never evicted. Adjust the defaults with:
+
+| Variable | Default | Description |
+|---|---:|---|
+| `DATALAB_COLLAB_RATE_MAX_REQUESTS` | `10` | Session creations allowed per client IP in one rate window |
+| `DATALAB_COLLAB_RATE_WINDOW_SECONDS` | `60` | Sliding-window duration in seconds |
+| `DATALAB_COLLAB_MAX_LIVE_SESSIONS` | `1000` | Maximum live collaboration sessions per process |
+| `DATALAB_COLLAB_ENABLE_RATE_LIMIT` | unset | Set to `1` in tests to enforce the limiter while `TESTING` is enabled |
+
 ## Security Notes
 
 - Do not hard-code secrets into source code
