@@ -269,3 +269,4 @@ L6a-2…5 ✅。
 - L8c 修复 r1：协调者验收 892 passed、守卫 147 passed → f1ecfc3、be533e2。复审 r1（task-mvkns3ss-8e7la1）：原②③④ ✅；①部分修复——新 Important：文本视图把表格会拒绝的数据（51 列）自动发布，发送者与他端永久分歧（实际广播回放 senderMatches=true / peerMatches=false）；Minor：广播 `sender_sid`（已核实 python-socketio 5.16.1 namespace sid ≠ engine.io sid，用其 GET/POST 均 400，不可劫持）。版本递增在锁内、`ordered_events` 覆盖合并与广播、锁顺序不变、重连/错误回滚 ✅。→ 修复 r2（astra medium，fix_l8c_r2.md）。
 - L8c 修复 r2（三次因服务端过载中断后续跑完成）：文本视图同源限制检查、`state_ack` 定向确认、广播去掉 sid → 协调者验收 895 passed、守卫 147 passed → 0309c11、3aa4e35 → 复审 r2 task-mvkpqwar-6jd3pg。
 - L8c 复审 r2 ✅（无新问题）→ 合并 11da38a；集成 Web/协作/守卫测试 814 passed / 0 failed；删除 fd-l8c；CHANGELOG “Added” 记入协作。
+- L8a 修复 r1（两次服务端过载中断后续跑完成）：协调者验收 1839 passed / 1 failed（xelatex NPROC：用户进程 2356，`DATALAB_LATEX_MAX_PROC=100000` 单独重跑 passed）；守卫 + 统计 worker 68 passed；协调者阅读：锁内 `precision_guard` 覆盖全路径 ✅、锁前规范化预算 ✅、异常过滤只看 ` / ` 未要求 CJK（列入复审核对，L8b 统一）→ 7acf939、3a4affe → 复审 r1 task-mvkqy3wi-duqwuh。
