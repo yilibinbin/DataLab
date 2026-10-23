@@ -270,3 +270,4 @@ L6a-2…5 ✅。
 - L8c 修复 r2（三次因服务端过载中断后续跑完成）：文本视图同源限制检查、`state_ack` 定向确认、广播去掉 sid → 协调者验收 895 passed、守卫 147 passed → 0309c11、3aa4e35 → 复审 r2 task-mvkpqwar-6jd3pg。
 - L8c 复审 r2 ✅（无新问题）→ 合并 11da38a；集成 Web/协作/守卫测试 814 passed / 0 failed；删除 fd-l8c；CHANGELOG “Added” 记入协作。
 - L8a 修复 r1（两次服务端过载中断后续跑完成）：协调者验收 1839 passed / 1 failed（xelatex NPROC：用户进程 2356，`DATALAB_LATEX_MAX_PROC=100000` 单独重跑 passed）；守卫 + 统计 worker 68 passed；协调者阅读：锁内 `precision_guard` 覆盖全路径 ✅、锁前规范化预算 ✅、异常过滤只看 ` / ` 未要求 CJK（列入复审核对，L8b 统一）→ 7acf939、3a4affe → 复审 r1 task-mvkqy3wi-duqwuh。
+- L8a 复审 r1（task-mvkqy3wi-duqwuh）：精度 ✅、预算 ✅、多列合并 ✅、结果完整 ✅、回填 ✅、builder 双语 ✅、图/格式控件 ✅；oracle 与 dccdf44 七个辅助函数 AST 相同；werkzeug 3.1.4 `dict(ImmutableMultiDict)` 取单值 ✅。剩余 Important：① 异常筛选只看 ` / `，英文内部 ValueError 仍显示（协调者疑点 c 成立）② 桌面 EWMA 空 span 默认从 "3" 变 "0.5"，核心失败（行为回归）；Minor：无 JS 初始显隐、oracle 缺控件回退/空 span/桌面调用链/启用单位覆盖、默认值未完全集中 → 修复 r2（astra high，fix_l8a_r2.md）。
