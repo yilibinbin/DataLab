@@ -260,3 +260,8 @@ L6a-2…5 ✅。
 - 量子亏损隐式示例 ×2、公式面板按钮重叠：单独串行均通过 → 负载偶发。
 - `test_latex_compile_e2e::test_statistics_latex_options…`（xelatex “I can't write on file document.pdf”）：根因是 `app_web/latex_security.py` 的 `RLIMIT_NPROC` 软限制 2048 按**整个用户**计数，本机当时用户进程 2184（主要是其他 Codex/MCP 会话），XeTeX 无法 popen `xdvipdfmx`；把限制抬高即成功，pdflatex 不受影响。属既有、已在 deploy.en.md 记载的默认值取舍，未修改安全默认值 → 列入交付报告待用户决定。
 - 本机 `ps -U` 中无 DataLab 测试孤儿进程；已结束 fd-l9 遗留 38233/38234/40490。
+
+## 第九批：Wave 2 审查
+- L8c 验收：880 passed / 1 skipped；守卫 57 passed；vendor SHA-256/LICENSE 一致。审查 r1（task-mvkmhe17-2oylao，astra high）：开关、后端事件/TTL/鉴权、vendor/CSP/令牌、对话框、文档 ✅；4 个 Important（协调者对照源码核实成立）：① include_self=False + 客户端无条件应用 → 并发后各端不收敛；② 隐藏字段先于 `loadFromText` 被替换且忽略其拒绝；③ 表格文本视图输入不发事件、编辑器在 `main` 外 → 不实时同步；④ 远端更新丢失单元格焦点。→ 修复 r1（astra high）。
+- 协调者疑点“`ordered_events` 锁内 emit 队头阻塞”驳回：`engineio.socket.Socket.send` 只 `queue.put`，不在锁内阻塞写网络。
+- L8a 验收：1692 passed / 1 failed（xelatex NPROC 环境项，集成分支同样复现，见第八批）；ruff、mypy 97 文件通过；守卫 57 passed。审查 r1 task-mvkmpnjj-4gmgoz（astra high），协调者附加疑点：高级工作流任意异常 `flash(str(exc))`。
