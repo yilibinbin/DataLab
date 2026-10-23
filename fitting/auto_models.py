@@ -8,6 +8,7 @@ from typing import Callable, TypeAlias
 from mpmath import mp
 
 from shared.bilingual import _dual_msg
+from shared.fitting_uncertainty import covariance_scale_factor, error_scaling_mode, uses_known_sigma
 from shared.precision import precision_guard
 
 from .hp_fitter import FitResult, combine_error_components
@@ -247,6 +248,7 @@ def fit_linear_model(
     precision: int | None = None,
     weights: list[mp.mpf] | None = None,
     data_sigmas: list[mp.mpf | None] | None = None,
+    scale_errors_by_reduced_chi2: bool = False,
 ) -> FitResult:
     with precision_guard(precision):
         if len(x_data) != len(y_data):
@@ -291,6 +293,10 @@ def fit_linear_model(
                         "Weights must be positive.",
                     )
                 )
+        error_scaling = error_scaling_mode(
+            weighted=bool(weight_vec),
+            scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
+        )
 
         def _solve(y_targets: list[mp.mpf]) -> _LinearFitComputation:
             if len(y_targets) != rows:
@@ -345,6 +351,7 @@ def fit_linear_model(
                 residuals_mp,
                 weight_vec,
                 free_param_count=cols,
+                known_sigma=uses_known_sigma(error_scaling),
             )
 
             jtj_mp = design.T * design
@@ -354,7 +361,7 @@ def fit_linear_model(
                 inv = None
             covariance = []
             errors = {}
-            sigma2 = statistics.chi2 / statistics.dof if statistics.dof > 0 else mp.nan
+            sigma2 = covariance_scale_factor(error_scaling, statistics.chi2, statistics.dof)
             if inv is None:
                 covariance = [[mp.nan for _ in range(cols)] for _ in range(cols)]
                 for name in definition.parameter_names:
@@ -367,7 +374,7 @@ def fit_linear_model(
                     covariance.append(row)
                     value = row[i]
                     errors[definition.parameter_names[i]] = (
-                        mp.sqrt(value) if (value >= 0 and statistics.dof > 0) else mp.nan
+                        mp.sqrt(value) if (mp.isfinite(value) and value >= 0) else mp.nan
                     )
 
             expression = _expression_text(definition)
@@ -379,6 +386,7 @@ def fit_linear_model(
                 "evaluator": evaluator,
                 "dof": int(statistics.dof),
                 "covariance_parameters": list(definition.parameter_names),
+                "error_scaling": error_scaling,
             }
             if weight_vec:
                 details["weighted"] = True

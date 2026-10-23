@@ -243,11 +243,17 @@ def api_help_specs():
                 )
             extrapolation_methods[method_key] = _as_dict(substitute_help_placeholders(method_block))
 
+        fitting_options: dict[str, dict] = {}
+        for option_key, option_data in _as_dict(help_specs.get("fitting_options", {})).items():
+            option_map = _as_dict(option_data)
+            fitting_options[option_key] = _as_dict(option_map.get(lang)) or _as_dict(option_map.get("zh"))
+
         return current_app.response_class(
             response=json.dumps(
                 {
                     "formula_help": formula_help,
                     "extrapolation_methods": extrapolation_methods,
+                    "fitting_options": fitting_options,
                 },
                 ensure_ascii=False,
             ),

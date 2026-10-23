@@ -13,12 +13,14 @@ from extrapolation_methods import (
     apply_sequence_accelerator,
 )
 from shared.bilingual import _dual_msg
+from shared.fitting_uncertainty import ERROR_SCALING_UNWEIGHTED, error_scaling_mode, uses_known_sigma
 from shared.numerics import noise_floor
 
 from .auto_models import AUTO_MODELS, AutoModelDefinition, fit_linear_model
 from .constraints import ParameterState
 from .hp_fitter import FitResult, combine_error_components, fit_custom_model
 from .model_parser import ModelSpecification
+from .statistics import compute_fit_statistics
 
 
 class AutoFitCancelled(Exception):
@@ -82,7 +84,14 @@ class AutoFitSummary:
         return None
 
 
-def _sequence_model(y_data: list[mp.mpf], precision: int, weights_supplied: bool) -> AutoModelResult:
+def _sequence_model(
+    y_data: list[mp.mpf],
+    precision: int,
+    weights_supplied: bool,
+    *,
+    weights: list[mp.mpf] | None = None,
+    error_scaling: str = ERROR_SCALING_UNWEIGHTED,
+) -> AutoModelResult:
     config = SequenceAcceleratorConfig(precision=precision)
     try:
         accel = apply_sequence_accelerator("shanks", y_data, config)
@@ -101,6 +110,23 @@ def _sequence_model(y_data: list[mp.mpf], precision: int, weights_supplied: bool
     bic = mp.log(n) + n * mp.log(noise)
     rmse = mp.sqrt(chi2 / n)
     r2 = mp.mpf("1") - (chi2 / sst if sst != 0 else mp.mpf("0"))
+    reduced_chi2 = chi2 / dof
+    if weights:
+        # The limit itself ignores the weights, but its goodness of fit must use
+        # the same weights and AIC/BIC convention as every other candidate.
+        weighted_stats = compute_fit_statistics(
+            y_data,
+            residuals,
+            weights,
+            free_param_count=1,
+            known_sigma=uses_known_sigma(error_scaling),
+        )
+        chi2 = weighted_stats.chi2
+        reduced_chi2 = weighted_stats.reduced_chi2
+        aic = weighted_stats.aic
+        bic = weighted_stats.bic
+        rmse = weighted_stats.rmse
+        r2 = weighted_stats.r2
     error_estimate = accel.metadata.get("error_estimate")
     if error_estimate is None:
         error_estimate = mp.sqrt(noise)
@@ -111,7 +137,7 @@ def _sequence_model(y_data: list[mp.mpf], precision: int, weights_supplied: bool
         params={"limit": limit},
         param_errors=total_errors,
         chi2=chi2,
-        reduced_chi2=chi2 / dof,
+        reduced_chi2=reduced_chi2,
         aic=aic,
         bic=bic,
         r2=r2,
@@ -131,6 +157,7 @@ def _sequence_model(y_data: list[mp.mpf], precision: int, weights_supplied: bool
                 "en": "The error estimate of sequence acceleration is heuristic to that method itself, not the statistical σ from χ² fitting.",
             },
             "weights_ignored": weights_supplied,
+            "error_scaling": error_scaling,
         },
     )
     return AutoModelResult(SEQUENCE_MODEL_ID, "Sequence acceleration", True, fit)
@@ -147,9 +174,15 @@ def auto_fit_dataset(
     data_sigmas: list[mp.mpf | None] | None = None,
     should_cancel: Optional[Callable[[], bool]] = None,
     per_model_timeout_seconds: Optional[float] = None,
+    scale_errors_by_reduced_chi2: bool = False,
 ) -> AutoFitSummary:
     """Fit every built-in model + extras + customs to (x, y), pick the
     best by AIC, return a summary.
+
+    Every candidate is fitted with the same weights and the same error
+    convention (``scale_errors_by_reduced_chi2``), so all AIC values use one
+    likelihood: known-sigma χ² + 2k for absolute weights, n·ln(χ²/n) + 2k
+    otherwise. Mixed conventions are rejected rather than compared.
 
     Responsiveness control:
 
@@ -208,6 +241,7 @@ def auto_fit_dataset(
                     precision=precision,
                     weights=weights,
                     data_sigmas=data_sigmas,
+                    scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
                 )
             fit = _linear_fit()
             results.append(AutoModelResult(definition.identifier, definition.label, True, fit))
@@ -239,6 +273,7 @@ def auto_fit_dataset(
                     precision=precision,
                     weights=weights,
                     data_sigmas=data_sigmas,
+                    scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
                 )
             fit = _custom_fit()
             results.append(AutoModelResult(identifier, display_label, True, fit))
@@ -247,7 +282,31 @@ def auto_fit_dataset(
 
     _check_cancel()
     if len(y_series) >= 3:
-        results.append(_sequence_model(y_series, precision, bool(weights) or bool(data_sigmas)))
+        results.append(
+            _sequence_model(
+                y_series,
+                precision,
+                bool(weights) or bool(data_sigmas),
+                weights=weights,
+                error_scaling=error_scaling_mode(
+                    weighted=bool(weights),
+                    scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
+                ),
+            )
+        )
+
+    conventions = {
+        result.fit_result.details.get("error_scaling")
+        for result in results
+        if result.success and result.fit_result is not None
+    }
+    if len(conventions) > 1:
+        raise ValueError(
+            _dual_msg(
+                f"候选模型的误差口径不一致，AIC 不可比较: {sorted(map(str, conventions))}",
+                f"Candidate models use different error conventions; AIC values are not comparable: {sorted(map(str, conventions))}",
+            )
+        )
 
     best_model = None
     best_score = None

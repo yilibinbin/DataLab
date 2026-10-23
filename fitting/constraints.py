@@ -84,7 +84,16 @@ class ParameterState:
         params: dict[str, mp.mpf] = {}
         for name, value in zip(self.free_params, free_vector):
             lower, upper = self.bounds.get(name, (None, None))
+            if lower is not None and upper is not None and lower > upper:
+                raise ValueError(_dual_msg(f"参数 {name} 的最小值不能大于最大值。", f"Parameter {name} minimum cannot exceed maximum."))
             mp_value = mp.mpf(value)
+            if not mp.isfinite(mp_value):
+                raise ValueError(
+                    _dual_msg(
+                        f"参数 {name} 的值不是有限数：{mp_value}。",
+                        f"Parameter {name} value is not finite: {mp_value}.",
+                    )
+                )
             if lower is not None and mp_value < lower:
                 mp_value = lower
             if upper is not None and mp_value > upper:
@@ -161,19 +170,48 @@ def build_parameter_state(config: Mapping[str, Mapping[str, object]], parameter_
 
             dependent_defs[name] = definition
             continue
-        if conf.get("fixed") is not None:
-            fixed_values[name] = _to_mpf(
-                conf.get("fixed", conf.get("initial", conf.get("value", 0))), mp.mpf("0")
+        min_value = conf.get("min")
+        max_value = conf.get("max")
+        lower = _to_mpf(min_value) if min_value is not None else None
+        upper = _to_mpf(max_value) if max_value is not None else None
+        if (lower is not None and mp.isnan(lower)) or (upper is not None and mp.isnan(upper)):
+            raise ValueError(
+                _dual_msg(
+                    f"参数 {name} 的边界必须是有限数或无穷。",
+                    f"Parameter {name} bounds must be finite or infinite.",
+                )
             )
+        if lower is not None and upper is not None and lower > upper:
+            raise ValueError(
+                _dual_msg(
+                    f"参数 {name} 的最小值不能大于最大值。",
+                    f"Parameter {name} minimum cannot exceed maximum.",
+                )
+            )
+        if conf.get("fixed") is not None:
+            fixed = _to_mpf(conf.get("fixed"), mp.mpf("0"))
+            if not mp.isfinite(fixed) or (lower is not None and fixed < lower) or (upper is not None and fixed > upper):
+                raise ValueError(
+                    _dual_msg(
+                        f"参数 {name} 的固定值必须位于边界内。",
+                        f"Parameter {name} fixed value must lie within its bounds.",
+                    )
+                )
+            fixed_values[name] = fixed
             continue
         free_params.append(name)
         initial_guess[name] = _to_mpf(conf.get("initial", conf.get("value", 1.0)), mp.mpf("1"))
-        min_value = conf.get("min")
-        max_value = conf.get("max")
-        bounds[name] = (
-            _to_mpf(min_value) if min_value is not None else None,
-            _to_mpf(max_value) if max_value is not None else None,
-        )
+        if not mp.isfinite(initial_guess[name]):
+            raise ValueError(
+                _dual_msg(
+                    f"参数 {name} 的初值必须是有限数。",
+                    f"Parameter {name} initial value must be finite.",
+                )
+            )
+        bounds[name] = (lower, upper)
+        initial = initial_guess[name]
+        if (lower is not None and initial < lower) or (upper is not None and initial > upper):
+            raise ValueError(_dual_msg(f"参数 {name} 的初值必须位于边界内。", f"Parameter {name} initial value must lie within its bounds."))
 
     if not free_params:
         raise ValueError(

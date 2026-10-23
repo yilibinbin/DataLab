@@ -132,6 +132,7 @@ def refine_fit_with_mcmc(
     observations: Sequence[object],
     targets: Sequence[mp.mpf],
     likelihood_weights: Sequence[mp.mpf] | None,
+    seed: int | None = None,
 ) -> None:
     """Run MCMC refinement on ``fit_result`` in place, writing diagnostics to
     ``fit_result.details``. Self-skips (with a log line) when emcee is missing,
@@ -212,6 +213,7 @@ def refine_fit_with_mcmc(
             n_steps=800,
             n_burn_in=200,
             proposal_scale=proposal_scale,
+            seed=seed,
         )
     except Exception as exc:  # noqa: BLE001
         _logger.warning("MCMC run failed: %s", exc)
@@ -255,6 +257,7 @@ def refine_fit_with_mcmc(
         "lo_ci": mcmc_result.lo_ci,
         "hi_ci": mcmc_result.hi_ci,
         "acceptance_fraction": mcmc_result.acceptance_fraction,
+        "seed": mcmc_result.seed,
     }
     if chain_warning:
         fit_result.details["mcmc_warning"] = chain_warning
