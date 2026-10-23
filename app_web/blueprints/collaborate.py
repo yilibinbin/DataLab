@@ -617,18 +617,6 @@ def create_collab_blueprint(socketio: Any) -> Any:
         except Exception:  # noqa: BLE001 - some test harnesses lack request.sid
             return None
 
-    def _is_tracked(sid: str | None, session_id: str, name: str) -> bool:
-        if not sid:
-            return False
-        with _sid_lock:
-            return (session_id, name) in _sid_to_joined.get(sid, set())
-
-    def _track_join(sid: str | None, session_id: str, name: str) -> None:
-        if not sid:
-            return
-        with _sid_lock:
-            _sid_to_joined.setdefault(sid, set()).add((session_id, name))
-
     def _untrack_join(
         sid: str | None, session_id: str, name: str
     ) -> None:
@@ -718,12 +706,14 @@ def create_collab_blueprint(socketio: Any) -> Any:
         # Sanitize once: the broadcast and sid tracker need the same name.
         participant_name = _sanitize_participant_name(raw_participant)
         join_sid = _current_sid()
-        session = registry.join(
-            session_id,
-            participant_name,
-            join_token,
-            count=not _is_tracked(join_sid, session_id, participant_name),
-        )
+        membership = (session_id, participant_name)
+        # Check, count and record atomically so concurrent repeats from one
+        # socket count once. Lock order is always _sid_lock -> registry lock.
+        with _sid_lock:
+            tracked = bool(join_sid) and membership in _sid_to_joined.get(join_sid, set())
+            session = registry.join(session_id, participant_name, join_token, count=not tracked)
+            if session is not None and join_sid:
+                _sid_to_joined.setdefault(join_sid, set()).add(membership)
         if session is None:
             # One ambiguous error for missing session and wrong token; the
             # socket has no privileges until a successful join.
@@ -738,8 +728,6 @@ def create_collab_blueprint(socketio: Any) -> Any:
             )
         except Exception:  # noqa: BLE001 — flask_session may be unavailable in some test modes
             pass
-        # sid → memberships lets disconnect leave every session joined.
-        _track_join(join_sid, session_id, participant_name)
         emit(
             "joined",
             {"session_id": session_id, "participant": participant_name},

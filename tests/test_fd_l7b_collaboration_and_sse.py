@@ -400,3 +400,41 @@ def test_two_sockets_with_the_same_name_each_hold_a_slot(collab_app):
     )
     assert response.get_json()["participants"] == ["alice"]
     second.disconnect(namespace="/collab")
+
+
+def test_concurrent_duplicate_joins_from_one_socket_count_once(collab_app, monkeypatch):
+    from app_web.blueprints import collaborate
+
+    app, sio = collab_app
+    monkeypatch.setattr(collaborate, "MAX_LIVE_SESSIONS", 1)
+    created = _post_session(app.test_client(), app).get_json()
+    client = sio.test_client(app, namespace="/collab")
+
+    counts: list[bool] = []
+    original_join = collaborate.SessionRegistry.join
+
+    def slow_join(self, session_id, participant, token, *, count=True):
+        counts.append(count)
+        time.sleep(0.2)  # widen the check-then-act window
+        return original_join(self, session_id, participant, token, count=count)
+
+    monkeypatch.setattr(collaborate.SessionRegistry, "join", slow_join)
+    payload = {"session_id": created["session_id"], "join_token": created["join_token"], "participant": "alice"}
+    workers = [
+        threading.Thread(target=client.emit, args=("join", payload), kwargs={"namespace": "/collab"})
+        for _ in range(2)
+    ]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=5)
+    assert sorted(counts) == [False, True]
+
+    client.disconnect(namespace="/collab")
+    future = collaborate._monotonic() + collaborate.SESSION_IDLE_TTL_SECONDS + 1
+    monkeypatch.setattr(collaborate, "_monotonic", lambda: future)
+    response = app.test_client().get(
+        f"/collab/session/{created['session_id']}",
+        headers={"X-Collab-Token": created["join_token"]},
+    )
+    assert response.status_code == 404
