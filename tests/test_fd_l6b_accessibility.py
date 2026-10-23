@@ -38,6 +38,7 @@ def _question_buttons(window: Any) -> list[QPushButton]:
 _HELP = [
     ("method_help_btn", "帮助：外推方法", "Help: extrapolation method", "打开当前外推方法的帮助说明", "Open help for the current extrapolation method"),
     ("use_file_hint_btn", "帮助：数据文件", "Help: data file", "打开数据文件提示", "Open data file hint"),
+    ("fit_scale_errors_help_btn", "帮助：按 √χ²_red 缩放参数误差", "Help: scale parameter errors by √χ²_red", "打开参数误差口径（绝对 σ 与按 √χ²_red 缩放）的帮助说明", "Open help on parameter-error conventions (absolute σ vs scaled by √χ²_red)"),
     ("root_equations_help_button", "帮助：方程", "Help: equations", "打开方程输入帮助", "Open help for equation input"),
     ("root_unknowns_help_button", "帮助：未知量", "Help: unknowns", "打开未知量输入帮助", "Open help for unknown inputs"),
     ("root_mode_help_button", "帮助：求解模式", "Help: solve mode", "打开求解模式帮助", "Open help for solve mode"),
