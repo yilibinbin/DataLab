@@ -68,8 +68,10 @@ def test_fit_custom_model_expression_same_as_extrapolation_and_error_propagation
     ],
 )
 def test_fit_custom_model_rejects_unsafe_expressions(expr: str, must_contain: str):
-    model = build_model_specification(expr, ["x1"], ["P"])
+    # The shared engine may reject unsafe syntax while building the model or,
+    # at the latest, on first evaluation; either way it must never evaluate it.
     with pytest.raises(ValueError) as excinfo:
+        model = build_model_specification(expr, ["x1"], ["P"])
         model.evaluate({"x1": mp.mpf("0.1")}, {"P": mp.mpf("1.0")})
     assert must_contain in str(excinfo.value)
 

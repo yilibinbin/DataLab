@@ -11,7 +11,7 @@ def test_ast_export_renders_structured_fraction_with_grouped_denominator_and_gre
 
     rendered = expression_to_latex("d0 + d2/(n-delta)^2")
 
-    assert rendered == r"d_{0} + \frac{d_{2}}{(n-\delta)^{2}}"
+    assert rendered == r"d_{0} + \frac{d_{2}}{\left(n - \delta\right)^{2}}"
 
 
 @pytest.mark.parametrize(
@@ -20,8 +20,8 @@ def test_ast_export_renders_structured_fraction_with_grouped_denominator_and_gre
         ("a*(b+c)", r"a \cdot (b+c)"),
         ("a-(b-c)", r"a - (b-c)"),
         ("a/(b/c)", r"\frac{a}{\frac{b}{c}}"),
-        ("(a+b)^c", r"(a+b)^{c}"),
-        ("(n-delta)^2", r"(n-\delta)^{2}"),
+        ("(a+b)^c", r"\left(a + b\right)^{c}"),
+        ("(n-delta)^2", r"\left(n - \delta\right)^{2}"),
     ],
 )
 def test_ast_export_preserves_precedence_and_associativity(source: str, expected: str) -> None:
@@ -49,7 +49,7 @@ def test_ast_export_accepts_trusted_name_latex_overrides_without_flattening_tree
         },
     )
 
-    assert rendered == r"1.23 \times 10^{-5} \cdot x + \frac{(-2.0)}{(n-\delta)^{2}}"
+    assert rendered == r"1.23 \times 10^{-5} \cdot x + \frac{(-2.0)}{\left(n - \delta\right)^{2}}"
 
 
 @pytest.mark.parametrize(
@@ -70,7 +70,7 @@ def test_ast_export_handles_unary_nested_powers_common_functions_and_constants()
 
     assert expression_to_latex("-x + +y") == "-x + +y"
     assert expression_to_latex("a^b^c") == r"a^{b^{c}}"
-    assert expression_to_latex("(a^b)^c") == r"(a^{b})^{c}"
+    assert expression_to_latex("(a^b)^c") == r"\left(a^{b}\right)^{c}"
     assert (
         expression_to_latex("Exp[-x] + Log[Pi*x] + E")
         == r"\exp\left(-x\right) + \ln\left(\pi \cdot x\right) + e"

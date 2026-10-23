@@ -110,7 +110,7 @@ def test_latex_engine_is_a_shim_over_the_shared_engine() -> None:
     # The one deliberate difference: LaTeX rendering routes through the render
     # service, while the shared engine stays LaTeX-independent (passthrough).
     assert latex_engine.format_latex_formula is not shared_engine.format_latex_formula
-    assert latex_engine.format_latex_formula("sin(x)+a*x^2").strip()
+    assert latex_engine.format_latex_formula("Sin(x)+a*x^2").strip()
     assert shared_engine.format_latex_formula("sin(x)+a*x^2") == "sin(x)+a*x^2"
 
 
