@@ -156,7 +156,7 @@ def test_session_registry_multi_session_per_sid_via_join_set():
     assert "alice" in snap2.participants
     # Leaving s1 must not evict alice from s2.
     reg.leave(s1.session_id, "alice")
-    assert reg.get(s1.session_id) is None  # session auto-deleted (empty)
+    assert reg.get(s1.session_id).participants == {}  # retained until idle TTL
     snap2_after = reg.get(s2.session_id)
     assert snap2_after is not None
     assert "alice" in snap2_after.participants
@@ -185,9 +185,9 @@ def test_duplicate_participant_names_counted_separately():
     assert snap is not None
     assert snap.participants.get("alice") == 1
 
-    # Second disconnect drops to 0 — name removed, session auto-deletes.
+    # Second disconnect drops to 0 — name removed, empty room retained.
     reg.leave(s.session_id, "alice")
-    assert reg.get(s.session_id) is None
+    assert reg.get(s.session_id).participants == {}
 
 
 # ---------------------------------------------------------------

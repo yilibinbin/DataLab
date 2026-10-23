@@ -199,3 +199,7 @@ Session creation is rate-limited per client IP. When capacity is reached, empty 
 
 - Run with `DATALAB_DEBUG=1` in development only
 - For systemd deployments, use `journalctl -u datalab-web -f`
+
+## Optional real-time collaboration
+
+Collaboration is disabled by default. Set `DATALAB_ENABLE_COLLAB=1` and use `create_app_with_socketio()` (returns an app/socketio pair), following the [collaboration guide](collaboration.en.md) to create a single-process WSGI entrypoint. Plain `create_app()` does not register collaboration. State lives in process memory and is lost on restart; do not reuse the ordinary multi-worker command. Multiple processes require a custom shared registry, sticky sessions and a Socket.IO message queue. With debug off the development entrypoint only permits loopback hosts; use a Socket.IO-capable production deployment and proxy for external access.

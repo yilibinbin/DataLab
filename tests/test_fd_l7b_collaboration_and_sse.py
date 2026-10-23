@@ -11,6 +11,7 @@ pytest.importorskip("flask_socketio")
 @pytest.fixture
 def collab_app(monkeypatch):
     monkeypatch.setenv("DATALAB_WEB_SECRET", "test-only-secret-do-not-use")
+    monkeypatch.setenv("DATALAB_ENABLE_COLLAB", "1")
     from app_web.server import create_app_with_socketio
 
     app, socketio = create_app_with_socketio()
