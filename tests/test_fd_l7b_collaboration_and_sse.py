@@ -363,3 +363,40 @@ def test_disconnect_clears_all_session_authorizations(collab_app):
     assert len(auth["collab_joined_sessions"]) == 2
     client.disconnect(namespace="/collab")
     assert not auth.get("collab_joined_sessions")
+
+
+def test_repeated_join_from_one_socket_does_not_leave_a_ghost_participant(collab_app, monkeypatch):
+    from app_web.blueprints import collaborate
+
+    app, sio = collab_app
+    monkeypatch.setattr(collaborate, "MAX_LIVE_SESSIONS", 1)
+    created = _post_session(app.test_client(), app).get_json()
+    client = sio.test_client(app, namespace="/collab")
+    _join(client, created["session_id"], created["join_token"], "alice")
+    _join(client, created["session_id"], created["join_token"], "alice")
+    client.disconnect(namespace="/collab")
+    future = collaborate._monotonic() + collaborate.SESSION_IDLE_TTL_SECONDS + 1
+    monkeypatch.setattr(collaborate, "_monotonic", lambda: future)
+
+    response = app.test_client().get(
+        f"/collab/session/{created['session_id']}",
+        headers={"X-Collab-Token": created["join_token"]},
+    )
+    assert response.status_code == 404
+    assert _post_session(app.test_client(), app).status_code == 200
+
+
+def test_two_sockets_with_the_same_name_each_hold_a_slot(collab_app):
+    app, sio = collab_app
+    created = _post_session(app.test_client(), app).get_json()
+    first = sio.test_client(app, namespace="/collab")
+    second = sio.test_client(app, namespace="/collab")
+    _join(first, created["session_id"], created["join_token"], "alice")
+    _join(second, created["session_id"], created["join_token"], "alice")
+    first.disconnect(namespace="/collab")
+    response = app.test_client().get(
+        f"/collab/session/{created['session_id']}",
+        headers={"X-Collab-Token": created["join_token"]},
+    )
+    assert response.get_json()["participants"] == ["alice"]
+    second.disconnect(namespace="/collab")

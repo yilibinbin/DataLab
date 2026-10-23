@@ -76,5 +76,3 @@ def external_cancellation_scope(checker: CancellationChecker | None) -> Iterator
         yield
     finally:
         _CURRENT_CANCELLATION_TOKEN.reset(reset)
-
-

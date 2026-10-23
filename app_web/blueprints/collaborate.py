@@ -366,7 +366,7 @@ class SessionRegistry:
             return self._snapshot_locked(session)
 
     def join(
-        self, session_id: str, participant: str, token: str
+        self, session_id: str, participant: str, token: str, *, count: bool = True
     ) -> CollabSession | None:
         """Add a participant to a session. Requires a valid token —
         anyone with only the session id is denied access.
@@ -387,7 +387,10 @@ class SessionRegistry:
             # Refcount: two live sockets named "alice" each get one
             # slot. One disconnect decrements; only when count hits
             # zero is the name removed.
-            session.participants[name] = session.participants.get(name, 0) + 1
+            # ``count=False`` re-authenticates a socket that already holds
+            # this membership, so a repeated join cannot inflate the count.
+            if count or name not in session.participants:
+                session.participants[name] = session.participants.get(name, 0) + 1
             session.last_activity = _monotonic()
             return self._snapshot_locked(session)
 
@@ -608,6 +611,18 @@ def create_collab_blueprint(socketio: Any) -> Any:
     _sid_to_joined: dict[str, set[tuple[str, str]]] = {}
     _sid_lock = threading.Lock()
 
+    def _current_sid() -> str | None:
+        try:
+            return getattr(request, "sid", None)
+        except Exception:  # noqa: BLE001 - some test harnesses lack request.sid
+            return None
+
+    def _is_tracked(sid: str | None, session_id: str, name: str) -> bool:
+        if not sid:
+            return False
+        with _sid_lock:
+            return (session_id, name) in _sid_to_joined.get(sid, set())
+
     def _track_join(sid: str | None, session_id: str, name: str) -> None:
         if not sid:
             return
@@ -700,26 +715,22 @@ def create_collab_blueprint(socketio: Any) -> Any:
         if not isinstance(join_token, str) or not join_token:
             emit("error", {"code": ErrorCode.MISSING_JOIN_TOKEN})
             return
-        # Sanitize ONCE — registry.join would do it internally too,
-        # but we need the same string for the `joined` broadcast and
-        # the sid→membership tracker, so compute up front.
+        # Sanitize once: the broadcast and sid tracker need the same name.
         participant_name = _sanitize_participant_name(raw_participant)
-        session = registry.join(session_id, participant_name, join_token)
+        join_sid = _current_sid()
+        session = registry.join(
+            session_id,
+            participant_name,
+            join_token,
+            count=not _is_tracked(join_sid, session_id, participant_name),
+        )
         if session is None:
-            # Same ambiguous error for missing-session and
-            # wrong-token — no side channel for attackers. We don't
-            # disconnect() server-side; the client is expected to
-            # close after receiving 'error', and the SocketIO session
-            # has no privileges until the 'joined' event (tracked in
-            # flask.session['collab_joined_sessions']).
+            # One ambiguous error for missing session and wrong token; the
+            # socket has no privileges until a successful join.
             emit("error", {"code": ErrorCode.UNAUTHORIZED_OR_UNKNOWN_SESSION})
             return
         join_room(session_id)
-        # Track membership on the Flask session attached to this
-        # SocketIO connection so ``on_state_update`` can verify the
-        # caller actually joined (and didn't just spoof the
-        # session_id directly). Flask session is per-ws-connection
-        # in flask_socketio's threading mode.
+        # Per-connection Flask session lets on_state_update verify the join.
         try:
             flask_session["collab_joined_sessions"] = list(
                 set(flask_session.get("collab_joined_sessions", []))
@@ -727,16 +738,8 @@ def create_collab_blueprint(socketio: Any) -> Any:
             )
         except Exception:  # noqa: BLE001 — flask_session may be unavailable in some test modes
             pass
-        # Record SocketIO sid → (session_id, participant_name). Falls
-        # through silently if sid is unavailable (some test harnesses
-        # don't set request.sid). The set semantics let one socket
-        # join multiple sessions and have every membership cleaned up
-        # on disconnect.
-        try:
-            sid = getattr(request, "sid", None)
-        except Exception:  # noqa: BLE001
-            sid = None
-        _track_join(sid, session_id, participant_name)
+        # sid → memberships lets disconnect leave every session joined.
+        _track_join(join_sid, session_id, participant_name)
         emit(
             "joined",
             {"session_id": session_id, "participant": participant_name},
@@ -757,10 +760,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
         if not isinstance(session_id, str) or not session_id:
             emit("error", {"code": ErrorCode.MISSING_SESSION_ID})
             return
-        try:
-            sid = getattr(request, "sid", None)
-        except Exception:  # noqa: BLE001
-            sid = None
+        sid = _current_sid()
         with _sid_lock:
             memberships = _sid_to_joined.get(sid, set()) if sid else set()
             membership = next((entry for entry in memberships if entry[0] == session_id), None)
@@ -803,7 +803,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
             joined = flask_session.get("collab_joined_sessions") or []
         except Exception:  # noqa: BLE001
             joined = []
-        sid = getattr(request, "sid", None)
+        sid = _current_sid()
         with _sid_lock:
             is_member = any(
                 joined_id == session_id
@@ -845,10 +845,7 @@ def create_collab_blueprint(socketio: Any) -> Any:
         list until the next SESSION_IDLE_TTL sweep — confusing to
         co-participants who think the user is still active.
         """
-        try:
-            sid = getattr(request, "sid", None)
-        except Exception:  # noqa: BLE001
-            sid = None
+        sid = _current_sid()
         flask_session.pop("collab_joined_sessions", None)
         if not sid:
             return
