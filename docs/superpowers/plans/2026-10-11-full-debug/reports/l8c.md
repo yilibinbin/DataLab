@@ -56,3 +56,61 @@ Vendor：使用协调者提供并已核对 npm 官方 tarball integrity 的 **So
 - 协作按页面发送完整表单快照，顶层覆盖、最后到达者生效；并行编辑可能覆盖，无冲突合并/持久化/编辑锁。单进程内存注册表，重启丢失会话；容量压力可提前回收空会话。这些限制已在双语说明中明确。
 - 关闭对话框保持连接；离页会取消未完成加入/创建，恢复页面后可再次加入。刷新时令牌不保存，需使用原分享链接。
 - 未进行 commit、安装、真实服务启动或其他 worktree 操作。
+
+## 审查修复第 1 轮
+
+状态：**DONE**。本轮基于 `fd/l8c-web-collab@728e23c`，审查基准为 `git diff fix/full-debug-20261011...HEAD`；四项 Important 均修复，指定验收 **892 passed / 1 skipped / 0 failed，pytest rc=0**。上文 BLOCKED、初始验收数字和并发语义是初次实现的历史记录；本节及当前双语指南为本轮验收结论。未修改 ratchet 基线或其他 lane 文件。
+
+### 逐项根因、RED、修复与 GREEN
+
+本轮先加入回归测试、在未修复生产代码上确认 **6 failed（0.77 s）**，再实施修复；最初 Node 异步夹具的错误已先纠正，不计入缺陷 RED。测试运行实际 `collab.js`、`collab-ui.js`、`spreadsheet.js`，复用 L5b 的 DOM/冒泡事件模型，不替换 `loadFromText`。后端使用 Flask-SocketIO 测试客户端，不监听端口。
+
+| 问题 | 根因 | RED 证据 | 修复 | GREEN 证据 |
+|---|---|---|---|---|
+| 1. 并发更新不收敛 | 不回显发送者，消息没有版本，客户端无条件应用补丁；旧回显也可能覆盖更新的本地输入。 | `test_interleaved_updates_echo_versions_and_converge`：快照版本 `None != 0`；`test_transport_interleaving_discards_stale_versions_and_preserves_inflight_edits`：逆序回放最终 `'A' != 'B'`；`test_own_echo_preserves_unsent_input_until_debounce`：旧回显导致 `'A' != 'newer'`。 | registry 锁内原子合并、递增版本并复制快照；HTTP/入房快照含版本；每次接受向所有成员发送该版本完整共享状态，支持跳过旧版本时仍保留其他页面。客户端保留最高版本，用发送序号/回显确认保护后续在途输入，UI dirty 标记保护未发送输入；拒绝响应带受限关联序号，解除等待并恢复已接受状态，重连后重新调度未发送修改。 | 上述测试全部通过；真实双客户端 A/B 数据包回放到两个独立生产 JS 上下文，其中一端逆序接收，最终均为服务器的 B。补测跨页快照与两线程 registry 写入的版本/状态一致性。 |
+| 2. 表格拒绝补丁后隐藏值被改 | `applyPatch` 先写隐藏字段，再调用会返回 false 的表格加载方法。 | `test_rejected_sheet_patch_keeps_hidden_and_visible_values_atomic`：51 列被真实加载器拒绝，可见表格不变，隐藏字段却变成 51 个 x。 | 先执行表格校验/加载，仅成功后提交远端隐藏值与 changed 列表；拒绝时保留原表格和隐藏值，使用现有表格 alert。 | 同名测试通过，逐项断言表格序列化、隐藏字段均未改变、changed 为空且提示存在。 |
+| 3. 文本视图不触发实时同步 | body 下的文本编辑器只更新隐藏值，main 收不到数据变化事件。 | `test_text_view_input_bubbles_to_collaboration_and_debounces`：真实输入事件之后 main 收到 `0 != 2` 次通知。 | `_onTextViewInput` 更新隐藏值后派发冒泡 input；表格单元格/表头的 150 ms 序列化防抖前也立即通知，以保护期间的本地修改。`spreadsheet.js` 总计仅增加 3 行，保留既有 150 ms 序列化及焦点/粘贴/清空逻辑。 | 同名测试通过：body 挂载的文本编辑器连续两次输入，经隐藏字段冒泡给 main，300 ms 后仅发送一次最新文本。全部 L5b **127 passed**。 |
+| 4. 远端更新使单元格失焦 | `loadFromText` 重建表格节点，协作路径没有保存活动单元格。 | `test_remote_sheet_patch_restores_cell_focus_and_clamps_without_stealing`：远端重绘后 activeElement 不再是 cell(1,2)。 | 协作加载前保存打开编辑器内活动的可编辑单元格位置与选区偏移；加载成功后恢复 roving tabindex、焦点和选区，删除行列/缩短文本时夹取；闭合编辑器或外部焦点不抢焦点。 | 同名测试与 `test_remote_sheet_patch_restores_selection_and_clamps_offsets` 通过，覆盖位置夹取、选区 2…5 缩至 2…3、空单元格 0…0、编辑器关闭/外部焦点。 |
+
+补充审查闭环（同属问题 1/3，均先复现 RED 再修复）：
+
+- `test_rejected_submission_does_not_block_later_remote_updates`：拒绝后仍等待自己的回显，后续远端状态永久积压；RED 后增加错误关联序号与待确认提交处理，GREEN。
+- `test_reconnect_sends_unsent_input_after_snapshot`：重连后发送记录为 undefined，未恢复防抖；RED 后恢复 dirty 调度，GREEN。
+- `test_real_grid_input_is_protected_during_spreadsheet_debounce`：真实单元格输入与 150 ms 同步之间接收补丁，`'old-peer' != 'new-local'`；RED 后立即发出待同步通知，GREEN。
+- 这些补充回归与后端/焦点测试最终合计 **19 passed（2.13 s）**。新增选区测试的初始 Range 夹具及并发测试对 `create()` 活对象的误用已纠正，不把测试夹具失败记为生产缺陷。
+
+### 最终验证
+
+环境统一使用 `/Users/fanghao/miniconda3/bin/python`，`QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1`；pytest 加 `-p no:cacheprovider --timeout=300`，并行最多 `-n 2`。
+
+- 指定命令：`PYTEST_ADDOPTS=--timeout=300 ACCEPT_WORKERS=2 /private/var/folders/p6/mbyd_p7d1md2wcqhq2g07tw00000gn/T/opencode/datalab-debug/accept_lane.sh l8c` → **54 个测试文件，892 passed / 1 skipped / 0 failed / 1 warning（32.98 s），pytest rc=0；ruff rc=0；所有脚本列出的 JS 检查成功**。警告为既有 debug 启动策略用例的预期 RuntimeWarning，无高负载偶发失败或重跑项。
+- 脚本第 15 行 `tee` 进程替换写 `/dev/fd/62` 被沙箱拒绝；测试、ruff、node 和状态检查仍完整运行，以上结果来自工具捕获的实际输出，未把外层退出码单独当作测试通过证据，未声称既定 tee 文件已更新。
+- `pytest tests/test_fd_l8c_*.py` → **48 passed / 0 failed（5.29 s）**，1 个预期 debug 警告。
+- `pytest tests/test_fd_l5b_*.py` → **127 passed（8.93 s）**，焦点/粘贴/清空回归全部通过。
+- 修改 Python 的 `ruff check` → **All checks passed**。
+- 三个本轮修改 JS 分别 `node --check` → 全部退出 0；验收另包含 `i18n.js` 与 vendor 的语法检查。
+- `collaborate.py` **864 行 ≤ 870**；保留最外层 `ordered_events`、`_sid_lock` → registry 锁顺序、Flask 授权与 sid 当前成员双重检查；大小上限与错误码不变。
+- `git diff --check` → 通过。Python、JavaScript 与测试/协议文档只读复核均无剩余可操作发现；最终验收由主代理独立执行。
+- 没有安装依赖、启动真实服务或监听端口；未做真实浏览器验收，不将 Node DOM 模型等同于真实浏览器。
+
+### 已有测试改动
+
+- `tests/test_fd_l8c_backend.py::test_joiner_receives_snapshot_only_itself`：完整快照新增版本断言，保留只向加入者发送快照的断言。
+- `tests/test_fd_l8c_frontend.py::test_socket_client_events_csrf_and_leave`：Socket.IO 夹具补齐快照/更新版本，CSRF、通知、leave 和取消断言不变。
+- `tests/test_collab_integration.py::test_state_update_broadcasts_to_other_participants` 重命名为 `test_state_update_broadcasts_to_all_participants`：原“不回显发送者”正是本轮待修复契约；现在断言两端收到完全相同的带版本数据。
+
+### 本轮改动文件
+
+- `app_web/blueprints/collaborate.py`
+- `app_web/static/js/collab.js`
+- `app_web/static/js/collab-ui.js`
+- `app_web/static/js/spreadsheet.js`
+- `tests/test_fd_l8c_backend.py`
+- `tests/test_fd_l8c_frontend.py`
+- 新增 `tests/test_fd_l8c_review.py`
+- `tests/test_collab_integration.py`
+- `docs/web/collaboration.zh.md`
+- `docs/web/collaboration.en.md`
+- 本报告 `docs/superpowers/plans/2026-10-11-full-debug/reports/l8c.md`
+
+无越界修改。未执行 commit、push、切分支、stash、reset、clean 或 merge，改动留在工作区供协调者验收提交。
