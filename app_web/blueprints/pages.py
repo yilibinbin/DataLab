@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import logging
+
 from shared.compute_budget import ComputeBudgetError
-from shared.bilingual import _dual_msg
 
 from flask import Blueprint, flash, render_template, request
 
@@ -25,13 +26,12 @@ from ..logic.common import (
     _is_checked,
     is_monte_carlo_method,
     validate_web_form_limits,
-    web_limits,
-    _parse_int,
 )
 from .utils import get_lang
 
 
 bp = Blueprint("pages", __name__)
+_logger = logging.getLogger(__name__)
 
 
 SAMPLE_DATA = """A B C
@@ -122,29 +122,10 @@ def _run_statistics(data_text, form, *, lang: str):
     return run(data_text, form, lang=lang)
 
 
-def _validate_statistics_advanced_limits(data_text: str, form) -> None:
-    workflow = (form.get("stats_workflow") or "standard").strip()
-    if workflow != "bootstrap_confidence_intervals":
-        return
-    from datalab_core.statistics_table_input import parse_statistics_table
-    _max_dps, max_samples, max_work = web_limits()
-    resamples = _parse_int(form.get("stats_bootstrap_resamples"))
-    if resamples is None:
-        resamples = BOOTSTRAP_RESAMPLE_DEFAULT
-    if resamples > max_samples:
-        raise ComputeBudgetError(_dual_msg(
-            f"Bootstrap 重采样次数不能超过 {max_samples}（实际 {resamples}）。",
-            f"Bootstrap resample count must not exceed {max_samples} (got {resamples}).",
-        ))
-    headers, rows = parse_statistics_table(data_text)
-    value_text = (form.get("stats_value_columns") or "A").strip()
-    columns = [item.strip() for item in value_text.split(",") if item.strip()]
-    work = len(rows) * len(columns) * resamples
-    if work > max_work:
-        raise ComputeBudgetError(_dual_msg(
-            f"Bootstrap 工作量超过上限（{work} > {max_work}）。",
-            f"Bootstrap work exceeds the limit ({work} > {max_work}).",
-        ))
+def _validate_statistics_advanced_limits(data_text: str, form):
+    from ..logic.statistics_advanced_limits import prepare_advanced_statistics_form
+
+    return prepare_advanced_statistics_form(data_text, form)
 
 
 def _run_root_solving(form, *, lang: str):
@@ -373,13 +354,21 @@ def stats():
             return render_template("stats.html", **context)
         try:
             validate_web_form_limits(form, precision_field="stats_mp_precision")
-            _validate_statistics_advanced_limits(data_text, form)
+            form = _validate_statistics_advanced_limits(data_text, form)
             lang = get_lang()
             result = _run_statistics(data_text, form, lang=lang)
             context.update(result=result, warnings=result.warnings)
         except Exception as exc:  # pragma: no cover
-            if isinstance(exc, ComputeBudgetError) or (form.get("stats_workflow") or "standard").strip() != "standard":
-                flash(str(exc), "error")
+            workflow = (form.get("stats_workflow") or "standard").strip()
+            if workflow != "standard":
+                message = str(exc) or ""
+                if isinstance(exc, ValueError) and " / " in message and all(part.strip() for part in message.split(" / ", 1)):
+                    flash(message[:500], "error")
+                else:
+                    _logger.exception("Advanced statistics request failed")
+                    flash(f"i18n:{_error_key_for_exception(exc)}", "error")
+            elif isinstance(exc, ComputeBudgetError):
+                flash(str(exc)[:500], "error")
             else:
                 flash(f"i18n:{_error_key_for_exception(exc)}", "error")
     return render_template("stats.html", **context)

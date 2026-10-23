@@ -8,9 +8,11 @@ from typing import Any
 import mpmath as mp
 
 from shared.bilingual import _dual_msg
+from shared import statistics_workflow_specs as specs
 
+from .statistics_workflow_results import merge_statistics_workflow_payloads  # noqa: F401
 from .jobs import ComputeJobRequest, JobMode, JobOptions
-from .statistics import build_multi_column_statistics_requests, normalize_statistics_value_columns
+from .statistics import build_multi_column_statistics_requests
 from .statistics_bootstrap import BOOTSTRAP_WORKFLOW_MODE
 from .statistics_grouped import GROUPED_WORKFLOW_MODE
 from .statistics_hypothesis import HYPOTHESIS_WORKFLOW_MODE
@@ -18,6 +20,7 @@ from .statistics_matrix import MATRIX_WORKFLOW_MODE
 from .statistics_time_series import TIME_SERIES_WORKFLOW_MODE
 from .statistics_table_input import (
     statistics_column_values,
+    validate_statistics_columns,
     statistics_time_series_parse_numeric_token,
 )
 
@@ -41,8 +44,8 @@ class _RequestOptions:
 @dataclass(frozen=True)
 class BootstrapStatisticsOptions(_RequestOptions):
     target_statistic: str = "mean"
-    confidence_level: str = "0.95"
-    resample_count: int = 2000
+    confidence_level: str = specs.BOOTSTRAP_CONFIDENCE_DEFAULT
+    resample_count: int = specs.BOOTSTRAP_RESAMPLE_DEFAULT
     seed: int | None = None
     sample_mode: str = "population"
     trim_fraction: str | None = None
@@ -69,11 +72,11 @@ class HypothesisStatisticsOptions(_RequestOptions):
     value_column: str = "A"
     test_kind: str = "one_sample_t"
     second_column: str = "B"
-    null_parameter: str = "0"
+    null_parameter: str = specs.HYPOTHESIS_NULL_DEFAULT
     alternative: str = "two_sided"
-    alpha: str = "0.05"
+    alpha: str = specs.HYPOTHESIS_ALPHA_DEFAULT
     expected_source: str = "counts"
-    fitted_parameter_count: int = 0
+    fitted_parameter_count: int = specs.HYPOTHESIS_FITTED_PARAMETER_DEFAULT
 
 
 @dataclass(frozen=True)
@@ -81,22 +84,22 @@ class TimeSeriesStatisticsOptions(_RequestOptions):
     series_method: str = "rolling_mean"
     time_column: str = ""
     sigma_columns: tuple[str, ...] = ()
-    window_size: int = 3
-    min_periods: int = 3
+    window_size: int = specs.TIME_SERIES_WINDOW_DEFAULT
+    min_periods: int = specs.TIME_SERIES_MIN_PERIODS_DEFAULT
     alignment: str = "right"
     denominator: str = "sample"
-    ewma_parameter: str = "alpha"
-    ewma_value: str = "0.5"
-    adjust: bool = False
+    ewma_parameter: str = specs.TIME_SERIES_EWMA_PARAMETER_DEFAULT
+    ewma_value: str = specs.TIME_SERIES_EWMA_VALUE_DEFAULT
+    adjust: bool = specs.TIME_SERIES_EWMA_ADJUST_DEFAULT
 
 
 def _rows_and_headers(headers: Sequence[str], rows: Sequence[Sequence[Any]]) -> tuple[tuple[str, ...], tuple[tuple[str, ...], ...], tuple[str, ...]]:
     normalized_headers = tuple(str(header) for header in headers)
     normalized_rows = tuple(tuple(str(cell).strip() for cell in row) for row in rows)
     if not normalized_headers or not normalized_rows:
-        raise ValueError("statistics table must contain headers and at least one row.")
+        raise ValueError(_dual_msg("统计表必须包含表头和至少一行数据。", "Statistics table must contain headers and at least one row."))
     if any(len(row) != len(normalized_headers) for row in normalized_rows):
-        raise ValueError("statistics table rows must match the header width.")
+        raise ValueError(_dual_msg("统计表每行的列数必须与表头一致。", "Statistics table rows must match the header width."))
     source_row_ids = tuple(str(index) for index in range(1, len(normalized_rows) + 1))
     return normalized_headers, normalized_rows, source_row_ids
 
@@ -112,7 +115,7 @@ def _job(inputs: Mapping[str, object], *, precision_digits: int | None, uncertai
 
 def build_bootstrap_statistics_requests(*, headers: Sequence[str], rows: Sequence[Sequence[Any]], value_columns: Sequence[str] | str, options: BootstrapStatisticsOptions, precision_digits: int | None = None, uncertainty_digits: int | None = None, sigma_rows: Sequence[Sequence[Any | None]] | None = None, units: Mapping[str, object] | None = None, request_id_prefix: str = "statistics-bootstrap") -> StatisticsWorkflowRequestPlan:
     normalized_headers, normalized_rows, source_row_ids = _rows_and_headers(headers, rows)
-    columns = normalize_statistics_value_columns(value_columns=value_columns, headers=normalized_headers)
+    columns = validate_statistics_columns(value_columns, normalized_headers)
     column_groups = build_multi_column_statistics_requests(
         headers=normalized_headers, rows=normalized_rows, sigma_rows=sigma_rows,
         value_columns=columns, stats_mode="mean", use_sample=options.sample_mode == "sample",
@@ -145,9 +148,9 @@ def build_bootstrap_statistics_requests(*, headers: Sequence[str], rows: Sequenc
 
 def build_matrix_statistics_request(*, headers: Sequence[str], rows: Sequence[Sequence[Any]], value_columns: Sequence[str] | str, options: MatrixStatisticsOptions, precision_digits: int | None = None, uncertainty_digits: int | None = None, units: Mapping[str, object] | None = None, request_id: str = "statistics-matrix") -> StatisticsWorkflowRequestPlan:
     normalized_headers, normalized_rows, source_row_ids = _rows_and_headers(headers, rows)
-    columns = normalize_statistics_value_columns(value_columns=value_columns, headers=normalized_headers)
+    columns = validate_statistics_columns(value_columns, normalized_headers)
     if len(columns) < 2:
-        raise ValueError("matrix statistics requires at least two value columns.")
+        raise ValueError(_dual_msg("矩阵统计至少需要两列数值列。", "Matrix statistics requires at least two value columns."))
     inputs: dict[str, object] = {"workflow_mode": MATRIX_WORKFLOW_MODE, "headers": normalized_headers, "rows": normalized_rows, "value_columns": columns, "missing_policy": options.missing_policy, "use_sample": options.use_sample, "source_row_ids": source_row_ids}
     if units is not None:
         inputs["units"] = units
@@ -157,9 +160,9 @@ def build_matrix_statistics_request(*, headers: Sequence[str], rows: Sequence[Se
 
 def build_grouped_statistics_request(*, headers: Sequence[str], rows: Sequence[Sequence[Any]], value_columns: Sequence[str] | str, options: GroupedStatisticsOptions, precision_digits: int | None = None, uncertainty_digits: int | None = None, units: Mapping[str, object] | None = None, request_id: str = "statistics-grouped") -> StatisticsWorkflowRequestPlan:
     normalized_headers, normalized_rows, source_row_ids = _rows_and_headers(headers, rows)
-    columns = normalize_statistics_value_columns(value_columns=value_columns, headers=normalized_headers)
+    columns = validate_statistics_columns(value_columns, normalized_headers)
     if not options.group_column:
-        raise ValueError("group column must be provided.")
+        raise ValueError(_dual_msg("必须提供分组列。", "Group column must be provided."))
     inputs: dict[str, object] = {"workflow_mode": GROUPED_WORKFLOW_MODE, "headers": normalized_headers, "rows": normalized_rows, "group_column": options.group_column, "value_columns": columns, "sigma_column": options.sigma_column or None, "stats_mode": options.stats_mode, "use_sample": options.use_sample, "use_weighted_variance": options.use_weighted_variance, "trim_fraction": options.trim_fraction, "source_row_ids": source_row_ids}
     if units is not None:
         inputs["units"] = units
@@ -194,13 +197,13 @@ def build_hypothesis_statistics_request(*, headers: Sequence[str], rows: Sequenc
 
 def build_time_series_statistics_requests(*, headers: Sequence[str], rows: Sequence[Sequence[Any]], value_columns: Sequence[str] | str, options: TimeSeriesStatisticsOptions, precision_digits: int | None = None, uncertainty_digits: int | None = None, units: Mapping[str, object] | None = None, lang: str = "zh", request_id_prefix: str = "statistics-time-series") -> StatisticsWorkflowRequestPlan:
     normalized_headers, normalized_rows, source_row_ids = _rows_and_headers(headers, rows)
-    columns = normalize_statistics_value_columns(value_columns=value_columns, headers=normalized_headers)
+    columns = validate_statistics_columns(value_columns, normalized_headers)
     header_index = {header: index for index, header in enumerate(normalized_headers)}
     if options.time_column and options.time_column not in header_index:
-        raise ValueError(f"Time/index column not found: {options.time_column}")
+        raise ValueError(_dual_msg(f"找不到时间/索引列：{options.time_column}。", f"Time/index column not found: {options.time_column}."))
     sigma_map = dict(zip(columns, options.sigma_columns, strict=False))
     if options.sigma_columns and len(options.sigma_columns) != len(columns):
-        raise ValueError("time-series requires one sigma column per value column.")
+        raise ValueError(_dual_msg("时间序列必须为每个数值列提供一个 σ 列。", "Time-series requires one sigma column per value column."))
     time_labels = tuple(row[header_index[options.time_column]] for row in normalized_rows) if options.time_column else ()
     requests: list[ComputeJobRequest] = []
     for column_index, value_column in enumerate(columns, 1):
@@ -211,7 +214,7 @@ def build_time_series_statistics_requests(*, headers: Sequence[str], rows: Seque
         sigma_column = sigma_map.get(value_column)
         if sigma_column:
             if sigma_column not in header_index:
-                raise ValueError(f"Time-series sigma column not found: {sigma_column}")
+                raise ValueError(_dual_msg(f"找不到时间序列 σ 列：{sigma_column}。", f"Time-series sigma column not found: {sigma_column}."))
             sigmas_list: list[str] = []
             for row_index, row in enumerate(normalized_rows, 2):
                 sigma_text = statistics_time_series_parse_numeric_token(row[header_index[sigma_column]], lang=lang, precision=precision_digits or options.precision_digits or 16, line_num=row_index)
@@ -230,6 +233,7 @@ def build_time_series_statistics_requests(*, headers: Sequence[str], rows: Seque
             inputs["units"] = units
         requests.append(_job(inputs, precision_digits=precision_digits if precision_digits is not None else options.precision_digits, uncertainty_digits=uncertainty_digits if uncertainty_digits is not None else options.uncertainty_digits, parallel=options.parallel, request_id=f"{request_id_prefix}-c{column_index}"))
     return StatisticsWorkflowRequestPlan(TIME_SERIES_WORKFLOW_MODE, tuple(requests), tuple(columns), source_row_ids, {"time_labels": time_labels})
+
 
 # Short aliases used by callers that prefer the workflow names.
 build_bootstrap_requests = build_bootstrap_statistics_requests

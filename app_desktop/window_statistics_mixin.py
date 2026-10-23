@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
@@ -21,6 +20,7 @@ from datalab_core.statistics_workflow_requests import (
     build_hypothesis_statistics_request,
     build_matrix_statistics_request,
     build_time_series_statistics_requests,
+    merge_statistics_workflow_payloads,
 )
 from datalab_core.statistics_table_input import (
     statistics_column_names,
@@ -47,6 +47,7 @@ from datalab_core.statistics_time_series import (
     time_series_payload_from_snapshot,
     validate_statistics_time_series_payload,
 )
+from shared import statistics_workflow_specs as stats_specs
 from shared.unit_annotations import unit_annotation_text, unit_annotations_for_labels
 from statistics_utils import (
     generate_statistics_bootstrap_latex,
@@ -608,7 +609,7 @@ class WindowStatisticsMixin:
             alignment=str(self.stats_time_series_alignment_combo.currentData() or "right") if hasattr(self, "stats_time_series_alignment_combo") else "right",
             denominator=str(self.stats_time_series_denominator_combo.currentData() or "sample") if hasattr(self, "stats_time_series_denominator_combo") else "sample",
             ewma_parameter=str(self.stats_time_series_ewma_parameter_combo.currentData() or "alpha") if hasattr(self, "stats_time_series_ewma_parameter_combo") else "alpha",
-            ewma_value=(self.stats_time_series_ewma_value_edit.text().strip() if hasattr(self, "stats_time_series_ewma_value_edit") else "") or "0.5",
+            ewma_value=(self.stats_time_series_ewma_value_edit.text().strip() if hasattr(self, "stats_time_series_ewma_value_edit") else "") or stats_specs.TIME_SERIES_EWMA_VALUE_DEFAULT,
             adjust=bool(self.stats_time_series_ewma_adjust_checkbox.isChecked()) if hasattr(self, "stats_time_series_ewma_adjust_checkbox") else False,
             precision_digits=precision,
             uncertainty_digits=self._uncertainty_digits_value(),
@@ -623,38 +624,7 @@ class WindowStatisticsMixin:
 
     def _show_statistics_time_series_result(self, job: StatisticsWorkflowJob, payloads: list[dict[str, object]]) -> None:
         precision, generate_latex, output_path = job.precision, job.generate_latex, job.output_path
-        value_columns = [str(request.inputs["value_column"]) for request in job.requests]
-        columns: list[object] = []
-        combined_payload: dict[str, object] | None = None
-        diagnostics: list[object] = []
-        diagnostics_seen: set[str] = set()
-        combined_sigma_columns: dict[str, object] = {}
-        combined_uncertainty_assumptions: dict[str, object] = {}
-        for payload in payloads:
-            if combined_payload is None:
-                combined_payload = payload
-            payload_columns = payload.get("columns")
-            if isinstance(payload_columns, Sequence) and not isinstance(payload_columns, (str, bytes, bytearray)):
-                columns.extend(deepcopy(list(payload_columns)))
-            if isinstance(payload.get("sigma_columns"), Mapping):
-                combined_sigma_columns.update(dict(payload["sigma_columns"]))
-            if isinstance(payload.get("uncertainty_assumptions"), Mapping):
-                combined_uncertainty_assumptions.update(dict(payload["uncertainty_assumptions"]))
-            raw_diagnostics = payload.get("diagnostics")
-            if isinstance(raw_diagnostics, Sequence) and not isinstance(raw_diagnostics, (str, bytes, bytearray)):
-                for diagnostic in raw_diagnostics:
-                    marker = repr(diagnostic)
-                    if marker in diagnostics_seen:
-                        continue
-                    diagnostics_seen.add(marker)
-                    diagnostics.append(deepcopy(diagnostic))
-        if combined_payload is None or not columns:
-            raise ValueError(_dual_msg("统计列中没有数据。", "No data in the statistics column."))
-        combined_payload["columns"] = columns
-        combined_payload["value_columns"] = value_columns
-        combined_payload["sigma_columns"] = combined_sigma_columns
-        combined_payload["uncertainty_assumptions"] = combined_uncertainty_assumptions
-        combined_payload["diagnostics"] = diagnostics
+        combined_payload = merge_statistics_workflow_payloads(TIME_SERIES_WORKFLOW_MODE, payloads)
         validate_statistics_time_series_payload(combined_payload)
         snapshot = build_statistics_result_snapshot(
             TIME_SERIES_RESULT_CACHE_KIND,
@@ -814,7 +784,7 @@ class WindowStatisticsMixin:
             second_column=second_column,
             null_parameter=(self.stats_hypothesis_null_edit.text().strip() if hasattr(self, "stats_hypothesis_null_edit") else "") or "0",
             alternative=str(self.stats_hypothesis_alternative_combo.currentData() or "two_sided") if hasattr(self, "stats_hypothesis_alternative_combo") else "two_sided",
-            alpha=(self.stats_hypothesis_alpha_edit.text().strip() if hasattr(self, "stats_hypothesis_alpha_edit") else "") or "0.05",
+            alpha=(self.stats_hypothesis_alpha_edit.text().strip() if hasattr(self, "stats_hypothesis_alpha_edit") else "") or stats_specs.HYPOTHESIS_ALPHA_DEFAULT,
             expected_source=str(self.stats_hypothesis_expected_source_combo.currentData() or "counts") if hasattr(self, "stats_hypothesis_expected_source_combo") else "counts",
             fitted_parameter_count=int(self.stats_hypothesis_fitted_parameters_spin.value()) if hasattr(self, "stats_hypothesis_fitted_parameters_spin") else 0,
             precision_digits=precision,
@@ -884,8 +854,8 @@ class WindowStatisticsMixin:
         seed_text = self.stats_bootstrap_seed_edit.text().strip() if hasattr(self, "stats_bootstrap_seed_edit") else ""
         options = BootstrapStatisticsOptions(
             target_statistic=target,
-            confidence_level="0.95",
-            resample_count=int(self.stats_bootstrap_resamples_spin.value()) if hasattr(self, "stats_bootstrap_resamples_spin") else 2000,
+            confidence_level=stats_specs.BOOTSTRAP_CONFIDENCE_DEFAULT,
+            resample_count=int(self.stats_bootstrap_resamples_spin.value()) if hasattr(self, "stats_bootstrap_resamples_spin") else stats_specs.BOOTSTRAP_RESAMPLE_DEFAULT,
             seed=int(seed_text) if seed_text else None,
             sample_mode="sample" if self.stats_sample_checkbox.isChecked() else "population",
             trim_fraction=self.stats_trim_fraction_edit.text().strip() if hasattr(self, "stats_trim_fraction_edit") else None,
@@ -902,17 +872,7 @@ class WindowStatisticsMixin:
 
     def _show_statistics_bootstrap_result(self, job: StatisticsWorkflowJob, payloads: list[dict[str, object]]) -> None:
         precision, generate_latex, output_path = job.precision, job.generate_latex, job.output_path
-        combined_payload: dict[str, object] | None = None
-        columns: list[object] = []
-        for payload in payloads:
-            if combined_payload is None:
-                combined_payload = payload
-            payload_columns = payload.get("columns")
-            if isinstance(payload_columns, Sequence) and not isinstance(payload_columns, (str, bytes, bytearray)):
-                columns.extend(deepcopy(list(payload_columns)))
-        if combined_payload is None or not columns:
-            raise ValueError(_dual_msg("统计列中没有数据。", "No data in the statistics column."))
-        combined_payload["columns"] = columns
+        combined_payload = merge_statistics_workflow_payloads("bootstrap_confidence_intervals", payloads)
         snapshot = build_statistics_result_snapshot(
             "statistics_bootstrap",
             combined_payload,

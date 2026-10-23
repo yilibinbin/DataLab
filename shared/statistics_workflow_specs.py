@@ -1,6 +1,10 @@
 """Shared choices and limits for the desktop and Web statistics forms."""
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
+
+from shared.bilingual import _dual_msg
+
 # Tuples are (Chinese label, English label, submitted value), matching the
 # desktop schema binder and the Web template context.
 STATISTICS_WORKFLOW_CHOICES = (
@@ -45,6 +49,8 @@ BOOTSTRAP_RESAMPLE_DEFAULT = 2_000
 BOOTSTRAP_SEED_DEFAULT = ""
 HYPOTHESIS_NULL_DEFAULT = "0"
 HYPOTHESIS_ALPHA_DEFAULT = "0.05"
+HYPOTHESIS_ALPHA_MIN = "0"
+HYPOTHESIS_ALPHA_MAX = "1"
 HYPOTHESIS_FITTED_PARAMETER_MIN = 0
 HYPOTHESIS_FITTED_PARAMETER_MAX = 100
 HYPOTHESIS_FITTED_PARAMETER_DEFAULT = 0
@@ -55,3 +61,33 @@ TIME_SERIES_MIN_PERIODS_DEFAULT = 3
 TIME_SERIES_EWMA_PARAMETER_DEFAULT = "alpha"
 TIME_SERIES_EWMA_VALUE_DEFAULT = "0.5"
 TIME_SERIES_EWMA_ADJUST_DEFAULT = False
+
+
+def parse_bootstrap_resample_count(raw: object, *, default: int = BOOTSTRAP_RESAMPLE_DEFAULT, maximum: int | None = None) -> int:
+    """Parse and validate one bootstrap count for both budget and execution."""
+    if raw is None or not str(raw).strip():
+        value = default
+    else:
+        try:
+            parsed = Decimal(str(raw).strip())
+            if not parsed.is_finite() or parsed != parsed.to_integral_value():
+                raise ValueError
+            value = int(parsed)
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError(_dual_msg("Bootstrap 重采样次数必须是整数。", "Bootstrap resample count must be an integer.")) from exc
+    if value < BOOTSTRAP_RESAMPLE_MIN:
+        raise ValueError(_dual_msg(
+            f"Bootstrap 重采样次数至少为 {BOOTSTRAP_RESAMPLE_MIN}（实际 {value}）。",
+            f"Bootstrap resample count must be at least {BOOTSTRAP_RESAMPLE_MIN} (got {value}).",
+        ))
+    if value > BOOTSTRAP_RESAMPLE_MAX:
+        raise ValueError(_dual_msg(
+            f"Bootstrap 重采样次数至多为 {BOOTSTRAP_RESAMPLE_MAX}（实际 {value}）。",
+            f"Bootstrap resample count must be at most {BOOTSTRAP_RESAMPLE_MAX} (got {value}).",
+        ))
+    if maximum is not None and value > maximum:
+        raise ValueError(_dual_msg(
+            f"Bootstrap 重采样次数不能超过 {maximum}（实际 {value}）。",
+            f"Bootstrap resample count must not exceed {maximum} (got {value}).",
+        ))
+    return value

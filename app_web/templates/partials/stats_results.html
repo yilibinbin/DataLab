@@ -1,20 +1,4 @@
 {% if result %}
-{% if result.result.advanced %}
-<section class="results">
-  <div class="results-header"><div><h2><span data-i18n="stats.resultsTitlePrefix">统计结果 · 模式：</span>{{ result.result.method_label }}</h2><p class="muted">mp.dps: {{ result.mp_precision }} · <span data-i18n="label.rows">行数</span>: {{ result.rows|length }}</p></div></div>
-  {% if warnings %}<ul class="warning-list">{% for w in warnings %}<li data-dual-text="{{ w }}">{{ w }}</li>{% endfor %}</ul>{% endif %}
-  <div class="card"><div class="card-header"><div class="label" data-i18n="stats.coreMetrics">核心统计量</div></div><div class="table-wrap"><table>
-    <thead><tr><th data-i18n="stats.metricName">指标</th><th data-i18n="stats.metricValue">值</th><th data-i18n="stats.metricUncertainty">不确定度/备注</th><th data-i18n="label.latex">LaTeX</th></tr></thead>
-    <tbody>
-    {% for row in result.result.metrics %}<tr><td>{{ row.label_key or row.key }}</td><td class="fmt-number" data-raw="{{ row.value }}">{{ row.value }}</td><td>{{ row.note or row.severity or '' }}</td><td></td></tr>{% endfor %}
-    </tbody></table>
-    {% if result.csv_data %}<div style="margin-top:1rem"><a class="download" href="#" id="stats-result-csv-btn" data-i18n="stats.exportResult">导出统计结果 CSV</a><a class="download muted" href="#" id="stats-result-csv-displayed-btn" data-i18n="btn.downloadCSVDisplayed">按显示格式导出</a>{% if result.raw_csv_data %}<a class="download muted" href="#" id="stats-raw-csv-btn" style="margin-left:.75rem" data-i18n="stats.exportRaw">导出原始数据 CSV</a>{% endif %}</div>{% endif %}
-  </div></div>
-  <div class="latex-block"><div class="label" data-i18n="label.latexTable">LaTeX 表格</div><div class="md-output"><pre><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
-    {% if result.pdf_b64 %}<a class="download" href="data:application/pdf;base64,{{ result.pdf_b64 }}" download="statistics.pdf" data-i18n="btn.downloadPDF">下载 PDF</a>{% endif %}
-  </div>
-</section>
-{% else %}
 <section class="results">
   <div class="results-header">
     <div>
@@ -45,6 +29,16 @@
     </ul>
   {% endif %}
 
+  {% if result.result.advanced %}
+  <div class="card"><div class="card-header"><div class="label" data-i18n="stats.coreMetrics">核心统计量</div></div>
+    <div class="table-wrap"><table id="stats-advanced-results">
+      <thead><tr>{% for column in result.result.table_headers %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for row in result.result.table_rows %}<tr>{% for column in result.result.table_headers %}<td{% if column in ('value', 'uncertainty', 'count') %} class="fmt-number" data-raw="{{ row.get(column, '') }}"{% endif %}>{{ row.get(column, '') }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table></div>
+    {% if result.csv_data %}<div style="margin-top:1rem"><a class="download" href="#" id="stats-result-csv-btn" data-i18n="stats.exportResult">导出统计结果 CSV</a><a class="download muted" href="#" id="stats-result-csv-displayed-btn" data-i18n="btn.downloadCSVDisplayed">按显示格式导出</a>{% if result.raw_csv_data %}<a class="download muted" href="#" id="stats-raw-csv-btn" data-i18n="stats.exportRaw">导出原始数据 CSV</a>{% endif %}</div>{% endif %}
+  </div>
+  {% if result.result.diagnostics %}<div class="card"><div class="label" data-i18n="stats.diagnosticsLabel">诊断信息</div><ul>{% for row in result.result.diagnostics %}<li>{{ row.source or '' }} {{ row.value or row.message or row.key }}</li>{% endfor %}</ul></div>{% endif %}
+  {% else %}
   <div class="grid">
     <div class="card">
       <div class="card-header"><div class="label" data-i18n="stats.coreMetrics">核心统计量</div></div>
@@ -152,6 +146,7 @@
     </div>
   </div>
 
+  {% endif %}
   {% if result.plot_b64_list %}
   <div class="grid">
     {% for plot_b64 in result.plot_b64_list %}
@@ -180,5 +175,4 @@
     {% endif %}
   </div>
 </section>
-{% endif %}
 {% endif %}

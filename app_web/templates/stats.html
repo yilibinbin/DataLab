@@ -67,12 +67,12 @@
     <label class="field-label" for="stats_time_series_time_column" data-i18n="stats.timeSeriesTimeColumnLabel">时间/索引列</label><input id="stats_time_series_time_column" name="stats_time_series_time_column" type="text" value="{{ request.form.get('stats_time_series_time_column', '') }}">
     <label class="field-label" for="stats_time_series_window_size" data-i18n="stats.timeSeriesWindowLabel">窗口大小</label><input id="stats_time_series_window_size" name="stats_time_series_window_size" type="number" min="{{ stats_time_series_window_min }}" max="{{ stats_time_series_window_max }}" value="{{ request.form.get('stats_time_series_window_size', stats_time_series_window_default) }}">
     <label class="field-label" for="stats_time_series_min_periods" data-i18n="stats.timeSeriesMinPeriodsLabel">最少点数</label><input id="stats_time_series_min_periods" name="stats_time_series_min_periods" type="number" min="{{ stats_time_series_window_min }}" max="{{ stats_time_series_window_max }}" value="{{ request.form.get('stats_time_series_min_periods', stats_time_series_min_periods_default) }}">
-    <label class="field-label" for="stats_time_series_alignment" data-i18n="stats.timeSeriesAlignmentLabel">窗口对齐</label><select id="stats_time_series_alignment" name="stats_time_series_alignment">{% for zh, en, value in stats_time_series_alignment_choices %}<option value="{{ value }}">{{ zh }} / {{ en }}</option>{% endfor %}</select>
-    <label class="field-label" for="stats_time_series_denominator" data-i18n="stats.timeSeriesDenominatorLabel">标准差分母</label><select id="stats_time_series_denominator" name="stats_time_series_denominator">{% for zh, en, value in stats_time_series_denominator_choices %}<option value="{{ value }}">{{ zh }} / {{ en }}</option>{% endfor %}</select>
-    <label class="field-label" for="stats_time_series_ewma_parameter" data-i18n="stats.timeSeriesEwmaParameterLabel">EWMA 参数</label><select id="stats_time_series_ewma_parameter" name="stats_time_series_ewma_parameter">{% for zh, en, value in stats_time_series_ewma_parameter_choices %}<option value="{{ value }}">{{ zh }} / {{ en }}</option>{% endfor %}</select>
+    <label class="field-label" for="stats_time_series_alignment" data-i18n="stats.timeSeriesAlignmentLabel">窗口对齐</label><select id="stats_time_series_alignment" name="stats_time_series_alignment">{% for zh, en, value in stats_time_series_alignment_choices %}<option value="{{ value }}" {% if request.form.get('stats_time_series_alignment', 'right') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
+    <label class="field-label" for="stats_time_series_denominator" data-i18n="stats.timeSeriesDenominatorLabel">标准差分母</label><select id="stats_time_series_denominator" name="stats_time_series_denominator">{% for zh, en, value in stats_time_series_denominator_choices %}<option value="{{ value }}" {% if request.form.get('stats_time_series_denominator', 'sample') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
+    <label class="field-label" for="stats_time_series_ewma_parameter" data-i18n="stats.timeSeriesEwmaParameterLabel">EWMA 参数</label><select id="stats_time_series_ewma_parameter" name="stats_time_series_ewma_parameter">{% for zh, en, value in stats_time_series_ewma_parameter_choices %}<option value="{{ value }}" {% if request.form.get('stats_time_series_ewma_parameter', 'alpha') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
     <label class="field-label" for="stats_time_series_ewma_value" data-i18n="stats.timeSeriesEwmaValueLabel">EWMA 数值</label><input id="stats_time_series_ewma_value" name="stats_time_series_ewma_value" type="text" value="{{ request.form.get('stats_time_series_ewma_value', stats_time_series_ewma_value_default) }}">
-    <label class="checkbox"><input id="stats_time_series_adjust" name="stats_time_series_adjust" type="checkbox" value="1"><span data-i18n="stats.timeSeriesAdjustLabel">EWMA adjust</span></label>
-    <label class="field-label" for="stats_matrix_missing_policy" data-i18n="stats.matrixMissingPolicyLabel">矩阵缺失值策略</label><select id="stats_matrix_missing_policy" name="stats_matrix_missing_policy">{% for zh, en, value in stats_matrix_missing_policy_choices %}<option value="{{ value }}">{{ zh }} / {{ en }}</option>{% endfor %}</select>
+    <label class="checkbox"><input id="stats_time_series_adjust" name="stats_time_series_adjust" type="checkbox" value="1" {% if request.form.get('stats_time_series_adjust') %}checked{% endif %}><span data-i18n="stats.timeSeriesAdjustLabel">EWMA adjust</span></label>
+    <label class="field-label" for="stats_matrix_missing_policy" data-i18n="stats.matrixMissingPolicyLabel">矩阵缺失值策略</label><select id="stats_matrix_missing_policy" name="stats_matrix_missing_policy">{% for zh, en, value in stats_matrix_missing_policy_choices %}<option value="{{ value }}" {% if request.form.get('stats_matrix_missing_policy', 'listwise') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
   </div>
 
   <!-- 第二行：左侧-统计模式选项，右侧-精度和LaTeX设置 -->
@@ -85,18 +85,21 @@
         </div>
       </div>
       <label class="field-label" for="stats_mode" data-i18n="stats.modeLabel">统计模式</label>
-      {% set mode = request.form.get('stats_mode', 'mean_sample') %}
+      {% set mode = request.form.get('stats_mode', 'mean') %}
       <select id="stats_mode" name="stats_mode">
         {% for zh, en, value in stats_mode_choices %}<option value="{{ value }}" {% if mode == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}
       </select>
 
       <label class="checkbox">
-        <input type="checkbox" name="stats_use_sample" value="1" {% if stats_use_sample %}checked{% endif %}>
+        <input type="checkbox" id="stats_use_sample" name="stats_use_sample" value="1" {% if stats_use_sample %}checked{% endif %}>
         <span data-i18n="stats.useSample">使用样本统计 (n-1 校正)</span>
       </label>
       <div class="hint" data-i18n="stats.sampleHint">不勾选则使用总体统计 (n 除数)。样本统计用于估计总体参数，总体统计用于描述已知数据集。</div>
 
-      <div id="stats_descriptive_options" style="{% if mode == 'descriptive' %}display:block{% else %}display:none{% endif %}">
+      {% set workflow = request.form.get('stats_workflow', 'standard') %}
+      {% set bootstrap_target = request.form.get('stats_bootstrap_target', 'mean') %}
+      {% set trim_visible = mode == 'descriptive' or (workflow == 'bootstrap_confidence_intervals' and bootstrap_target == 'trimmed_mean') %}
+      <div id="stats_descriptive_options" style="{% if trim_visible %}display:block{% endif %}">
         <label class="field-label" for="stats_trim_fraction" data-i18n="stats.trimFractionLabel">修剪比例（可选）</label>
         <input
           id="stats_trim_fraction"
@@ -107,12 +110,12 @@
           placeholder="留空或 0 表示关闭"
           value="{{ request.form.get('stats_trim_fraction', '') }}"
         >
-        <div class="hint" data-i18n="stats.trimFractionHint">仅用于描述统计；每端按 floor(n × 修剪比例) 删除数据后计算均值。</div>
+        <div class="hint" data-i18n="stats.trimFractionHint">用于描述统计或 Bootstrap 修剪均值；每端按 floor(n × 修剪比例) 删除数据后计算均值。</div>
       </div>
 
-      <div id="stats_weighted_options" style="{% if mode == 'weighted' %}display:block{% else %}display:none{% endif %}">
+      <div id="stats_weighted_options" style="{% if mode in ('weighted_sigma', 'weighted') %}display:block{% endif %}">
         <label class="checkbox">
-          <input type="checkbox" name="stats_use_weighted_variance" value="1" {% if stats_use_weighted_variance %}checked{% endif %}>
+          <input type="checkbox" id="stats_use_weighted_variance" name="stats_use_weighted_variance" value="1" {% if stats_use_weighted_variance %}checked{% endif %}>
           <span data-i18n="stats.useWeightedVariance">使用加权方差计算</span>
         </label>
         <div class="hint" data-i18n="stats.weightedVarianceHint">勾选时使用加权平方和计算方差；不勾选时仅用有效点数计算非加权方差。</div>
@@ -230,22 +233,23 @@
 
     // Toggle weighted variance options based on stats mode
     const statsModeSelect = document.getElementById('stats_mode');
+    const workflowSelect = document.getElementById('stats_workflow');
     const weightedOptions = document.getElementById('stats_weighted_options');
     const descriptiveOptions = document.getElementById('stats_descriptive_options');
-    if (statsModeSelect) {
-      const syncStatsModeOptions = () => {
-        if (weightedOptions) weightedOptions.style.display = (statsModeSelect.value === 'weighted') ? 'block' : 'none';
-        if (descriptiveOptions) descriptiveOptions.style.display = (statsModeSelect.value === 'descriptive') ? 'block' : 'none';
-      };
-      statsModeSelect.addEventListener('change', syncStatsModeOptions);
-      syncStatsModeOptions();
+    const bootstrapTargetSelect = document.getElementById('stats_bootstrap_target');
+    function syncStatsModeOptions() {
+      const standardMode = ['standard', 'grouped_statistics'].includes(workflowSelect.value);
+      const trim = (standardMode && statsModeSelect.value === 'descriptive') || (workflowSelect.value === 'bootstrap_confidence_intervals' && bootstrapTargetSelect.value === 'trimmed_mean');
+      if (weightedOptions) weightedOptions.style.display = (standardMode && ['weighted_sigma', 'weighted'].includes(statsModeSelect.value)) ? 'block' : 'none';
+      if (descriptiveOptions) descriptiveOptions.style.display = trim ? 'block' : 'none';
     }
+    statsModeSelect.addEventListener('change', syncStatsModeOptions);
+    bootstrapTargetSelect.addEventListener('change', syncStatsModeOptions);
 
     // Advanced workflow fields remain visible without JS; with JS, show only the selected workflow.
-    const workflowSelect = document.getElementById('stats_workflow');
     const workflowGroups = {
       standard: ['stats_mode', 'stats_use_sample', 'stats_trim_fraction', 'stats_use_weighted_variance'],
-      grouped_statistics: ['stats_mode', 'stats_use_sample', 'stats_trim_fraction', 'stats_use_weighted_variance', 'stats_group_column', 'stats_sigma_column'],
+      grouped_statistics: ['stats_value_columns', 'stats_mode', 'stats_use_sample', 'stats_trim_fraction', 'stats_use_weighted_variance', 'stats_group_column', 'stats_sigma_column'],
       bootstrap_confidence_intervals: ['stats_value_columns', 'stats_bootstrap_target', 'stats_bootstrap_confidence', 'stats_bootstrap_resamples', 'stats_bootstrap_seed', 'stats_trim_fraction', 'stats_use_sample'],
       hypothesis_tests: ['stats_value_columns', 'stats_hypothesis_test', 'stats_hypothesis_b_column', 'stats_hypothesis_null', 'stats_hypothesis_alternative', 'stats_hypothesis_alpha', 'stats_hypothesis_expected_source', 'stats_hypothesis_fitted_parameters'],
       time_series_rolling: ['stats_value_columns', 'stats_sigma_column', 'stats_time_series_method', 'stats_time_series_time_column', 'stats_time_series_window_size', 'stats_time_series_min_periods', 'stats_time_series_alignment', 'stats_time_series_denominator', 'stats_time_series_ewma_parameter', 'stats_time_series_ewma_value', 'stats_time_series_adjust'],
@@ -254,17 +258,18 @@
     function syncAdvancedWorkflowFields() {
       if (!workflowSelect) return;
       const visible = new Set(workflowGroups[workflowSelect.value] || workflowGroups.standard);
-      const workflowCard = workflowSelect.closest('.card');
-      if (!workflowCard) return;
-      workflowCard.querySelectorAll('input, select').forEach((control) => {
+      const controlIds = new Set(Object.values(workflowGroups).flat());
+      document.querySelectorAll('input, select').forEach((control) => {
         if (!control.id || control.id === 'stats_workflow') return;
+        if (!controlIds.has(control.id)) return;
         const label = document.querySelector(`label[for="${control.id}"]`);
         const wrapper = control.closest('.checkbox') || control;
-        const show = visible.has(control.id) || control.id === 'stats_value_columns';
+        const show = visible.has(control.id);
         control.hidden = !show;
         if (label) label.hidden = !show;
         if (wrapper !== control && wrapper !== label) wrapper.hidden = !show;
       });
+      syncStatsModeOptions();
     }
     if (workflowSelect) { workflowSelect.addEventListener('change', syncAdvancedWorkflowFields); syncAdvancedWorkflowFields(); }
 

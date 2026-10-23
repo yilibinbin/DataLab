@@ -357,7 +357,7 @@
       'stats.sampleHint': '不勾选则使用总体统计 (n 除数)。样本统计用于估计总体参数，总体统计用于描述已知数据集。',
       'stats.trimFractionLabel': '修剪比例（可选）',
       'stats.trimFractionPlaceholder': '留空或 0 表示关闭',
-      'stats.trimFractionHint': '仅用于描述统计；每端按 floor(n × 修剪比例) 删除数据后计算均值。',
+      'stats.trimFractionHint': '用于描述统计或 Bootstrap 修剪均值；每端按 floor(n × 修剪比例) 删除数据后计算均值。',
       'stats.useWeightedVariance': '使用加权方差计算',
       'stats.weightedVarianceHint': '勾选时使用加权平方和计算方差；不勾选时仅用有效点数计算非加权方差。',
       'stats.btnSubmit': '计算统计量并生成 LaTeX',
@@ -395,6 +395,7 @@
       'stats.exportRaw': '导出原始数据 CSV',
       'stats.plotLabel': '统计图表',
       'stats.plotAlt': '统计图表',
+      'stats.diagnosticsLabel': '诊断信息',
 
       // Root solving page
       'roots.eyebrow': '求根 / 方程组',
@@ -826,7 +827,7 @@
       'stats.sampleHint': 'Unchecked uses population statistics (n divisor). Sample statistics for population parameter estimation, population statistics for known dataset description.',
       'stats.trimFractionLabel': 'Trim fraction (optional)',
       'stats.trimFractionPlaceholder': 'Blank or 0 disables trimming',
-      'stats.trimFractionHint': 'Descriptive statistics only. Each tail removes floor(n × trim fraction) values before averaging.',
+      'stats.trimFractionHint': 'For descriptive statistics or bootstrap trimmed mean. Each tail removes floor(n × trim fraction) values before averaging.',
       'stats.useWeightedVariance': 'Use weighted variance calculation',
       'stats.weightedVarianceHint': 'Checked uses weighted sum of squares for variance; unchecked uses effective count for unweighted variance.',
       'stats.btnSubmit': 'Calculate Statistics & Generate LaTeX',
@@ -864,6 +865,7 @@
       'stats.exportRaw': 'Export raw data CSV',
       'stats.plotLabel': 'Statistical Charts',
       'stats.plotAlt': 'Statistical chart',
+      'stats.diagnosticsLabel': 'Diagnostics',
 
       // Root solving page
       'roots.eyebrow': 'Root Solving / Systems',

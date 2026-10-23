@@ -27,7 +27,7 @@ def _inputs(request):
     return dict(request.inputs)
 
 
-def test_bootstrap_request_matches_desktop_inline_inputs() -> None:
+def test_bootstrap_request_shape() -> None:
     plan = build_bootstrap_statistics_requests(
         headers=HEADERS,
         rows=ROWS,
@@ -60,7 +60,7 @@ def test_bootstrap_request_matches_desktop_inline_inputs() -> None:
     assert _inputs(plan.requests[1])["value_column"] == "B"
 
 
-def test_matrix_request_matches_desktop_inline_inputs() -> None:
+def test_matrix_request_shape() -> None:
     plan = build_matrix_statistics_request(
         headers=HEADERS,
         rows=ROWS,
@@ -81,7 +81,7 @@ def test_matrix_request_matches_desktop_inline_inputs() -> None:
     }
 
 
-def test_grouped_request_matches_desktop_inline_inputs() -> None:
+def test_grouped_request_shape() -> None:
     plan = build_grouped_statistics_request(
         headers=HEADERS,
         rows=ROWS,
@@ -113,7 +113,7 @@ def test_grouped_request_matches_desktop_inline_inputs() -> None:
     }
 
 
-def test_hypothesis_request_matches_desktop_inline_inputs() -> None:
+def test_hypothesis_request_shape() -> None:
     plan = build_hypothesis_statistics_request(
         headers=HEADERS,
         rows=ROWS,
@@ -146,7 +146,7 @@ def test_hypothesis_request_matches_desktop_inline_inputs() -> None:
     }
 
 
-def test_time_series_requests_match_desktop_inline_inputs() -> None:
+def test_time_series_requests_preserve_decimal_sigmas() -> None:
     plan = build_time_series_statistics_requests(
         headers=HEADERS,
         rows=ROWS,
@@ -176,7 +176,7 @@ def test_time_series_requests_match_desktop_inline_inputs() -> None:
         "column_index": 1,
         "time_column": "t",
         "time_labels": ("0", "1", "2"),
-        "sigmas": ("0.10000000000000000555111512312578", "0.20000000000000001110223024625157", "0.29999999999999998889776975374843"),
+        "sigmas": ("0.1", "0.2", "0.3"),
         "sigma_column": "Sigma",
         "window_size": 3,
         "min_periods": 3,

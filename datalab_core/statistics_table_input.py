@@ -8,6 +8,7 @@ from io import StringIO
 import mpmath as mp
 
 from shared.bilingual import _dual_msg
+from shared.precision import precision_guard
 from shared.uncertainty import parse_uncertainty_format
 
 
@@ -93,23 +94,37 @@ def statistics_mpf_text(value: object, precision: int) -> str:
 
 
 def statistics_time_series_parse_numeric_token(token: str, *, lang: str = "zh", precision: int = 16, line_num: int = 1) -> str:
-    try:
-        uncertain = parse_uncertainty_format(str(token), lang=lang, precision=precision)
-        embedded_uncertainty = mp.mpf(uncertain.uncertainty)
-    except Exception as exc:  # noqa: BLE001
-        raise ValueError(
-            _dual_msg(
-                f"第 {line_num} 行存在无法解析的数字: {token} ({exc})",
-                f"Cannot parse value on line {line_num}: {token} ({exc})",
+    with precision_guard(precision):
+        try:
+            uncertain = parse_uncertainty_format(str(token), lang=lang, precision=precision)
+            embedded_uncertainty = mp.mpf(uncertain.uncertainty)
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(
+                _dual_msg(
+                    f"第 {line_num} 行存在无法解析的数字: {token} ({exc})",
+                    f"Cannot parse value on line {line_num}: {token} ({exc})",
+                )
+            ) from exc
+        if not mp.isfinite(embedded_uncertainty):
+            raise ValueError(_dual_msg(f"第 {line_num} 行包含非有限不确定度: {token}", f"Line {line_num} contains non-finite uncertainty: {token}"))
+        if embedded_uncertainty != 0:
+            raise ValueError(
+                _dual_msg(
+                    f"第 {line_num} 行包含不支持的内嵌不确定度: {token}。时间序列目前仅支持显式不确定度列。",
+                    f"Line {line_num} contains unsupported embedded uncertainty: {token}. Time-series currently requires explicit sigma columns.",
+                )
             )
-        ) from exc
-    if not mp.isfinite(embedded_uncertainty):
-        raise ValueError(_dual_msg(f"第 {line_num} 行包含非有限不确定度: {token}", f"Line {line_num} contains non-finite uncertainty: {token}"))
-    if embedded_uncertainty != 0:
-        raise ValueError(
-            _dual_msg(
-                f"第 {line_num} 行包含不支持的内嵌不确定度: {token}。时间序列目前仅支持显式不确定度列。",
-                f"Line {line_num} contains unsupported embedded uncertainty: {token}. Time-series currently requires explicit sigma columns.",
-            )
-        )
-    return statistics_mpf_text(uncertain.value, precision)
+        return statistics_mpf_text(uncertain.value, precision)
+
+
+def validate_statistics_columns(value_columns: Sequence[str] | str, headers: Sequence[str]) -> tuple[str, ...]:
+    """Validate the shared compact column selector with bilingual errors."""
+    columns = tuple(part.strip() for part in (value_columns.split(",") if isinstance(value_columns, str) else value_columns) if part.strip())
+    if not columns:
+        raise ValueError(_dual_msg("必须提供统计数值列。", "Statistics value columns must be provided."))
+    if len(set(columns)) != len(columns):
+        raise ValueError(_dual_msg("统计数值列不能重复。", "Duplicate statistics value columns are not allowed."))
+    missing = [column for column in columns if column not in headers]
+    if missing:
+        raise ValueError(_dual_msg(f"找不到统计列：{missing[0]}。", f"Statistics column not found: {missing[0]}."))
+    return columns

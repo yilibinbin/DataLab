@@ -18,6 +18,7 @@ from app_desktop.ui_schema_runtime import register_schema_text_refresh
 from app_desktop.views import helpers as view_helpers
 from shared.ui_schema import ChoiceSpec, FormFieldSpec, LocalizedText
 from shared.statistics_workflow_specs import (
+    BOOTSTRAP_CONFIDENCE_DEFAULT, HYPOTHESIS_ALPHA_DEFAULT, HYPOTHESIS_NULL_DEFAULT,
     BOOTSTRAP_RESAMPLE_DEFAULT, BOOTSTRAP_RESAMPLE_MAX, BOOTSTRAP_RESAMPLE_MIN,
     BOOTSTRAP_TARGET_CHOICES, HYPOTHESIS_ALTERNATIVE_CHOICES,
     HYPOTHESIS_EXPECTED_SOURCE_CHOICES, HYPOTHESIS_FITTED_PARAMETER_DEFAULT,
@@ -98,7 +99,7 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     owner.stats_bootstrap_target_label = lbl_bootstrap_target
     stats_layout.addRow(lbl_bootstrap_target, owner.stats_bootstrap_target_combo)
 
-    owner.stats_bootstrap_confidence_edit = QLineEdit("0.95")
+    owner.stats_bootstrap_confidence_edit = QLineEdit(BOOTSTRAP_CONFIDENCE_DEFAULT)
     owner.stats_bootstrap_confidence_edit.setReadOnly(True)
     lbl_bootstrap_confidence = QLabel("置信水平：")
     owner._register_text(lbl_bootstrap_confidence, "置信水平：", "Confidence level:")
@@ -135,7 +136,7 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     owner.stats_hypothesis_b_column_label = lbl_hypothesis_b_column
     stats_layout.addRow(lbl_hypothesis_b_column, owner.stats_hypothesis_b_column_edit)
 
-    owner.stats_hypothesis_null_edit = QLineEdit("0")
+    owner.stats_hypothesis_null_edit = QLineEdit(HYPOTHESIS_NULL_DEFAULT)
     lbl_hypothesis_null = QLabel("零假设参数：")
     owner._register_text(lbl_hypothesis_null, "零假设参数：", "Null parameter:")
     owner.stats_hypothesis_null_label = lbl_hypothesis_null
@@ -151,7 +152,7 @@ def build_statistics_mode_view(owner: Any) -> QGroupBox:
     owner.stats_hypothesis_alternative_label = lbl_hypothesis_alternative
     stats_layout.addRow(lbl_hypothesis_alternative, owner.stats_hypothesis_alternative_combo)
 
-    owner.stats_hypothesis_alpha_edit = QLineEdit("0.05")
+    owner.stats_hypothesis_alpha_edit = QLineEdit(HYPOTHESIS_ALPHA_DEFAULT)
     lbl_hypothesis_alpha = QLabel("显著性水平 α：")
     owner._register_text(lbl_hypothesis_alpha, "显著性水平 α：", "Significance α:")
     owner.stats_hypothesis_alpha_label = lbl_hypothesis_alpha
