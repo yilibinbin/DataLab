@@ -23,6 +23,8 @@ DOCS_PAGES: list[dict[str, object]] = [
     {"slug": "fitting", "title": {"zh": "拟合", "en": "Fitting"}},
     {"slug": "statistics", "title": {"zh": "统计平均", "en": "Statistics"}},
     {"slug": "export", "title": {"zh": "导出与排版", "en": "Export & Typesetting"}},
+    {"slug": "collaboration", "title": {"zh": "实时协作", "en": "Collaboration"}},
+    {"slug": "capabilities", "title": {"zh": "能力矩阵", "en": "Capability Matrix"}},
     {"slug": "deploy", "title": {"zh": "部署与配置", "en": "Deployment"}},
     {"slug": "faq", "title": {"zh": "常见问题", "en": "FAQ"}},
     {"slug": "roadmap", "title": {"zh": "开发路线图", "en": "Roadmap"}},

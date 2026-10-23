@@ -47,6 +47,8 @@ nav:
     - 拟合功能: fitting.md
     - 统计分析: statistics.md
     - 导出与排版: export.md
+    - 实时协作: collaboration.md
+  - 能力矩阵: capabilities.md
   - 部署与配置: deploy.md
   - 常见问题: faq.md
   - 开发路线图: roadmap.md
