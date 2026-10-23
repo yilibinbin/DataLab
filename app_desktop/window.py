@@ -2176,7 +2176,9 @@ class ExtrapolationWindow(
             self.refresh_workbench_result_details_card()
         if hasattr(self, "refresh_workbench_variable_panel"):
             self.refresh_workbench_variable_panel()
-        if hasattr(self, "refresh_workbench_formula_panel"):
+        if getattr(self, "_workbench_formula_populated", False) and hasattr(
+            self, "refresh_workbench_formula_panel"
+        ):
             self.refresh_workbench_formula_panel()
         if hasattr(self, "_refresh_main_splitter_left_min_width"):
             self._refresh_main_splitter_left_min_width()

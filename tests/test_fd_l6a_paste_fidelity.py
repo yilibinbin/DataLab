@@ -26,6 +26,11 @@ BEYOND_2_53 = "9007199254740993"
 NEAR_ONE = "1.000000000000000000000000000000000000001"
 PASTE_TEXT = f"A\tB\n{HIGH_PRECISION}\t{BEYOND_2_53}\n{NEAR_ONE}\t7\n"
 EXPECTED_CELLS = [[HIGH_PRECISION, BEYOND_2_53], [NEAR_ONE, "7"]]
+EXPONENT_CASES = [
+    ("1.25e400", "3.5", "1.25e400", None),
+    ("-3e-500", "3.5", "-3e-500", -0.0),
+    ("1,25e400", "3,5", "1.25e400", None),
+]
 
 
 def _window(qtbot: Any) -> Any:
@@ -97,6 +102,20 @@ def test_parser_decimal_text_only_applies_locale_normalisation(
     assert parse_clipboard_tabular(text, locale=locale).decimal_rows == expected
 
 
+@pytest.mark.parametrize("with_headers", [True, False])
+@pytest.mark.parametrize(("raw", "second", "decimal", "float_value"), EXPONENT_CASES)
+def test_parser_decimal_text_and_headers_do_not_depend_on_float_range(
+    with_headers: bool, raw: str, second: str, decimal: str, float_value: float | None
+) -> None:
+    text = ("x;y\n" if with_headers else "") + f"{raw};2\n{second};4"
+
+    result = parse_clipboard_tabular(text)
+
+    assert result.headers == (["x", "y"] if with_headers else ["A", "B"])
+    assert result.decimal_rows == [[decimal, "2"], ["3.5", "4"]]
+    assert result.rows == [[float_value, 2.0], [3.5, 4.0]]
+
+
 # -- desktop manual table ---------------------------------------------------
 
 
@@ -162,6 +181,25 @@ def test_decimal_comma_paste_is_normalised_without_rounding(qtbot: Any) -> None:
     _paste_into_manual_table(window, "x;y\n1,5;2,75\n3,25;1.234,567890123456789012345\n")
 
     assert _populated_cells(window) == [["1.5", "2.75"], ["3.25", "1234.567890123456789012345"]]
+
+
+@pytest.mark.parametrize("with_headers", [True, False])
+@pytest.mark.parametrize(("raw", "second", "decimal", "_float_value"), EXPONENT_CASES)
+def test_exponent_paste_keeps_normalised_text_and_mpf_values(
+    qtbot: Any, with_headers: bool, raw: str, second: str, decimal: str,
+    _float_value: float | None,
+) -> None:
+    window = _window(qtbot)
+    text = ("x;y\n" if with_headers else "") + f"{raw};2\n{second};4"
+
+    _paste_into_manual_table(window, text)
+
+    assert _populated_cells(window) == [[decimal, "2"], ["3.5", "4"]]
+    with precision_guard(60):
+        headers, rows, _sigmas = window._parse_generic_table(window._active_input_bundle().data_text)
+        assert headers == (["x", "y"] if with_headers else ["A", "B"])
+        assert rows == [(mp.mpf(decimal), mp.mpf("2")), (mp.mpf("3.5"), mp.mpf("4"))]
+        assert mp.isfinite(rows[0][0]) and rows[0][0] != 0
 
 
 def test_uncertainty_notation_cells_are_kept_verbatim(qtbot: Any) -> None:

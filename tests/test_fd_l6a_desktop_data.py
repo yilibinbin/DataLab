@@ -139,6 +139,30 @@ def test_theme_switch_rerenders_inline_preview_without_marking_dirty(qtbot, monk
         app.setPalette(original)
 
 
+@pytest.mark.parametrize("state", ["pending", "populating", "failed"])
+def test_theme_refresh_waits_for_formula_population(qtbot, state):
+    from app_desktop.window import ExtrapolationWindow
+
+    window = ExtrapolationWindow()
+    qtbot.addWidget(window)
+    assert window._workbench_formula_populated
+    error = RuntimeError("Formula workbench population failed") if state == "failed" else None
+    window._workbench_formula_populated = False
+    window._workbench_formula_populating = state == "populating"
+    window._workbench_formula_population_error = error
+    window._workspace_dirty = False
+    try:
+        window._apply_desktop_theme()
+        assert not window._workbench_formula_populated
+        assert window._workbench_formula_populating is (state == "populating")
+        assert window._workbench_formula_population_error is error
+        assert not window._workspace_dirty
+    finally:
+        window._workbench_formula_populated = True
+        window._workbench_formula_populating = False
+        window._workbench_formula_population_error = None
+
+
 @pytest.mark.parametrize("invalid", [False, True])
 def test_root_system_uses_one_dialog_and_combines_rendered_rows(qtbot, monkeypatch, invalid):
     from PySide6.QtWidgets import QPlainTextEdit, QWidget

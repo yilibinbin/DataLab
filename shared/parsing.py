@@ -104,7 +104,8 @@ class ParseResult:
     rows: list[list[Optional[float]]] = field(default_factory=list)
     raw_rows: list[list[str]] = field(default_factory=list)
     # Locale-normalised decimal text of each numeric cell (``None`` for
-    # non-numeric cells), with every significant digit kept.
+    # non-numeric cells), with every significant digit kept, including
+    # values outside the binary64 range represented by ``rows``.
     decimal_rows: list[list[Optional[str]]] = field(default_factory=list)
 
 
@@ -234,13 +235,14 @@ def _sniff_locale(text: str) -> LocaleHint:
     return LocaleHint.US
 
 
-def _parse_numeric_cell(cell: str, locale: LocaleHint) -> Optional[tuple[str, float]]:
+def _parse_numeric_cell(cell: str, locale: LocaleHint) -> Optional[tuple[str, Optional[float]]]:
     """Return ``(decimal_text, value)`` for a numeric cell, else ``None``.
 
     ``decimal_text`` is the cell after locale normalisation only (decimal
     comma → dot, thousands separators dropped, non-ASCII digits folded to
     ASCII), so it keeps every significant digit the user typed; ``value``
-    is its binary64 approximation.
+    is its binary64 approximation (``None`` on overflow). Numeric syntax
+    and decimal text are independent of the binary64 range.
 
     ``locale`` must be resolved before calling — ``LocaleHint.AUTO``
     is treated as ``US`` (the ``AUTO`` branch exists at the public
@@ -313,13 +315,11 @@ def _parse_numeric_cell(cell: str, locale: LocaleHint) -> Optional[tuple[str, fl
         value = float(candidate)
     except (TypeError, ValueError):
         return None
-    # Defense-in-depth: ``float("1e999")`` returns inf; the regex
-    # shouldn't allow that but be explicit.
+    # Valid decimals can exceed binary64 (``float("1e999")`` is inf).
+    # Keep their text while preserving None for legacy float consumers.
     import math
 
-    if math.isinf(value) or math.isnan(value):
-        return None
-    return _fold_ascii_digits(candidate), value
+    return _fold_ascii_digits(candidate), value if math.isfinite(value) else None
 
 
 def _parse_numeric(cell: str, locale: LocaleHint) -> Optional[float]:
@@ -358,9 +358,9 @@ def _split_row(row_text: str, delimiter: str) -> list[str]:
 
 
 def _row_is_all_numeric(row: list[str], locale: LocaleHint) -> bool:
-    """Decide whether a row looks like data (all cells parse as float)
+    """Decide whether a row looks like data (all cells have numeric syntax)
     or a header (at least one non-numeric cell)."""
-    parsed = [_parse_numeric(cell, locale) for cell in row]
+    parsed = [_parse_numeric_cell(cell, locale) for cell in row]
     return all(v is not None for v in parsed) and bool(parsed)
 
 
