@@ -190,26 +190,20 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
     with _precision_guard(mp_precision) as applied_precision:
         headers, values, sigmas, data_rows, sigma_rows = _parse_stats_data(data_text)
         value_col = headers[0] if headers else "value"
-        try:
-            core_batches = build_statistics_requests(
-                headers=(value_col,),
-                rows=data_rows,
-                sigma_rows=sigma_rows,
-                value_col=value_col,
-                stats_mode=stats_mode,
-                use_sample=use_sample,
-                use_weighted_variance=use_weighted_variance,
-                trim_fraction=trim_fraction,
-                precision_digits=applied_precision,
-                uncertainty_digits=result_digits,
-                request_id_prefix="web-statistics",
-            )
-        except Exception as exc:  # noqa: BLE001 - preserve the web form error boundary.
-            raise ValueError(str(exc)) from exc
-        try:
-            core_result = create_core_session_service().submit(core_batches[0].request)
-        except Exception as exc:  # noqa: BLE001 - preserve the web form error boundary.
-            raise ValueError(str(exc)) from exc
+        core_batches = build_statistics_requests(
+            headers=(value_col,),
+            rows=data_rows,
+            sigma_rows=sigma_rows,
+            value_col=value_col,
+            stats_mode=stats_mode,
+            use_sample=use_sample,
+            use_weighted_variance=use_weighted_variance,
+            trim_fraction=trim_fraction,
+            precision_digits=applied_precision,
+            uncertainty_digits=result_digits,
+            request_id_prefix="web-statistics",
+        )
+        core_result = create_core_session_service().submit(core_batches[0].request)
         if core_result.status is not ResultStatus.SUCCEEDED:
             raise ValueError(_core_failure_message(core_result.payload, "Statistics failed."))
         stats_result = statistics_payload_to_compute_result(

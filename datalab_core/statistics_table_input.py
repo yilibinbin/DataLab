@@ -98,11 +98,12 @@ def statistics_time_series_parse_numeric_token(token: str, *, lang: str = "zh", 
         try:
             uncertain = parse_uncertainty_format(str(token), lang=lang, precision=precision)
             embedded_uncertainty = mp.mpf(uncertain.uncertainty)
-        except Exception as exc:  # noqa: BLE001
+        except ValueError as exc:
+            # Echo the offending token only; inner error text is not user-facing.
             raise ValueError(
                 _dual_msg(
-                    f"第 {line_num} 行存在无法解析的数字: {token} ({exc})",
-                    f"Cannot parse value on line {line_num}: {token} ({exc})",
+                    f"第 {line_num} 行存在无法解析的数字: {token}",
+                    f"Cannot parse value on line {line_num}: {token}",
                 )
             ) from exc
         if not mp.isfinite(embedded_uncertainty):
