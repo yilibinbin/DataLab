@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from app_desktop.formula_preview import (
     FormulaPreviewLabel,
+    equation_preview_rows,
     update_formula_preview_with_empty_text,
 )
 from formula_help import get_function_tooltip
@@ -454,6 +455,7 @@ def refresh_formula_workspace_panel(owner: Any) -> None:
         label,
         text,
         lhs=mount.lhs,
+        formulas=equation_preview_rows(text) if mount.editor_attr == "root_equations_edit" else None,
         constrain_size=True,
         empty_text=owner._tr(
             "输入公式后将在此渲染预览；点击预览可放大查看。",

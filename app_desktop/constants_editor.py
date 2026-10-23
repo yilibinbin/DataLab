@@ -3,10 +3,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
+    QLayout,
     QPushButton,
     QPlainTextEdit,
     QStackedWidget,
@@ -66,10 +67,10 @@ class ConstantsEditor(QWidget):
         self._text_view_label = "文本视图"
         self.setProperty("datalab_constants_card", True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setMinimumHeight(52)
         self.setStyleSheet(constants_editor_style())
 
         layout = QVBoxLayout(self)
+        layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
 
@@ -131,8 +132,30 @@ class ConstantsEditor(QWidget):
         self.stack.setCurrentIndex(_TABLE_VIEW)
         layout.addWidget(self.stack)
 
+        self.table_view.installEventFilter(self)
+        self.text_view.installEventFilter(self)
+        self._update_viewport_minimums()
+
         self._on_checked_changed(self.checkbox.isChecked())
         self._constructed = True
+
+    def eventFilter(self, watched, event):  # noqa: N802 - Qt API override
+        if event.type() in {QEvent.Type.StyleChange, QEvent.Type.FontChange, QEvent.Type.Show}:
+            self._update_viewport_minimums()
+        return super().eventFilter(watched, event)
+
+    def _update_viewport_minimums(self) -> None:
+        # Reserve chrome as well as 120px of editable viewport. QSS can change
+        # header/frame sizes after construction, so do not freeze a parent min.
+        self.table_view.setMinimumHeight(
+            120 + self.table_view.horizontalHeader().sizeHint().height()
+            + 2 * self.table_view.frameWidth()
+            + self.table_view.horizontalScrollBar().sizeHint().height()
+        )
+        self.text_view.setMinimumHeight(
+            120 + 2 * self.text_view.frameWidth()
+            + self.text_view.horizontalScrollBar().sizeHint().height()
+        )
 
     def set_embedded_in_workbench(self, embedded: bool) -> None:
         embedded = bool(embedded)

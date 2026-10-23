@@ -2152,7 +2152,13 @@ class ExtrapolationWindow(
         if hasattr(self, "result_edit"):
             self.result_edit.setStyleSheet(result_style(dark=new_dark))
         if hasattr(self, "_latex_highlighter"):
-            self._latex_highlighter.refresh_theme()
+            # Re-highlighting re-formats the document, which emits textChanged;
+            # a colour refresh is not an edit and must not mark the workspace dirty.
+            previous_blocked = self.latex_edit.blockSignals(True)
+            try:
+                self._latex_highlighter.refresh_theme()
+            finally:
+                self.latex_edit.blockSignals(previous_blocked)
         toolbar_qss = workbench_toolbar_style(dark=new_dark)
         region_qss = workbench_region_style(dark=new_dark)
         if hasattr(self, "workbench_root"):
@@ -2171,6 +2177,10 @@ class ExtrapolationWindow(
             self.refresh_workbench_result_details_card()
         if hasattr(self, "refresh_workbench_variable_panel"):
             self.refresh_workbench_variable_panel()
+        if getattr(self, "_workbench_formula_populated", False) and hasattr(
+            self, "refresh_workbench_formula_panel"
+        ):
+            self.refresh_workbench_formula_panel()
         if hasattr(self, "_refresh_main_splitter_left_min_width"):
             self._refresh_main_splitter_left_min_width()
 

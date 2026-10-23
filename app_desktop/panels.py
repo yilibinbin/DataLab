@@ -1584,6 +1584,24 @@ def _refresh_manual_table_summary_from_model(self) -> None:
     _update_data_summary(self)
 
 
+def _mark_manual_table_dirty(self) -> None:
+    """Flag the workspace unsaved after a user edit of the manual table.
+
+    Structure and bulk edits do not go through ``itemChanged`` (and clear /
+    load block the table's signals), so they must mark the workspace
+    explicitly. ``_mark_workspace_dirty`` ignores calls made while a
+    workspace is being restored.
+    """
+    mark_dirty = getattr(self, "_mark_workspace_dirty", None)
+    if callable(mark_dirty):
+        mark_dirty()
+
+
+def _manual_table_snapshot(self) -> tuple[int, int, str]:
+    table = self.manual_table
+    return table.rowCount(), table.columnCount(), _serialize_table(self)
+
+
 def _add_table_column(self):
     """Append a new column to the manual data table."""
     table = self.manual_table
@@ -1598,12 +1616,14 @@ def _add_table_column(self):
     # without this the new column shows up at narrow default width
     # and the visible columns become uneven.
     _apply_equal_column_stretch(table)
+    _mark_manual_table_dirty(self)
 
 
 def _add_table_row(self):
     """Append a new row to the manual data table."""
     table = self.manual_table
     table.setRowCount(table.rowCount() + 1)
+    _mark_manual_table_dirty(self)
 
 
 def _remove_table_row(self):
@@ -1617,6 +1637,7 @@ def _remove_table_row(self):
     current = table.rowCount()
     if current > 1:
         table.setRowCount(current - 1)
+        _mark_manual_table_dirty(self)
 
 
 def _remove_table_column(self):
@@ -1634,6 +1655,7 @@ def _remove_table_column(self):
         # remaining columns share the freed width unevenly without
         # an explicit re-apply. Cheap to call regardless.
         _apply_equal_column_stretch(table)
+        _mark_manual_table_dirty(self)
 
 
 def _view_toggle_label(self, current_index: int) -> str:
@@ -1696,9 +1718,9 @@ def _load_text_into_table(self, text: str):
     Delegates to ``shared.parsing.parse_clipboard_tabular`` which
     handles US/EU locale sniffing, thousand separators, scientific
     notation, quoted CSV cells, unicode whitespace, DOS line endings,
-    and ragged rows. The resulting rows contain either floats or
-    ``None`` for non-numeric / empty cells — the table renders the
-    float via ``str(v)`` and shows empty string for ``None``.
+    and ragged rows. Numeric cells are written as the parser's
+    locale-normalised decimal text (never the binary64 float, which
+    would round high-precision input); other cells keep their raw text.
     """
     from shared.parsing import _synthetic_headers, parse_clipboard_tabular
 
@@ -1734,27 +1756,22 @@ def _load_text_into_table(self, text: str):
         table.clearContents()
         table.setRowCount(max(len(result.rows) + 1, 1))
         raw_rows = result.raw_rows or [["" for _ in row] for row in result.rows]
+        decimal_rows = result.decimal_rows
         for r, row in enumerate(result.rows):
             raw_row = raw_rows[r] if r < len(raw_rows) else []
-            for c, val in enumerate(row):
-                raw_cell = raw_row[c].strip() if c < len(raw_row) else ""
-                if val is None:
-                    cell_text = raw_cell
-                elif val.is_integer() and abs(val) <= 1e15:
-                    # Prefer "1" over "1.0" for Excel-style integers;
-                    # preserves the user's input fidelity for whole numbers
-                    # without eating scientific notation for genuinely
-                    # float-typed values. Boundary is inclusive so 1e15
-                    # renders as "1000000000000000" (not "1e+15" or
-                    # "1000000000000000.0").
-                    cell_text = str(int(val))
+            decimal_row = decimal_rows[r] if r < len(decimal_rows) else []
+            for c in range(len(row)):
+                decimal_cell = decimal_row[c] if c < len(decimal_row) else None
+                if decimal_cell is not None:
+                    cell_text = decimal_cell
                 else:
-                    cell_text = repr(val)  # round-trip safe float repr
+                    cell_text = raw_row[c].strip() if c < len(raw_row) else ""
                 table.setItem(r, c, QTableWidgetItem(cell_text))
     finally:
         model.blockSignals(previous_model_blocked)
         table.blockSignals(previous_table_blocked)
     _update_data_summary(self)
+    _mark_manual_table_dirty(self)
 
 
 def _update_data_summary(self):
@@ -2150,6 +2167,7 @@ def _on_root_uncertainty_method_changed(self) -> None:
 def _clear_table(self):
     """Clear all data in the manual table."""
     table = self.manual_table
+    before = _manual_table_snapshot(self)
     mode = self.mode_combo.currentData() if hasattr(self, "mode_combo") else None
     column_count = 1 if mode == "root_solving" else 3
     model = table.model()
@@ -2165,6 +2183,8 @@ def _clear_table(self):
         model.blockSignals(previous_model_blocked)
         table.blockSignals(previous_table_blocked)
     _update_data_summary(self)
+    if _manual_table_snapshot(self) != before:
+        _mark_manual_table_dirty(self)
 
 
 class _TablePasteFilter(QObject):
