@@ -5,12 +5,129 @@ from collections.abc import Mapping as MappingABC
 from collections.abc import Sequence as SequenceABC
 from decimal import Decimal, InvalidOperation
 import io
+import logging
+import os
 import re
 from typing import TYPE_CHECKING, Iterable
 
 from .._security_shim import validate_text_size
 
+from shared.compute_budget import ComputeBudgetError
 from shared.bilingual import _dual_msg
+
+_logger = logging.getLogger(__name__)
+WEB_DEFAULT_MAX_DPS = 2000
+WEB_DEFAULT_MAX_MC_SAMPLES = 200_000
+WEB_DEFAULT_MAX_MC_WORK = 20_000_000
+_MONTE_CARLO_METHODS = frozenset({"mc", "montecarlo", "monte_carlo", "monte-carlo"})
+
+
+def is_monte_carlo_method(method: str | None) -> bool:
+    return (method or "taylor").strip().lower() in _MONTE_CARLO_METHODS
+
+
+def _web_limit_from_env(name: str, default: int, hard_max: int, minimum: int = 1) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        _logger.warning("Invalid %s=%r; using default %d", name, raw, default)
+        return default
+    if value < 1 and minimum == 1:
+        _logger.warning("Invalid %s=%r; using default %d", name, raw, default)
+        return default
+    if value < minimum:
+        _logger.warning("%s=%d is below minimum %d; clamping", name, value, minimum)
+        return minimum
+    if value > hard_max:
+        _logger.warning("%s=%d exceeds core limit %d; clamping", name, value, hard_max)
+        return hard_max
+    return value
+
+
+def web_limits() -> tuple[int, int, int]:
+    """Return the Web precision, MC sample, and MC work limits."""
+    from shared.precision import MAX_MC_SAMPLES, MAX_MC_WORK, MAX_MPMATH_DPS, MIN_MPMATH_DPS
+
+    return (
+        _web_limit_from_env("DATALAB_WEB_MAX_DPS", WEB_DEFAULT_MAX_DPS, MAX_MPMATH_DPS, MIN_MPMATH_DPS),
+        _web_limit_from_env("DATALAB_WEB_MAX_MC_SAMPLES", WEB_DEFAULT_MAX_MC_SAMPLES, MAX_MC_SAMPLES),
+        _web_limit_from_env("DATALAB_WEB_MAX_MC_WORK", WEB_DEFAULT_MAX_MC_WORK, MAX_MC_WORK),
+    )
+
+
+def parse_web_precision(raw: str | None, default: int = 16, *, ceiling: int | None = None) -> int:
+    """Resolve defaults and reject explicit over-budget precision before locking."""
+    from shared.precision import MIN_MPMATH_DPS
+
+    max_dps = web_limits()[0]
+    if ceiling is not None:
+        max_dps = min(max_dps, ceiling)
+    value = _parse_int(raw)
+    if value is None:
+        return max(MIN_MPMATH_DPS, min(default, max_dps))
+    if value > max_dps:
+        shown = str(value) if value.bit_length() < 64 else (raw or "").strip()[:32]
+        raise ComputeBudgetError(_dual_msg(
+            f"精度不能超过 {max_dps} 位（实际 {shown}）。",
+            f"Precision must not exceed {max_dps} digits (got {shown}).",
+        ))
+    return max(MIN_MPMATH_DPS, value)
+
+
+def validate_web_form_limits(
+    form,
+    *,
+    precision_field: str,
+    mc_field: str | None = None,
+    mc_data_text: str | None = None,
+    mc_constants_text: str = "",
+    mc_formula: str | None = None,
+    mc_default_samples: int | None = None,
+    mc_work_enabled: bool = False,
+) -> None:
+    """Validate user-controlled resource fields before any mpmath lock."""
+    _max_dps, max_samples, max_work = web_limits()
+    parse_web_precision(form.get(precision_field))
+    if mc_field is not None:
+        samples = _parse_int(form.get(mc_field))
+        if samples is None:
+            samples = mc_default_samples
+        if samples is not None and samples > max_samples:
+            raise ComputeBudgetError(
+                _dual_msg(
+                    f"Monte Carlo 样本数不能超过 {max_samples}（实际 {samples}）。",
+                    f"Monte Carlo sample count must not exceed {max_samples} (got {samples}).",
+                )
+            )
+        if mc_work_enabled and samples is not None and mc_data_text:
+            from shared.error_propagation_engine import detect_used_error_propagation_inputs
+            from shared.parsing import parse_name_value_pairs
+
+            lines = [line for line in mc_data_text.splitlines() if line.strip()]
+            if len(lines) > 1:
+                # Dependency analysis only needs names; defer numeric parsing
+                # until the guarded computation, including constant values.
+                constants = dict.fromkeys(name for name, _value in parse_name_value_pairs(mc_constants_text))
+                headers = lines[0].split()
+                if mc_formula is None:
+                    used_headers, used_constants = headers, list(constants)
+                else:
+                    used_headers, used_constants = detect_used_error_propagation_inputs(
+                        headers, constants, mc_formula,
+                    )
+                variable_count = len(used_headers) + len(used_constants)
+                row_count = len(lines) - 1
+                work = row_count * variable_count * samples
+                if work > max_work:
+                    raise ComputeBudgetError(
+                        _dual_msg(
+                            f"Monte Carlo 工作量超过上限（{work} > {max_work}）。",
+                            f"Monte Carlo work exceeds the limit ({work} > {max_work}).",
+                        )
+                    )
 
 if TYPE_CHECKING:
     import mpmath as mp

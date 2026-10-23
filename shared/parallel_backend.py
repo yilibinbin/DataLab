@@ -27,6 +27,7 @@ from shared.parallel_config import (
     ParallelWorkload,
     resolve_worker_count,
 )
+from shared.precision import precision_guard_held
 
 
 T = TypeVar("T")
@@ -467,6 +468,10 @@ class ParallelMapExecutor:
             return []
 
         mode, workers = self._execution_mode(item_list, workload)
+        if mode == ParallelMode.THREAD and precision_guard_held():
+            # Pool threads entering precision_guard would wait on the lock this
+            # thread holds while it waits on them.
+            mode, workers = ParallelMode.SERIAL, 1
         if mode == ParallelMode.SERIAL or workers <= 1:
             return self._map_serial(func, item_list)
 

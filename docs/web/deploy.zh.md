@@ -168,6 +168,9 @@ export DATALAB_WEB_SECRET="your-generated-secret-key"
 | `DATALAB_PORT` | `8000` | 监听端口 |
 | `PORT` | `8000` | 备用端口变量（兼容云平台） |
 | `DATALAB_DEBUG` | `0` | 调试模式（`1` 开启，生产环境必须为 `0`） |
+| `DATALAB_WEB_MAX_DPS` | `2000` | Web 请求的最大十进制精度；超过核心硬上限 `1000000` 时限制为硬上限 |
+| `DATALAB_WEB_MAX_MC_SAMPLES` | `200000` | Web Monte Carlo 最大样本数；超过核心硬上限 `1000000` 时限制为硬上限 |
+| `DATALAB_WEB_MAX_MC_WORK` | `20000000` | Web Monte Carlo 最大工作量（行数 × 变量数 × 样本数）；超过核心硬上限 `100000000` 时限制为硬上限 |
 
 ## 安全建议
 

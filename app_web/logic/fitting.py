@@ -53,6 +53,7 @@ from .common import (
     _merged_core_warnings,
     _norm_token,
     _parse_int,
+    parse_web_precision,
 )
 from shared.fitting_uncertainty import (
     ERROR_SCALING_NOTE_LATEX,
@@ -747,7 +748,7 @@ def _generate_fitting_comparison_latex(
 
 @mpmath_synchronized
 def _run_fit(data_text: str, form) -> FitResultBundle:
-    mp_precision = _parse_int(form.get("fit_mp_precision")) or 80
+    mp_precision = parse_web_precision(form.get("fit_mp_precision"), default=80)
     log_scale = (form.get("fit_log_scale") or "").strip().lower()
     fit_mode = _normalize_fit_mode(form.get("fit_mode"))
     custom_expr = (form.get("fit_custom_expr") or "").strip()

@@ -15,10 +15,10 @@ Query-string schema::
     x=1,2,3,4,5         # comma-separated x values
     y=2,4,6,8,10        # comma-separated y values (must match x length)
     model=polynomial    # single-model endpoint only; explicit public model
-    precision=50        # optional; clamped to [10, 1000]
+    precision=50        # optional; minimum 10, maximum min(Web cap, 1000)
 
 Hardening:
-- Precision clamp mirrors shared.precision bounds — no DoS via
+- Precision validation mirrors shared.precision bounds — no DoS via
   precision=1e9.
 - x/y length mismatch → single ``error`` event (not a 500).
 - Unknown model identifier → single ``error`` event.
@@ -51,6 +51,7 @@ from flask import Blueprint, Response, request
 
 from app_web._security_shim import mpmath_lock
 from app_web.streaming import SSE_CONTENT_TYPE, sse_stream
+from app_web.logic.common import parse_web_precision
 
 __all__ = ["bp", "build_sse_response"]
 
@@ -260,15 +261,8 @@ def _parse_numeric_csv_strings(
 
 
 def _parse_precision(raw: str | None, default: int = 50) -> int:
-    """Parse + clamp precision to [10, 1000]. Same bounds as
-    shared.precision — keeps DoS protection consistent."""
-    if not raw:
-        return default
-    try:
-        value = int(raw)
-    except (TypeError, ValueError):
-        return default
-    return max(10, min(1000, value))
+    """Parse precision using the stricter of the Web and SSE limits."""
+    return parse_web_precision(raw, default=default, ceiling=1000)
 
 
 _PUBLIC_SSE_MODEL_ALIASES = {

@@ -168,6 +168,9 @@ python -c "import secrets; print(secrets.token_hex(32))"
 | `DATALAB_DEBUG` | `0` | Debug mode (`1` enables, production must be `0`) |
 | `DATALAB_TRUST_PROXY_HEADERS` | `0` | Trust `X-Forwarded-*` headers via werkzeug `ProxyFix` (`1`/`true`/`yes`/`on` enables). Set **only** when behind a trusted reverse proxy — otherwise clients can spoof their IP and bypass the SSE rate limiter |
 | `DATALAB_SSE_DISABLE_RATE_LIMIT` | unset | If set (any value), turns **off** the per-IP SSE rate limiter for the process. Development only — production deployments must not set this |
+| `DATALAB_WEB_MAX_DPS` | `2000` | Maximum Web request precision in decimal digits; values above the core hard limit (`1000000`) are clamped |
+| `DATALAB_WEB_MAX_MC_SAMPLES` | `200000` | Maximum Web Monte Carlo sample count; values above the core hard limit (`1000000`) are clamped |
+| `DATALAB_WEB_MAX_MC_WORK` | `20000000` | Maximum Web Monte Carlo work, measured as rows × variables × samples; values above the core hard limit (`100000000`) are clamped |
 | `DATALAB_LATEX_TIMEOUT` | `30` | Wall-clock timeout (seconds) for each LaTeX compilation subprocess |
 | `DATALAB_LATEX_MAX_CPU` | `60` | CPU-time limit (seconds) per LaTeX subprocess (POSIX `RLIMIT_CPU`) |
 | `DATALAB_LATEX_MAX_MEM` | `512` | Address-space limit (MB) per LaTeX subprocess (POSIX `RLIMIT_AS`) |

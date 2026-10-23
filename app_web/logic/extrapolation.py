@@ -33,6 +33,7 @@ from .common import (
     _generate_csv_from_rows,
     _is_checked,
     _parse_int,
+    parse_web_precision,
 )
 from .plots import _render_extrapolation_plot
 
@@ -162,7 +163,11 @@ def _method_options_payload(
 @mpmath_synchronized
 def _run_extrapolation(data_text: str, form, lang: str = "zh") -> ExtrapolationResultBundle:
     method = (form.get("method") or "power_law").strip()
-    mp_precision = _parse_int(form.get("mp_precision"))
+    accelerators = {"richardson", "shanks", "levin_u", "wynn_epsilon"}
+    # Power-law and sequence accelerators need extra working digits by default;
+    # custom/quadratic keep the ordinary page default.
+    default_precision = 80 if (method in accelerators or method == "power_law") else 16
+    mp_precision = parse_web_precision(form.get("mp_precision"), default=default_precision)
     latex_precision = _parse_int(form.get("latex_precision"))
     latex_group_size = _parse_int(form.get("latex_group_size"))
     if latex_group_size is None:
@@ -182,10 +187,6 @@ def _run_extrapolation(data_text: str, form, lang: str = "zh") -> ExtrapolationR
     # Dynamic (ui_specs) fields may use shorter names; keep legacy names as fallback.
     levin_variant = (form.get("variant") or form.get("levin_variant") or "u").strip() or "u"
     custom_formula = (form.get("custom_formula") or "").strip() or None
-
-    accelerators = {"richardson", "shanks", "levin_u", "wynn_epsilon"}
-    if mp_precision is None and (method in accelerators or method == "power_law"):
-        mp_precision = 80
 
     power_config = _build_power_config(form, mp_precision) if method == "power_law" else None
 

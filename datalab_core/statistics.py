@@ -9,7 +9,7 @@ from typing import Any
 import mpmath as mp
 
 from shared.parallel_options import parallel_config_from_mapping
-from shared.precision import precision_guard
+from shared.precision import MAX_MPMATH_DPS, precision_guard
 from shared.unit_annotations import (
     canonical_unit_symbol_map,
     first_unit_annotation_text,
@@ -674,7 +674,7 @@ def run_statistics(request: ComputeJobRequest) -> ResultEnvelope:
             warnings=tuple(_warning_message_text(item) for item in warning_items),
         )
 
-    with precision_guard(precision_digits) as precision_used:
+    with precision_guard(precision_digits, clamp_max=MAX_MPMATH_DPS) as precision_used:
         check_cancelled()
         values = _parse_values(request.inputs.get("values"), field_name="values")
         source_row_ids = _parse_source_row_ids(request.inputs.get("source_row_ids"), count=len(values))
@@ -2498,7 +2498,7 @@ def _snapshot_numeric_text(value: Any, *, precision_digits: int | None) -> str |
         raise TypeError("JSON floats are not allowed in statistics snapshot numeric values.")
     try:
         digits = max(1, precision_digits or mp.mp.dps)
-        with precision_guard(digits):
+        with precision_guard(digits, clamp_max=MAX_MPMATH_DPS):
             text = str(mp.nstr(mp.mpf(value), n=digits))
     except Exception:
         text = str(value)
