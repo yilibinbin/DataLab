@@ -204,3 +204,38 @@ def test_sse_precision_below_minimum_still_clamps(monkeypatch):
 
     monkeypatch.setenv("DATALAB_WEB_MAX_DPS", "20")
     assert _parse_precision("1") == 10
+
+
+@pytest.mark.parametrize(
+    ("method", "expected"),
+    [("custom", 16), ("quadratic", 16), ("power_law", 80), ("richardson", 80)],
+)
+def test_extrapolation_default_precision_depends_on_method(web_app, monkeypatch, method, expected):
+    import importlib
+    from contextlib import contextmanager
+    from shared.precision import precision_guard
+
+    seen = []
+
+    @contextmanager
+    def capture(dps):
+        with precision_guard(dps) as effective:
+            seen.append(effective)
+            raise ValueError("stop after observing actual precision")
+            yield  # pragma: no cover
+
+    monkeypatch.setattr(importlib.import_module("app_web.logic.extrapolation"), "_precision_guard", capture)
+    form = {"data_text": "A B C\n1 2 3\n2 3 4", "method": method, "custom_formula": "A+B-C"}
+    _post(web_app, "/", form)
+    assert seen == [expected]
+
+
+def test_huge_explicit_precision_gets_bilingual_budget_error():
+    from app_web.logic.common import parse_web_precision
+    from shared.compute_budget import ComputeBudgetError
+
+    with pytest.raises(ComputeBudgetError) as excinfo:
+        parse_web_precision("1e5000")
+    message = str(excinfo.value)
+    assert " / " in message and "精度" in message
+    assert len(message) < 400

@@ -161,7 +161,11 @@ def _method_options_payload(
 @mpmath_synchronized
 def _run_extrapolation(data_text: str, form, lang: str = "zh") -> ExtrapolationResultBundle:
     method = (form.get("method") or "power_law").strip()
-    mp_precision = parse_web_precision(form.get("mp_precision"), default=80)
+    accelerators = {"richardson", "shanks", "levin_u", "wynn_epsilon"}
+    # Power-law and sequence accelerators need extra working digits by default;
+    # custom/quadratic keep the ordinary page default.
+    default_precision = 80 if (method in accelerators or method == "power_law") else 16
+    mp_precision = parse_web_precision(form.get("mp_precision"), default=default_precision)
     latex_precision = _parse_int(form.get("latex_precision"))
     latex_group_size = _parse_int(form.get("latex_group_size"))
     if latex_group_size is None:

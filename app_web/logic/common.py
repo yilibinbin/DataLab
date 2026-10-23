@@ -69,9 +69,10 @@ def parse_web_precision(raw: str | None, default: int = 16, *, ceiling: int | No
     if value is None:
         return max(MIN_MPMATH_DPS, min(default, max_dps))
     if value > max_dps:
+        shown = str(value) if value.bit_length() < 64 else (raw or "").strip()[:32]
         raise ComputeBudgetError(_dual_msg(
-            f"精度不能超过 {max_dps} 位（实际 {value}）。",
-            f"Precision must not exceed {max_dps} digits (got {value}).",
+            f"精度不能超过 {max_dps} 位（实际 {shown}）。",
+            f"Precision must not exceed {max_dps} digits (got {shown}).",
         ))
     return max(MIN_MPMATH_DPS, value)
 
