@@ -120,7 +120,11 @@ class SessionService:
                         request,
                         error_code="handler_exception",
                         message=str(exc),
-                        extra={"error_type": type(exc).__name__},
+                        extra={
+                            "error_type": type(exc).__name__,
+                            # ValueError is the user-input channel; anything else is internal.
+                            "error_category": "user_input" if isinstance(exc, ValueError) else "internal",
+                        },
                     )
                 if not isinstance(result, ResultEnvelope):
                     result = _failure_envelope(

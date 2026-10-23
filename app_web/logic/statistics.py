@@ -101,11 +101,12 @@ def _parse_stats_data(text: str):
                     if has_explicit_uncertainty(token)
                     else None
                 )
-            except Exception as exc:
+            except ValueError as exc:
+                # Echo the offending cell only; inner error text is not user-facing.
                 raise ValueError(
                     _dual_msg(
-                        f"第 {line_num} 行无法解析数字: {parts[0]} ({exc})",
-                        f"Could not parse number on line {line_num}: {parts[0]} ({exc})",
+                        f"第 {line_num} 行无法解析数字: {parts[0]}",
+                        f"Could not parse number on line {line_num}: {parts[0]}",
                     )
                 ) from exc
 
@@ -129,21 +130,20 @@ def _parse_stats_data(text: str):
                     sigma_val = mp.mpf(uv2.value)
                 except Exception:
                     sigma_val = mp.mpf(token2)
-                if not mp.isfinite(sigma_val):
-                    raise ValueError(
-                        _dual_msg(
-                            f"第 {line_num} 行的不确定度不是有限数: {parts[1]}",
-                            f"Uncertainty on line {line_num} is not finite: {parts[1]}",
-                        )
-                    )
-
-            except Exception as exc:
+            except ValueError as exc:
                 raise ValueError(
                     _dual_msg(
-                        f"第 {line_num} 行无法解析为数字: {line} ({exc})",
-                        f"Could not parse line {line_num} as numbers: {line} ({exc})",
+                        f"第 {line_num} 行无法解析为数字: {line}",
+                        f"Could not parse line {line_num} as numbers: {line}",
                     )
                 ) from exc
+            if not mp.isfinite(sigma_val):
+                raise ValueError(
+                    _dual_msg(
+                        f"第 {line_num} 行的不确定度不是有限数: {parts[1]}",
+                        f"Uncertainty on line {line_num} is not finite: {parts[1]}",
+                    )
+                )
 
             values.append(val)
             sigmas.append(sigma_val)
@@ -190,26 +190,20 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
     with _precision_guard(mp_precision) as applied_precision:
         headers, values, sigmas, data_rows, sigma_rows = _parse_stats_data(data_text)
         value_col = headers[0] if headers else "value"
-        try:
-            core_batches = build_statistics_requests(
-                headers=(value_col,),
-                rows=data_rows,
-                sigma_rows=sigma_rows,
-                value_col=value_col,
-                stats_mode=stats_mode,
-                use_sample=use_sample,
-                use_weighted_variance=use_weighted_variance,
-                trim_fraction=trim_fraction,
-                precision_digits=applied_precision,
-                uncertainty_digits=result_digits,
-                request_id_prefix="web-statistics",
-            )
-        except Exception as exc:  # noqa: BLE001 - preserve the web form error boundary.
-            raise ValueError(str(exc)) from exc
-        try:
-            core_result = create_core_session_service().submit(core_batches[0].request)
-        except Exception as exc:  # noqa: BLE001 - preserve the web form error boundary.
-            raise ValueError(str(exc)) from exc
+        core_batches = build_statistics_requests(
+            headers=(value_col,),
+            rows=data_rows,
+            sigma_rows=sigma_rows,
+            value_col=value_col,
+            stats_mode=stats_mode,
+            use_sample=use_sample,
+            use_weighted_variance=use_weighted_variance,
+            trim_fraction=trim_fraction,
+            precision_digits=applied_precision,
+            uncertainty_digits=result_digits,
+            request_id_prefix="web-statistics",
+        )
+        core_result = create_core_session_service().submit(core_batches[0].request)
         if core_result.status is not ResultStatus.SUCCEEDED:
             raise ValueError(_core_failure_message(core_result.payload, "Statistics failed."))
         stats_result = statistics_payload_to_compute_result(
