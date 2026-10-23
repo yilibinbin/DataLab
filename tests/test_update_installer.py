@@ -38,8 +38,10 @@ def test_windows_installer_command_is_constructed_in_code(
     )
 
     assert result.launched is True
-    assert result.argv == (str(path), "/VERYSILENT", "/NORESTART")
-    assert captured == [[str(path), "/VERYSILENT", "/NORESTART"]]
+    assert Path(result.argv[0]) != path
+    assert Path(result.argv[0]).read_bytes() == path.read_bytes()
+    assert result.argv[1:] == ("/VERYSILENT", "/NORESTART")
+    assert captured == [list(result.argv)]
 
 
 def test_macos_installer_command_is_constructed_in_code(
@@ -59,6 +61,7 @@ def test_macos_installer_command_is_constructed_in_code(
 
     monkeypatch.setattr(module.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(module.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(module, "_verify_macos_signature", lambda _path: None)
 
     result = update_installer.launch_installer(
         path,
@@ -68,8 +71,10 @@ def test_macos_installer_command_is_constructed_in_code(
     )
 
     assert result.launched is True
-    assert result.argv == ("/usr/bin/open", str(path))
-    assert captured == [["/usr/bin/open", str(path)]]
+    assert result.argv[0] == "/usr/bin/open"
+    assert Path(result.argv[1]) != path
+    assert Path(result.argv[1]).read_bytes() == path.read_bytes()
+    assert captured == [list(result.argv)]
 
 
 def test_windows_launcher_rejects_wrong_extension(

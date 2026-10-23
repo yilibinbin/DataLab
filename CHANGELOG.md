@@ -6,6 +6,86 @@ DataLab follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+Full-project debugging pass (2026-10). Every item below has a regression test.
+
+### Changed (results or accepted input may differ)
+- Weighted fits now treat supplied uncertainties as **absolute σ** by default:
+  the parameter covariance is `(JᵀWJ)⁻¹` and is no longer multiplied by
+  χ²/dof, so a perfect fit no longer reports zero parameter errors. A new
+  “Scale parameter errors by √χ²_red” option (desktop, web, workspaces,
+  recipes) restores the relative-weight convention. Known-σ fits use
+  χ²-based AIC/BIC (`χ² + 2k`, `χ² + k ln n`).
+- Error propagation rejects data columns, constants, aliases or reserved
+  names that collide after normalisation instead of silently shadowing or
+  renaming them.
+- Root solving enforces declared lower/upper bounds on every path and
+  brackets sign changes; a bounded problem with no root in range now reports
+  “not converged” instead of returning an out-of-range root. The non-scan
+  residual tolerance scales with the working precision.
+- Weighted mean treats only an exact `σ = 0` as an anchor (small positive σ
+  are ordinary weights). χ² goodness-of-fit excludes structural-zero
+  categories from the degrees of freedom and rejects `expected = 0` with
+  `observed > 0`.
+- Formula expressions are validated once by the shared engine (including
+  function arity) before evaluation, compilation or LaTeX formatting.
+- Web: precision and Monte Carlo work are capped (`DATALAB_WEB_MAX_DPS`,
+  default 2000; `DATALAB_WEB_MAX_MC_SAMPLES`, default 200 000;
+  `DATALAB_WEB_MAX_MC_WORK`) and over-limit requests are rejected before the
+  computation lock. Pages without a precision entry use their page default
+  (16, or 80 for power-law/accelerators/fitting) instead of the process-wide
+  mpmath precision. The core rejects precision above 1 000 000 digits and
+  caps Monte Carlo samples/work.
+- `.datalab` workspaces and report bundles must list exactly the archive
+  members they contain; undeclared members are rejected.
+
+### Fixed
+- Data fidelity: desktop paste, CLI CSV input, CLI fit JSON, notebook export
+  and web CSV/`data-raw` keep full decimal precision (no binary64 round
+  trip); pasted numbers outside the binary64 range are kept as text.
+- `precision_guard` serialises the process-wide mpmath precision with a
+  re-entrant lock (rebuilt after `fork`); thread pools run serially inside a
+  guard to avoid deadlock.
+- Power-law extrapolation validates its real domain; Levin fallback emits a
+  warning; worker budgets are released even when stopping a process fails.
+- Parameter constraints validate bounds and finite values; `compose()` never
+  leaves the bounds. MCMC takes an optional seed and reports the seed used.
+- Security hardening: formula → LaTeX formatting no longer uses dynamic
+  evaluation; LaTeX compilation uses a fixed file name, kpathsea paranoid
+  file access and shorter error summaries; collaboration `leave` only ends
+  the caller's own membership, revokes its authorisation, repeated joins
+  count once, room creation is rate limited and online rooms are never
+  evicted; the SSE deadline now interrupts the real fit path.
+- Packaging: the wheel ships `datalab_core`, top-level shims, web templates,
+  static files, help specs and docs (checked by `tools/wheel_smoke.py` in CI);
+  PyInstaller builds use `--noupx`; release mode (`DATALAB_RELEASE=1`) makes
+  OS code signing and notarisation hard gates.
+- CLI: colliding job outputs are rejected and results are written atomically.
+- Desktop updater: downloads can be cancelled and have stall and total
+  deadlines (short read timeouts, so cancel takes effect within about a
+  second); update checks and the final verification run off the GUI thread
+  with a real deadline; exit no longer force-terminates update threads and
+  removes partial downloads; stale update locks left by dead processes are
+  taken over; the verified installer is staged in a private directory and
+  re-verified (macOS `.pkg` signature checked) before launch; download URLs
+  must be HTTPS on allow-listed hosts at every redirect. Tests no longer read
+  or write the real user settings and update cache.
+- Desktop: advanced statistics run on a cancellable worker (core loops check
+  for cancellation); a busy indicator and elapsed time are shown; the toolbar
+  Run/Stop follows the run state; manual-table structure edits mark the
+  workspace dirty; the constants editor keeps a usable viewport; equation
+  systems preview as stacked `F_1 … F_n`; formula previews are readable in the
+  dark theme; `?` help buttons have bilingual names and keyboard focus.
+- Web: `ui_specs.js` is loaded (method switching, Levin fields, help);
+  power-law defaults come from `shared/ui_specs.py`; root solving accepts
+  uncertain constants, Monte Carlo samples and a seed; English table headers,
+  versioned footer, first-`" / "` bilingual split, shared help placeholders,
+  accessible help and spreadsheet dialogs, paste size limits, labelled
+  controls, announced status messages, ≥ 3:1 focus rings and a scrollable
+  mobile navigation.
+- Error-propagation LaTeX tables render `inf`/`NaN` as placeholder cells;
+  special functions (erf, ζ, Γ, Bessel, polylog, hypergeometric, log₁₀, power)
+  have proper LaTeX.
+
 ## [2.7.4] — 2026-06-04
 
 ### Fixed

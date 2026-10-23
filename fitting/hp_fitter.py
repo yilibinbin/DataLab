@@ -8,6 +8,7 @@ from typing import Callable, Sequence
 from mpmath import mp
 
 from shared.bilingual import _dual_msg
+from shared.cancellation import check_cancelled
 from shared.fitting_uncertainty import covariance_scale_factor, error_scaling_mode, uses_known_sigma
 from shared.parallel_backend import ParallelMapExecutor
 from shared.parallel_config import ParallelWorkload
@@ -176,7 +177,6 @@ def _solve_seed_from_gradients(
     """Root-find the gradient system from one seed. Extracted from the former
     ``_solve_seed`` closure so it can run either in-process or in a pool worker;
     the logic (tolerance / maxsteps tied to mp.dps) is unchanged."""
-    from shared.cancellation import check_cancelled
 
     def _checked_gradient(func: Callable[..., mp.mpf]) -> Callable[..., mp.mpf]:
         def wrapped(*values: mp.mpf) -> mp.mpf:
@@ -632,8 +632,6 @@ def fit_custom_model(
                     "All independent variables must have the same length.",
                 )
             )
-
-    from shared.cancellation import check_cancelled
 
     with precision_guard(precision):
         observations, targets = _prepare_points(variable_data, target_data)

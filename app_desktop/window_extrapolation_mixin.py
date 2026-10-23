@@ -113,12 +113,17 @@ def _label_with_unit(label: str, unit: str) -> str:
 class WindowExtrapolationMixin:
     # --------------------------------------------------------- Worker Control Methods --
     def _has_running_worker(self) -> bool:
-        """Check if any worker is currently running."""
-        return (
+        """Check if any worker (including update download/check/verify threads) is running."""
+        controller = getattr(self, "_update_controller", None)
+        update_threads = [
+            getattr(controller, name, None) for name in ("_download_thread", "_check_thread", "_verify_thread")
+        ]
+        return bool(
             (self._calc_worker and self._calc_worker.isRunning())
             or (self._fit_worker and self._fit_worker.isRunning())
             or (getattr(self, "_root_worker", None) and self._root_worker.isRunning())
             or (getattr(self, "_latex_compile_worker", None) and self._latex_compile_worker.isRunning())
+            or any(thread is not None and thread.isRunning() for thread in update_threads)
         )
 
     def _reapply_run_button_shortcut(self):
@@ -788,6 +793,9 @@ class WindowExtrapolationMixin:
 
     def _cleanup_workers(self):
         """Ensure background threads are stopped when the app exits."""
+        update_controller = getattr(self, "_update_controller", None)
+        if update_controller is not None:
+            update_controller.cancel_and_wait(2000)
         for attr in ("_fit_worker", "_calc_worker", "_root_worker"):
             worker = getattr(self, attr, None)
             if not worker:
