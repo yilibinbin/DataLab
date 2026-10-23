@@ -47,15 +47,19 @@ scope).
 from __future__ import annotations
 
 import copy
+import collections
 import json
 import logging
 import math
+import os
 import re
 import secrets
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
+
+from shared.bilingual import _dual_msg
 
 __all__ = [
     "HAS_SOCKETIO",
@@ -99,10 +103,21 @@ except ImportError:
 SESSION_IDLE_TTL_SECONDS = 15 * 60
 
 # Hard cap on the number of concurrent live sessions per process.
-# Beyond this, ``SessionRegistry.create`` evicts the oldest-idle
-# entries before minting a new id. Protects against a slowly-ramping
-# session-flood DoS (attacker creates sessions without joining them).
-MAX_LIVE_SESSIONS = 1_000
+# Beyond this, ``SessionRegistry.create`` reclaims empty sessions and
+# refuses creation if the cap still contains online participants.
+# Protects against a slowly-ramping session-flood DoS.
+MAX_LIVE_SESSIONS = max(
+    1, int(os.environ.get("DATALAB_COLLAB_MAX_LIVE_SESSIONS", "1000"))
+)
+COLLAB_RATE_MAX_REQUESTS = max(
+    1, int(os.environ.get("DATALAB_COLLAB_RATE_MAX_REQUESTS", "10"))
+)
+COLLAB_RATE_WINDOW_SECONDS = max(
+    1.0, float(os.environ.get("DATALAB_COLLAB_RATE_WINDOW_SECONDS", "60"))
+)
+_COLLAB_RATE_HISTORY: dict[str, collections.deque[float]] = {}
+_COLLAB_RATE_LOCK = threading.Lock()
+_COLLAB_RATE_ADMISSIONS = 0
 
 # Upper bound on the serialised patch payload (bytes). Prevents a
 # participant from broadcasting a 100 MB dict to every co-participant.
@@ -257,7 +272,7 @@ class SessionRegistry:
     # ------------------------------------------------------------------
 
     def _sweep_locked(self) -> None:
-        """Evict sessions idle beyond ``SESSION_IDLE_TTL_SECONDS``.
+        """Evict empty sessions idle beyond ``SESSION_IDLE_TTL_SECONDS``.
 
         Called from every mutating operation so a long-running
         process doesn't accumulate dead rooms. Must hold ``self._lock``.
@@ -266,22 +281,9 @@ class SessionRegistry:
         dead = [
             sid
             for sid, session in self._sessions.items()
-            if session.last_activity < cutoff
+            if not session.participants and session.last_activity < cutoff
         ]
         for sid in dead:
-            self._sessions.pop(sid, None)
-
-    def _evict_oldest_locked(self, count: int) -> None:
-        """Force-evict the ``count`` oldest-activity sessions. Called
-        when ``MAX_LIVE_SESSIONS`` is hit on ``create`` — protects
-        against attackers creating sessions in a loop."""
-        if count <= 0 or not self._sessions:
-            return
-        by_age = sorted(
-            self._sessions.items(),
-            key=lambda item: item[1].last_activity,
-        )
-        for sid, _ in by_age[:count]:
             self._sessions.pop(sid, None)
 
     @staticmethod
@@ -308,18 +310,21 @@ class SessionRegistry:
     # Public API
     # ------------------------------------------------------------------
 
-    def create(self) -> CollabSession:
+    def create(self) -> CollabSession | None:
         # 128 bits of entropy — enough to resist online guessing while
         # staying short enough for a URL.
         sid = secrets.token_urlsafe(16)
         session = CollabSession(session_id=sid)
         with self._lock:
             self._sweep_locked()
-            # If we're still over the cap after sweeping, force-evict
-            # the oldest-idle entries to make room.
-            overflow = max(0, len(self._sessions) - MAX_LIVE_SESSIONS + 1)
-            if overflow:
-                self._evict_oldest_locked(overflow)
+            if len(self._sessions) >= MAX_LIVE_SESSIONS:
+                for empty_id in [
+                    key for key, value in self._sessions.items()
+                    if not value.participants
+                ]:
+                    self._sessions.pop(empty_id, None)
+            if len(self._sessions) >= MAX_LIVE_SESSIONS:
+                return None
             self._sessions[sid] = session
         return session
 
@@ -361,7 +366,7 @@ class SessionRegistry:
             return self._snapshot_locked(session)
 
     def join(
-        self, session_id: str, participant: str, token: str
+        self, session_id: str, participant: str, token: str, *, count: bool = True
     ) -> CollabSession | None:
         """Add a participant to a session. Requires a valid token —
         anyone with only the session id is denied access.
@@ -382,7 +387,10 @@ class SessionRegistry:
             # Refcount: two live sockets named "alice" each get one
             # slot. One disconnect decrements; only when count hits
             # zero is the name removed.
-            session.participants[name] = session.participants.get(name, 0) + 1
+            # ``count=False`` re-authenticates a socket that already holds
+            # this membership, so a repeated join cannot inflate the count.
+            if count or name not in session.participants:
+                session.participants[name] = session.participants.get(name, 0) + 1
             session.last_activity = _monotonic()
             return self._snapshot_locked(session)
 
@@ -603,11 +611,11 @@ def create_collab_blueprint(socketio: Any) -> Any:
     _sid_to_joined: dict[str, set[tuple[str, str]]] = {}
     _sid_lock = threading.Lock()
 
-    def _track_join(sid: str | None, session_id: str, name: str) -> None:
-        if not sid:
-            return
-        with _sid_lock:
-            _sid_to_joined.setdefault(sid, set()).add((session_id, name))
+    def _current_sid() -> str | None:
+        try:
+            return getattr(request, "sid", None)
+        except Exception:  # noqa: BLE001 - some test harnesses lack request.sid
+            return None
 
     def _untrack_join(
         sid: str | None, session_id: str, name: str
@@ -622,10 +630,39 @@ def create_collab_blueprint(socketio: Any) -> Any:
             if not entries:
                 _sid_to_joined.pop(sid, None)
 
+    def _consume_create_rate_limit(client_ip: str) -> bool:
+        global _COLLAB_RATE_ADMISSIONS
+        try:
+            from flask import current_app
+
+            if current_app.config.get("TESTING") and os.environ.get("DATALAB_COLLAB_ENABLE_RATE_LIMIT") != "1":
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+        now = time.monotonic()
+        cutoff = now - COLLAB_RATE_WINDOW_SECONDS
+        with _COLLAB_RATE_LOCK:
+            history = _COLLAB_RATE_HISTORY.setdefault(client_ip, collections.deque())
+            while history and history[0] < cutoff:
+                history.popleft()
+            if len(history) >= COLLAB_RATE_MAX_REQUESTS:
+                return False
+            history.append(now)
+            _COLLAB_RATE_ADMISSIONS += 1
+            if _COLLAB_RATE_ADMISSIONS >= 256:
+                for ip in [key for key, entries in _COLLAB_RATE_HISTORY.items() if not entries or entries[-1] < cutoff]:
+                    _COLLAB_RATE_HISTORY.pop(ip, None)
+                _COLLAB_RATE_ADMISSIONS = 0
+            return True
+
     @bp.route("/session", methods=["POST"])
     @csrf_protect
     def create_session():
+        if not _consume_create_rate_limit(request.remote_addr or "unknown"):
+            return jsonify({"error": _dual_msg("创建会话过于频繁，请稍后重试。", "Too many session creation requests; try again later.")}), 429
         session = registry.create()
+        if session is None:
+            return jsonify({"error": _dual_msg("协作会话已满，请稍后重试。", "Collaboration session capacity is full; try again later.")}), 503
         return jsonify({
             "session_id": session.session_id,
             "join_token": session.join_token,
@@ -666,26 +703,24 @@ def create_collab_blueprint(socketio: Any) -> Any:
         if not isinstance(join_token, str) or not join_token:
             emit("error", {"code": ErrorCode.MISSING_JOIN_TOKEN})
             return
-        # Sanitize ONCE — registry.join would do it internally too,
-        # but we need the same string for the `joined` broadcast and
-        # the sid→membership tracker, so compute up front.
+        # Sanitize once: the broadcast and sid tracker need the same name.
         participant_name = _sanitize_participant_name(raw_participant)
-        session = registry.join(session_id, participant_name, join_token)
+        join_sid = _current_sid()
+        membership = (session_id, participant_name)
+        # Check, count and record atomically so concurrent repeats from one
+        # socket count once. Lock order is always _sid_lock -> registry lock.
+        with _sid_lock:
+            tracked = bool(join_sid) and membership in _sid_to_joined.get(join_sid, set())
+            session = registry.join(session_id, participant_name, join_token, count=not tracked)
+            if session is not None and join_sid:
+                _sid_to_joined.setdefault(join_sid, set()).add(membership)
         if session is None:
-            # Same ambiguous error for missing-session and
-            # wrong-token — no side channel for attackers. We don't
-            # disconnect() server-side; the client is expected to
-            # close after receiving 'error', and the SocketIO session
-            # has no privileges until the 'joined' event (tracked in
-            # flask.session['collab_joined_sessions']).
+            # One ambiguous error for missing session and wrong token; the
+            # socket has no privileges until a successful join.
             emit("error", {"code": ErrorCode.UNAUTHORIZED_OR_UNKNOWN_SESSION})
             return
         join_room(session_id)
-        # Track membership on the Flask session attached to this
-        # SocketIO connection so ``on_state_update`` can verify the
-        # caller actually joined (and didn't just spoof the
-        # session_id directly). Flask session is per-ws-connection
-        # in flask_socketio's threading mode.
+        # Per-connection Flask session lets on_state_update verify the join.
         try:
             flask_session["collab_joined_sessions"] = list(
                 set(flask_session.get("collab_joined_sessions", []))
@@ -693,16 +728,6 @@ def create_collab_blueprint(socketio: Any) -> Any:
             )
         except Exception:  # noqa: BLE001 — flask_session may be unavailable in some test modes
             pass
-        # Record SocketIO sid → (session_id, participant_name). Falls
-        # through silently if sid is unavailable (some test harnesses
-        # don't set request.sid). The set semantics let one socket
-        # join multiple sessions and have every membership cleaned up
-        # on disconnect.
-        try:
-            sid = getattr(request, "sid", None)
-        except Exception:  # noqa: BLE001
-            sid = None
-        _track_join(sid, session_id, participant_name)
         emit(
             "joined",
             {"session_id": session_id, "participant": participant_name},
@@ -716,25 +741,27 @@ def create_collab_blueprint(socketio: Any) -> Any:
         waiting for the SocketIO heartbeat (which can take 5–30s) to
         drop them from the participant list.
 
-        Required payload: ``{session_id, participant}``. No token —
-        a client that wants to leave a room they joined doesn't need
-        to re-prove identity; the worst case is a malicious peer
-        evicting another participant by guessing the name, but the
-        target's connection can simply re-join (it still has the
-        token in memory).
+        The participant identity is taken from this connection's
+        server-side membership record; payload names are ignored.
         """
         session_id = (data or {}).get("session_id")
-        raw_participant = (data or {}).get("participant", "")
         if not isinstance(session_id, str) or not session_id:
             emit("error", {"code": ErrorCode.MISSING_SESSION_ID})
             return
-        participant_name = _sanitize_participant_name(raw_participant)
+        sid = _current_sid()
+        with _sid_lock:
+            memberships = _sid_to_joined.get(sid, set()) if sid else set()
+            membership = next((entry for entry in memberships if entry[0] == session_id), None)
+        if membership is None:
+            emit("error", {"code": ErrorCode.NOT_JOINED})
+            return
+        _, participant_name = membership
         registry.leave(session_id, participant_name)
-        try:
-            sid = getattr(request, "sid", None)
-        except Exception:  # noqa: BLE001
-            sid = None
         _untrack_join(sid, session_id, participant_name)
+        flask_session["collab_joined_sessions"] = [
+            joined_id for joined_id in flask_session.get("collab_joined_sessions", [])
+            if joined_id != session_id
+        ]
         # Notify peers (but not the leaver) so the participant list
         # updates immediately for everyone else. include_self=False
         # because the leaver is presumably about to navigate away.
@@ -756,23 +783,21 @@ def create_collab_blueprint(socketio: Any) -> Any:
         if not ok:
             emit("error", {"code": err_code})
             return
-        # Verify the caller previously joined this session on THIS
-        # SocketIO connection. Prevents a client that only knows the
-        # session_id (but never acquired a token) from broadcasting
-        # by guessing; join + the token check below is the gate.
-        # NOTE on degraded sessions: if ``flask_session`` is
-        # unavailable (e.g., the secret key was rotated mid-connection
-        # or an alternate transport changes the session context),
-        # this check rejects the caller. The token re-check below
-        # would also fail in that case via registry.set_state. The
-        # session check is therefore a defence-in-depth gate, not
-        # the sole authorisation — never remove it thinking the token
-        # check alone is sufficient.
+        # Require both a Flask grant and current membership for this sid.
+        # A stale grant after leave/disconnect must not authorize updates.
+        # Missing Flask session data fails closed; the token is also checked
+        # below before mutating shared state.
         try:
             joined = flask_session.get("collab_joined_sessions") or []
         except Exception:  # noqa: BLE001
             joined = []
-        if session_id not in joined:
+        sid = _current_sid()
+        with _sid_lock:
+            is_member = any(
+                joined_id == session_id
+                for joined_id, _ in _sid_to_joined.get(sid, set())
+            )
+        if session_id not in joined or not is_member:
             emit("error", {"code": ErrorCode.NOT_JOINED})
             return
         # Re-verify the token on every state_update so a client
@@ -808,10 +833,8 @@ def create_collab_blueprint(socketio: Any) -> Any:
         list until the next SESSION_IDLE_TTL sweep — confusing to
         co-participants who think the user is still active.
         """
-        try:
-            sid = getattr(request, "sid", None)
-        except Exception:  # noqa: BLE001
-            sid = None
+        sid = _current_sid()
+        flask_session.pop("collab_joined_sessions", None)
         if not sid:
             return
         with _sid_lock:

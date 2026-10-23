@@ -176,6 +176,17 @@ def _solve_seed_from_gradients(
     """Root-find the gradient system from one seed. Extracted from the former
     ``_solve_seed`` closure so it can run either in-process or in a pool worker;
     the logic (tolerance / maxsteps tied to mp.dps) is unchanged."""
+    from shared.cancellation import check_cancelled
+
+    def _checked_gradient(func: Callable[..., mp.mpf]) -> Callable[..., mp.mpf]:
+        def wrapped(*values: mp.mpf) -> mp.mpf:
+            check_cancelled()
+            return func(*values)
+
+        return wrapped
+
+    gradient_funcs = tuple(_checked_gradient(func) for func in gradient_funcs)
+    check_cancelled()
     tol = mp.mpf(10) ** (-(mp.dps - 5))
     maxsteps = max(50, mp.dps)
     if len(gradient_funcs) == 1:
@@ -622,6 +633,8 @@ def fit_custom_model(
                 )
             )
 
+    from shared.cancellation import check_cancelled
+
     with precision_guard(precision):
         observations, targets = _prepare_points(variable_data, target_data)
         if len(targets) != len(observations):
@@ -777,6 +790,7 @@ def fit_custom_model(
                 if not can_parallelize:
                     solutions: list[tuple[mp.mpf, ...] | None] = []
                     for variant in variants:
+                        check_cancelled()
                         variants_tried += 1
                         try:
                             solutions.append(_solve_seed(variant))
@@ -810,6 +824,7 @@ def fit_custom_model(
                 ordered: dict[int, _SeedSolveResult] = {res.variant_index: res for res in results}
                 solutions = []
                 for index in range(len(variants)):
+                    check_cancelled()
                     res = ordered.get(index)
                     if res is None or res.solution is None:
                         if res is not None and res.error:
@@ -825,6 +840,7 @@ def fit_custom_model(
             attempted_keys: set[tuple[str, ...]] = set()
             pass1_variants: list[tuple[mp.mpf, ...]] = []
             for seed_variant in _generate_seed_variants(seed):
+                check_cancelled()
                 attempted_keys.add(tuple(mp.nstr(v, 60) for v in seed_variant))
                 pass1_variants.append(seed_variant)
             for solution in _solve_variants(pass1_variants):
@@ -835,6 +851,7 @@ def fit_custom_model(
             if not candidates:
                 pass2_variants: list[tuple[mp.mpf, ...]] = []
                 for seed_variant in _generate_seed_variants_fallback(seed):
+                    check_cancelled()
                     key = tuple(mp.nstr(v, 60) for v in seed_variant)
                     if key in attempted_keys:
                         continue
