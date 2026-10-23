@@ -154,3 +154,12 @@
 | Minor：默认值字面量 | 桌面 `fitted_parameter_count … else 0`、Web `or 0` 与 `adjust` 默认 `False` 未引用共享规格 | 复审逐行核对 | 改为 `HYPOTHESIS_FITTED_PARAMETER_DEFAULT`、`TIME_SERIES_EWMA_ADJUST_DEFAULT`（数值不变） | 见下方验收 |
 
 同类写法（`fitting.py`、`common.py` 上传解码、`root_solving.py`）不在统计页路径上，列入 L8b（五页统一错误显示）一并清理。
+
+## 审查修复第 4 轮（协调者完成）
+
+| 项目 | 根因 | RED 证据 | 修复 | GREEN 证据 |
+|---|---|---|---|---|
+| Important：高级时间序列数值 token 解析嵌入内层异常 | `datalab_core/statistics_table_input.py::statistics_time_series_parse_numeric_token` 捕获任意异常并把 `({exc})` 嵌入双语消息（从桌面抽出，桌面本地显示无害，Web 上经共享判定外露） | 注入 ValueError/RuntimeError/TypeError 哨兵后 POST `time_series_rolling`：3 项均外露 | 只包装 `ValueError` 且只回显 token；其他异常原样上抛（路由记日志 + 通用键） | `tests/test_fd_l8a_review3.py` 12 passed |
+| Important：标准计算边界把任意异常转成 `ValueError(str(exc))` | `app_web/logic/statistics.py::_run_statistics` 对 `build_statistics_requests` 与 `submit` 的任意异常重抛为 ValueError，带双语形状的内部 RuntimeError 可通过判定 | 注入 `RuntimeError("内部错误 / INTERNAL_SENTINEL")`：2 项外露、无通用键 | 删除这两层包装：builder 的 ValueError 原样传递，其他类型进入路由通用处理；`submit` 本身把处理器异常转为失败信封 | 同上 |
+
+驳回（附证据）：复审指出注入到 `parse_uncertainty_format` 的 `ValueError` 显示为“第 2 行无法解析数字: 1”而非通用键。该函数正是以 `ValueError` 报告用户输入格式错误，此边界无法区分“内部”与“用户”ValueError；页面只回显出错单元格，不含内层文本，无信息泄露（测试断言哨兵不出现）。
