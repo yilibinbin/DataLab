@@ -10,13 +10,14 @@ from shared.ui_specs import power_law_default_x_values
 from shared.statistics_workflow_specs import (
     BOOTSTRAP_CONFIDENCE_DEFAULT, BOOTSTRAP_RESAMPLE_DEFAULT, BOOTSTRAP_RESAMPLE_MAX,
     BOOTSTRAP_RESAMPLE_MIN, BOOTSTRAP_TARGET_CHOICES, HYPOTHESIS_ALPHA_DEFAULT,
-    HYPOTHESIS_ALTERNATIVE_CHOICES, HYPOTHESIS_EXPECTED_SOURCE_CHOICES,
+    HYPOTHESIS_ALTERNATIVE_CHOICES, HYPOTHESIS_EXPECTED_SOURCE_CHOICES, HYPOTHESIS_NULL_DEFAULT,
     HYPOTHESIS_FITTED_PARAMETER_DEFAULT, HYPOTHESIS_FITTED_PARAMETER_MAX,
     HYPOTHESIS_FITTED_PARAMETER_MIN, HYPOTHESIS_TEST_CHOICES, MATRIX_MISSING_POLICY_CHOICES,
     STATISTICS_MODE_CHOICES, STATISTICS_WORKFLOW_CHOICES, TIME_SERIES_ALIGNMENT_CHOICES,
     TIME_SERIES_DENOMINATOR_CHOICES, TIME_SERIES_EWMA_PARAMETER_CHOICES,
-    TIME_SERIES_EWMA_VALUE_DEFAULT, TIME_SERIES_METHOD_CHOICES, TIME_SERIES_MIN_PERIODS_DEFAULT,
+    time_series_ewma_value_default, TIME_SERIES_EWMA_PARAMETER_DEFAULT, TIME_SERIES_METHOD_CHOICES, TIME_SERIES_MIN_PERIODS_DEFAULT,
     TIME_SERIES_WINDOW_DEFAULT, TIME_SERIES_WINDOW_MAX, TIME_SERIES_WINDOW_MIN,
+    TIME_SERIES_METHOD_DEFAULT, TIME_SERIES_ALIGNMENT_DEFAULT, TIME_SERIES_DENOMINATOR_DEFAULT,
 )
 
 from .._security_shim import csrf_protect
@@ -25,6 +26,7 @@ from ..logic.common import (
     _extract_named_text,
     _is_checked,
     is_monte_carlo_method,
+    is_user_facing_value_error,
     validate_web_form_limits,
 )
 from .utils import get_lang
@@ -327,14 +329,20 @@ def stats():
         "stats_bootstrap_resample_default": BOOTSTRAP_RESAMPLE_DEFAULT,
         "stats_bootstrap_confidence_default": BOOTSTRAP_CONFIDENCE_DEFAULT,
         "stats_hypothesis_alpha_default": HYPOTHESIS_ALPHA_DEFAULT,
+        "stats_hypothesis_null_default": HYPOTHESIS_NULL_DEFAULT,
         "stats_hypothesis_fitted_min": HYPOTHESIS_FITTED_PARAMETER_MIN,
         "stats_hypothesis_fitted_max": HYPOTHESIS_FITTED_PARAMETER_MAX,
         "stats_hypothesis_fitted_default": HYPOTHESIS_FITTED_PARAMETER_DEFAULT,
+        "stats_time_series_method_default": TIME_SERIES_METHOD_DEFAULT,
+        "stats_time_series_alignment_default": TIME_SERIES_ALIGNMENT_DEFAULT,
+        "stats_time_series_denominator_default": TIME_SERIES_DENOMINATOR_DEFAULT,
         "stats_time_series_window_min": TIME_SERIES_WINDOW_MIN,
         "stats_time_series_window_max": TIME_SERIES_WINDOW_MAX,
         "stats_time_series_window_default": TIME_SERIES_WINDOW_DEFAULT,
         "stats_time_series_min_periods_default": TIME_SERIES_MIN_PERIODS_DEFAULT,
-        "stats_time_series_ewma_value_default": TIME_SERIES_EWMA_VALUE_DEFAULT,
+        "stats_time_series_ewma_parameter_default": TIME_SERIES_EWMA_PARAMETER_DEFAULT,
+        "stats_time_series_ewma_value_default": time_series_ewma_value_default(request.form.get("stats_time_series_ewma_parameter") or TIME_SERIES_EWMA_PARAMETER_DEFAULT),
+        "stats_time_series_ewma_defaults": {value: time_series_ewma_value_default(value) for _, _, value in TIME_SERIES_EWMA_PARAMETER_CHOICES},
     }
     if request.method == "POST":
         form = request.form
@@ -359,17 +367,10 @@ def stats():
             result = _run_statistics(data_text, form, lang=lang)
             context.update(result=result, warnings=result.warnings)
         except Exception as exc:  # pragma: no cover
-            workflow = (form.get("stats_workflow") or "standard").strip()
-            if workflow != "standard":
-                message = str(exc) or ""
-                if isinstance(exc, ValueError) and " / " in message and all(part.strip() for part in message.split(" / ", 1)):
-                    flash(message[:500], "error")
-                else:
-                    _logger.exception("Advanced statistics request failed")
-                    flash(f"i18n:{_error_key_for_exception(exc)}", "error")
-            elif isinstance(exc, ComputeBudgetError):
+            if is_user_facing_value_error(exc):
                 flash(str(exc)[:500], "error")
             else:
+                _logger.exception("Statistics request failed")
                 flash(f"i18n:{_error_key_for_exception(exc)}", "error")
     return render_template("stats.html", **context)
 

@@ -8,7 +8,10 @@ Source: dccdf44:app_desktop/window_statistics_mixin.py, helpers lines 78-84,
 Adaptation only: widget reads become entries in ``options``; source text,
 precision, units and parallel settings become arguments; UI job wrappers
 return their request tuple. Defaults/branches/IDs and all input assignments
-remain the legacy expressions. Table/token helpers below are frozen copies.
+remain the legacy expressions. Round-2 correction against dccdf44 restores
+missing-widget fallbacks: matrix/grouped sample=True, grouped trim=None,
+min_periods=window_size, and empty EWMA value before the parameter fallback.
+Table/token helpers below are frozen copies.
 Bootstrap retains its pre-existing core batch helper, which predates L8a;
 none of the five new workflow builders or migrated table helpers are imported.
 """
@@ -197,7 +200,7 @@ def legacy_matrix_requests(*, source_text='', headers=(), rows=(), sigma_rows=No
         raise ValueError(_dual_msg('协方差/相关矩阵需要至少两个数值列。', 'Covariance/correlation matrix requires at least two value columns.'))
     missing_policy = str(options.get('missing_policy', 'listwise') or 'listwise')
     stats_units_config = units
-    inputs: dict[str, object] = {'workflow_mode': MATRIX_WORKFLOW_MODE, 'headers': tuple(headers), 'rows': tuple((tuple(row) for row in raw_rows)), 'value_columns': tuple(value_columns), 'missing_policy': missing_policy, 'use_sample': bool(options.get('use_sample', False)), 'source_row_ids': tuple((str(index) for index in range(1, len(raw_rows) + 1)))}
+    inputs: dict[str, object] = {'workflow_mode': MATRIX_WORKFLOW_MODE, 'headers': tuple(headers), 'rows': tuple((tuple(row) for row in raw_rows)), 'value_columns': tuple(value_columns), 'missing_policy': missing_policy, 'use_sample': bool(options.get('use_sample', True)), 'source_row_ids': tuple((str(index) for index in range(1, len(raw_rows) + 1)))}
     if stats_units_config is not None:
         inputs['units'] = stats_units_config
     request = ComputeJobRequest(mode=JobMode.STATISTICS, inputs=inputs, options=JobOptions(precision_digits=precision, uncertainty_digits=uncertainty_digits, parallel=parallel), request_id='desktop-statistics-matrix')
@@ -215,7 +218,7 @@ def legacy_grouped_requests(*, source_text='', headers=(), rows=(), sigma_rows=N
     if not group_column:
         raise ValueError(_dual_msg('请指定分组列。', 'Please specify the group column.'))
     stats_units_config = units
-    inputs: dict[str, object] = {'workflow_mode': GROUPED_WORKFLOW_MODE, 'headers': tuple(headers), 'rows': tuple((tuple(row) for row in raw_rows)), 'group_column': group_column, 'value_columns': tuple(value_columns), 'sigma_column': sigma_col if sigma_col else None, 'stats_mode': str(options.get('stats_mode', 'mean') or 'mean'), 'use_sample': bool(options.get('use_sample', False)), 'use_weighted_variance': bool(options.get('use_weighted_variance', False)), 'trim_fraction': options.get('trim_fraction', ''), 'source_row_ids': tuple((str(index) for index in range(1, len(raw_rows) + 1)))}
+    inputs: dict[str, object] = {'workflow_mode': GROUPED_WORKFLOW_MODE, 'headers': tuple(headers), 'rows': tuple((tuple(row) for row in raw_rows)), 'group_column': group_column, 'value_columns': tuple(value_columns), 'sigma_column': sigma_col if sigma_col else None, 'stats_mode': str(options.get('stats_mode', 'mean') or 'mean'), 'use_sample': bool(options.get('use_sample', True)), 'use_weighted_variance': bool(options.get('use_weighted_variance', False)), 'trim_fraction': options.get('trim_fraction', None), 'source_row_ids': tuple((str(index) for index in range(1, len(raw_rows) + 1)))}
     if stats_units_config is not None:
         inputs['units'] = stats_units_config
     request = ComputeJobRequest(mode=JobMode.STATISTICS, inputs=inputs, options=JobOptions(precision_digits=precision, uncertainty_digits=uncertainty_digits, parallel=parallel), request_id='desktop-statistics-grouped')
@@ -310,12 +313,12 @@ def legacy_time_series_requests(*, source_text='', headers=(), rows=(), sigma_ro
             inputs['sigma_column'] = sigma_column
         if method == 'ewma':
             parameter = str(options.get('ewma_parameter', 'alpha') or 'alpha')
-            parameter_value = options.get('ewma_value', '0.5').strip()
+            parameter_value = options.get('ewma_value', '').strip()
             inputs[parameter] = parameter_value or ('0.5' if parameter == 'alpha' else '3')
             inputs['adjust'] = bool(options.get('adjust', False))
         else:
             window_size = int(options.get('window_size', 3))
-            min_periods = int(options.get('min_periods', 3))
+            min_periods = int(options.get('min_periods', window_size))
             inputs['window_size'] = window_size
             inputs['min_periods'] = min_periods
             inputs['alignment'] = str(options.get('alignment', 'right') or 'right')

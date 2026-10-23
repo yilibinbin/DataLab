@@ -99,16 +99,17 @@ def _advanced_options(form, workflow: str, precision: int, uncertainty_digits: i
         )
     window_value = _parse_int(form.get("stats_time_series_window_size"))
     min_periods_value = _parse_int(form.get("stats_time_series_min_periods"))
+    ewma_parameter = _text(form, "stats_time_series_ewma_parameter", specs.TIME_SERIES_EWMA_PARAMETER_DEFAULT)
     return TimeSeriesStatisticsOptions(
-        series_method=_text(form, "stats_time_series_method", "rolling_mean"),
+        series_method=_text(form, "stats_time_series_method", specs.TIME_SERIES_METHOD_DEFAULT),
         time_column=_text(form, "stats_time_series_time_column"),
         sigma_columns=tuple(item.strip() for item in _text(form, "stats_sigma_column").split(",") if item.strip()),
         window_size=specs.TIME_SERIES_WINDOW_DEFAULT if window_value is None else window_value,
         min_periods=specs.TIME_SERIES_MIN_PERIODS_DEFAULT if min_periods_value is None else min_periods_value,
-        alignment=_text(form, "stats_time_series_alignment", "right"),
-        denominator=_text(form, "stats_time_series_denominator", "sample"),
-        ewma_parameter=_text(form, "stats_time_series_ewma_parameter", specs.TIME_SERIES_EWMA_PARAMETER_DEFAULT),
-        ewma_value=_text(form, "stats_time_series_ewma_value", specs.TIME_SERIES_EWMA_VALUE_DEFAULT),
+        alignment=_text(form, "stats_time_series_alignment", specs.TIME_SERIES_ALIGNMENT_DEFAULT),
+        denominator=_text(form, "stats_time_series_denominator", specs.TIME_SERIES_DENOMINATOR_DEFAULT),
+        ewma_parameter=ewma_parameter,
+        ewma_value=_text(form, "stats_time_series_ewma_value") or specs.time_series_ewma_value_default(ewma_parameter),
         adjust=_is_checked(form, "stats_time_series_adjust", False),
         precision_digits=precision, uncertainty_digits=uncertainty_digits, parallel=parallel,
     )

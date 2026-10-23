@@ -383,6 +383,7 @@ class WindowStatisticsMixin:
         plan = build_grouped_statistics_request(
             headers=headers, rows=raw_rows, value_columns=value_columns_text, options=options,
             precision_digits=precision, uncertainty_digits=self._uncertainty_digits_value(), units=units,
+            request_id="desktop-statistics-grouped",
         )
         return StatisticsWorkflowJob(plan.workflow_mode, plan.requests, "Grouped statistics failed.", precision, generate_latex, output_path)
 
@@ -457,6 +458,7 @@ class WindowStatisticsMixin:
         plan = build_matrix_statistics_request(
             headers=headers, rows=raw_rows, value_columns=value_columns_text, options=options,
             precision_digits=precision, uncertainty_digits=self._uncertainty_digits_value(), units=self._collect_statistics_units_config(),
+            request_id="desktop-statistics-matrix",
         )
         return StatisticsWorkflowJob(plan.workflow_mode, plan.requests, "Covariance/correlation matrix failed.", precision, generate_latex, output_path)
 
@@ -598,19 +600,21 @@ class WindowStatisticsMixin:
     ) -> StatisticsWorkflowJob:
         headers, raw_rows = _statistics_raw_table_preserving_cells(self._statistics_source_text())
         value_columns = _statistics_column_names(value_columns_text)
-        method = str(self.stats_time_series_method_combo.currentData() or "rolling_mean") if hasattr(self, "stats_time_series_method_combo") else "rolling_mean"
+        method = str(self.stats_time_series_method_combo.currentData() or stats_specs.TIME_SERIES_METHOD_DEFAULT) if hasattr(self, "stats_time_series_method_combo") else stats_specs.TIME_SERIES_METHOD_DEFAULT
         sigma_columns = self._statistics_time_series_sigma_columns(value_columns) if method == "rolling_mean" else {}
+        window_size = int(self.stats_time_series_window_size_spin.value()) if hasattr(self, "stats_time_series_window_size_spin") else stats_specs.TIME_SERIES_WINDOW_DEFAULT
+        ewma_parameter = str(self.stats_time_series_ewma_parameter_combo.currentData() or stats_specs.TIME_SERIES_EWMA_PARAMETER_DEFAULT) if hasattr(self, "stats_time_series_ewma_parameter_combo") else stats_specs.TIME_SERIES_EWMA_PARAMETER_DEFAULT
         options = TimeSeriesStatisticsOptions(
             series_method=method,
             time_column=self.stats_time_series_time_column_edit.text().strip() if hasattr(self, "stats_time_series_time_column_edit") else "",
             sigma_columns=tuple(sigma_columns.get(column, "") for column in value_columns),
-            window_size=int(self.stats_time_series_window_size_spin.value()) if hasattr(self, "stats_time_series_window_size_spin") else 3,
-            min_periods=int(self.stats_time_series_min_periods_spin.value()) if hasattr(self, "stats_time_series_min_periods_spin") else 3,
-            alignment=str(self.stats_time_series_alignment_combo.currentData() or "right") if hasattr(self, "stats_time_series_alignment_combo") else "right",
-            denominator=str(self.stats_time_series_denominator_combo.currentData() or "sample") if hasattr(self, "stats_time_series_denominator_combo") else "sample",
-            ewma_parameter=str(self.stats_time_series_ewma_parameter_combo.currentData() or "alpha") if hasattr(self, "stats_time_series_ewma_parameter_combo") else "alpha",
-            ewma_value=(self.stats_time_series_ewma_value_edit.text().strip() if hasattr(self, "stats_time_series_ewma_value_edit") else "") or stats_specs.TIME_SERIES_EWMA_VALUE_DEFAULT,
-            adjust=bool(self.stats_time_series_ewma_adjust_checkbox.isChecked()) if hasattr(self, "stats_time_series_ewma_adjust_checkbox") else False,
+            window_size=window_size,
+            min_periods=int(self.stats_time_series_min_periods_spin.value()) if hasattr(self, "stats_time_series_min_periods_spin") else window_size,
+            alignment=str(self.stats_time_series_alignment_combo.currentData() or stats_specs.TIME_SERIES_ALIGNMENT_DEFAULT) if hasattr(self, "stats_time_series_alignment_combo") else stats_specs.TIME_SERIES_ALIGNMENT_DEFAULT,
+            denominator=str(self.stats_time_series_denominator_combo.currentData() or stats_specs.TIME_SERIES_DENOMINATOR_DEFAULT) if hasattr(self, "stats_time_series_denominator_combo") else stats_specs.TIME_SERIES_DENOMINATOR_DEFAULT,
+            ewma_parameter=ewma_parameter,
+            ewma_value=(self.stats_time_series_ewma_value_edit.text().strip() if hasattr(self, "stats_time_series_ewma_value_edit") else "") or stats_specs.time_series_ewma_value_default(ewma_parameter),
+            adjust=bool(self.stats_time_series_ewma_adjust_checkbox.isChecked()) if hasattr(self, "stats_time_series_ewma_adjust_checkbox") else stats_specs.TIME_SERIES_EWMA_ADJUST_DEFAULT,
             precision_digits=precision,
             uncertainty_digits=self._uncertainty_digits_value(),
             parallel=self._parallel_options_mapping(),
@@ -619,6 +623,7 @@ class WindowStatisticsMixin:
             headers=headers, rows=raw_rows, value_columns=value_columns, options=options,
             precision_digits=precision, uncertainty_digits=self._uncertainty_digits_value(), units=self._collect_statistics_units_config(),
             lang="en" if self._is_en() else "zh",
+            request_id_prefix="desktop-statistics-time-series",
         )
         return StatisticsWorkflowJob(plan.workflow_mode, plan.requests, "Time-series statistics failed.", precision, generate_latex, output_path)
 
@@ -782,7 +787,7 @@ class WindowStatisticsMixin:
             value_column=value_column,
             test_kind=test_kind,
             second_column=second_column,
-            null_parameter=(self.stats_hypothesis_null_edit.text().strip() if hasattr(self, "stats_hypothesis_null_edit") else "") or "0",
+            null_parameter=(self.stats_hypothesis_null_edit.text().strip() if hasattr(self, "stats_hypothesis_null_edit") else "") or stats_specs.HYPOTHESIS_NULL_DEFAULT,
             alternative=str(self.stats_hypothesis_alternative_combo.currentData() or "two_sided") if hasattr(self, "stats_hypothesis_alternative_combo") else "two_sided",
             alpha=(self.stats_hypothesis_alpha_edit.text().strip() if hasattr(self, "stats_hypothesis_alpha_edit") else "") or stats_specs.HYPOTHESIS_ALPHA_DEFAULT,
             expected_source=str(self.stats_hypothesis_expected_source_combo.currentData() or "counts") if hasattr(self, "stats_hypothesis_expected_source_combo") else "counts",
@@ -794,6 +799,7 @@ class WindowStatisticsMixin:
         plan = build_hypothesis_statistics_request(
             headers=headers, rows=rows, options=options,
             precision_digits=precision, uncertainty_digits=self._uncertainty_digits_value(), units=self._collect_statistics_units_config(),
+            request_id="desktop-statistics-hypothesis",
         )
         return StatisticsWorkflowJob(plan.workflow_mode, plan.requests, "Hypothesis test failed.", precision, generate_latex, output_path)
 

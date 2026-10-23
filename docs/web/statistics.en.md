@@ -5,7 +5,7 @@ The statistics page provides standard statistics plus five advanced workflows. T
 ## Workflow
 
 1. Select standard statistics, covariance/correlation matrix, grouped statistics, Bootstrap confidence intervals, hypothesis tests, or time-series/rolling statistics.
-2. Enter one or more value columns (comma-separated) and the fields for the selected workflow. With JavaScript, unrelated fields are hidden; without JavaScript, all fields remain visible and the server reads only fields for the selected workflow.
+2. Enter one or more value columns (comma-separated) and the fields for the selected workflow. Initial visibility follows the current workflow, statistics mode, and Bootstrap target. JavaScript updates it immediately when options change; without JavaScript, submit the selected workflow first, then fill in its displayed fields. Hidden controls remain part of form submission; the server reads only fields for the selected workflow.
 3. Submit to view the result table, raw-precision CSV, and LaTeX source. Enable PDF compilation when a PDF is needed.
 
 ## Workflows

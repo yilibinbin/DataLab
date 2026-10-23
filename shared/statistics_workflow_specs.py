@@ -54,6 +54,9 @@ HYPOTHESIS_ALPHA_MAX = "1"
 HYPOTHESIS_FITTED_PARAMETER_MIN = 0
 HYPOTHESIS_FITTED_PARAMETER_MAX = 100
 HYPOTHESIS_FITTED_PARAMETER_DEFAULT = 0
+TIME_SERIES_METHOD_DEFAULT = "rolling_mean"
+TIME_SERIES_ALIGNMENT_DEFAULT = "right"
+TIME_SERIES_DENOMINATOR_DEFAULT = "sample"
 TIME_SERIES_WINDOW_MIN = 1
 TIME_SERIES_WINDOW_MAX = 100_000
 TIME_SERIES_WINDOW_DEFAULT = 3
@@ -61,6 +64,11 @@ TIME_SERIES_MIN_PERIODS_DEFAULT = 3
 TIME_SERIES_EWMA_PARAMETER_DEFAULT = "alpha"
 TIME_SERIES_EWMA_VALUE_DEFAULT = "0.5"
 TIME_SERIES_EWMA_ADJUST_DEFAULT = False
+
+
+def time_series_ewma_value_default(parameter: str) -> str:
+    """Preserve the pre-migration desktop fallback for an empty EWMA value."""
+    return TIME_SERIES_EWMA_VALUE_DEFAULT if parameter == "alpha" else "3"
 
 
 def parse_bootstrap_resample_count(raw: object, *, default: int = BOOTSTRAP_RESAMPLE_DEFAULT, maximum: int | None = None) -> int:

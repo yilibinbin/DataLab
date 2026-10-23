@@ -81,15 +81,15 @@ class HypothesisStatisticsOptions(_RequestOptions):
 
 @dataclass(frozen=True)
 class TimeSeriesStatisticsOptions(_RequestOptions):
-    series_method: str = "rolling_mean"
+    series_method: str = specs.TIME_SERIES_METHOD_DEFAULT
     time_column: str = ""
     sigma_columns: tuple[str, ...] = ()
     window_size: int = specs.TIME_SERIES_WINDOW_DEFAULT
     min_periods: int = specs.TIME_SERIES_MIN_PERIODS_DEFAULT
-    alignment: str = "right"
-    denominator: str = "sample"
+    alignment: str = specs.TIME_SERIES_ALIGNMENT_DEFAULT
+    denominator: str = specs.TIME_SERIES_DENOMINATOR_DEFAULT
     ewma_parameter: str = specs.TIME_SERIES_EWMA_PARAMETER_DEFAULT
-    ewma_value: str = specs.TIME_SERIES_EWMA_VALUE_DEFAULT
+    ewma_value: str = ""
     adjust: bool = specs.TIME_SERIES_EWMA_ADJUST_DEFAULT
 
 
@@ -223,7 +223,7 @@ def build_time_series_statistics_requests(*, headers: Sequence[str], rows: Seque
                 sigmas_list.append(sigma_text)
             inputs.update({"sigmas": tuple(sigmas_list), "sigma_column": sigma_column})
         if options.series_method == "ewma":
-            inputs[options.ewma_parameter] = options.ewma_value
+            inputs[options.ewma_parameter] = options.ewma_value.strip() or specs.time_series_ewma_value_default(options.ewma_parameter)
             inputs["adjust"] = options.adjust
         else:
             inputs.update({"window_size": options.window_size, "min_periods": options.min_periods, "alignment": options.alignment})

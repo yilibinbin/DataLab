@@ -22,6 +22,15 @@ WEB_DEFAULT_MAX_MC_WORK = 20_000_000
 _MONTE_CARLO_METHODS = frozenset({"mc", "montecarlo", "monte_carlo", "monte-carlo"})
 
 
+def is_user_facing_value_error(exc: Exception) -> bool:
+    """Allow only ValueErrors shaped like _dual_msg(Chinese, English)."""
+    if not isinstance(exc, ValueError):
+        return False
+    left, separator, right = str(exc).partition(" / ")
+    return bool(separator and left.strip() and right.strip()
+                and re.search(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af]", left))
+
+
 def is_monte_carlo_method(method: str | None) -> bool:
     return (method or "taylor").strip().lower() in _MONTE_CARLO_METHODS
 

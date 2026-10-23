@@ -1,6 +1,20 @@
 {% extends "base.html" %}
 
+{% set workflow = request.form.get('stats_workflow', 'standard') %}
+{% set workflow_groups = {
+      'standard': ['stats_mode', 'stats_use_sample', 'stats_trim_fraction', 'stats_use_weighted_variance'],
+      'grouped_statistics': ['stats_value_columns', 'stats_mode', 'stats_use_sample', 'stats_trim_fraction', 'stats_use_weighted_variance', 'stats_group_column', 'stats_sigma_column'],
+      'bootstrap_confidence_intervals': ['stats_value_columns', 'stats_bootstrap_target', 'stats_bootstrap_confidence', 'stats_bootstrap_resamples', 'stats_bootstrap_seed', 'stats_trim_fraction', 'stats_use_sample'],
+      'hypothesis_tests': ['stats_value_columns', 'stats_hypothesis_test', 'stats_hypothesis_b_column', 'stats_hypothesis_null', 'stats_hypothesis_alternative', 'stats_hypothesis_alpha', 'stats_hypothesis_expected_source', 'stats_hypothesis_fitted_parameters'],
+      'time_series_rolling': ['stats_value_columns', 'stats_sigma_column', 'stats_time_series_method', 'stats_time_series_time_column', 'stats_time_series_window_size', 'stats_time_series_min_periods', 'stats_time_series_alignment', 'stats_time_series_denominator', 'stats_time_series_ewma_parameter', 'stats_time_series_ewma_value', 'stats_time_series_adjust'],
+      'covariance_correlation': ['stats_value_columns', 'stats_matrix_missing_policy', 'stats_use_sample'],
+    } %}
+{% set visible_fields = workflow_groups.get(workflow, workflow_groups.standard) %}
+{% macro field_hidden(name) %}{% if name not in visible_fields %}hidden{% endif %}{% endmacro %}
+
+
 {% block content %}
+<style>#stats-form [hidden] { display: none !important; }</style>
 <section class="hero">
   <div>
     <p class="eyebrow" data-i18n="stats.eyebrow">统计平均 / 误差权重</p>
@@ -14,7 +28,7 @@
   </div>
 </section>
 
-<form class="panel" method="post" enctype="multipart/form-data" novalidate>
+<form id="stats-form" class="panel" method="post" enctype="multipart/form-data" novalidate>
   <!-- CSRF Protection -->
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <!-- 第一行：数据输入 -->
@@ -47,32 +61,32 @@
     <select id="stats_workflow" name="stats_workflow">
       {% for zh, en, value in stats_workflow_choices %}<option value="{{ value }}" {% if request.form.get('stats_workflow', 'standard') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}
     </select>
-    <label class="field-label" for="stats_value_columns" data-i18n="stats.valueColumnsLabel">数值列</label>
-    <input id="stats_value_columns" name="stats_value_columns" type="text" value="{{ request.form.get('stats_value_columns', 'A') }}" aria-describedby="stats_value_columns_hint">
+    <label class="field-label" for="stats_value_columns" {{ field_hidden('stats_value_columns') }} data-i18n="stats.valueColumnsLabel">数值列</label>
+    <input id="stats_value_columns" {{ field_hidden('stats_value_columns') }} name="stats_value_columns" type="text" value="{{ request.form.get('stats_value_columns', 'A') }}" aria-describedby="stats_value_columns_hint">
     <div id="stats_value_columns_hint" class="hint" data-i18n="stats.valueColumnsHint">用逗号选择一个或多个数值列。</div>
-    <label class="field-label" for="stats_group_column" data-i18n="stats.groupColumnLabel">分组列（可选）</label><input id="stats_group_column" name="stats_group_column" type="text" value="{{ request.form.get('stats_group_column', '') }}">
-    <label class="field-label" for="stats_sigma_column" data-i18n="stats.sigmaColumnLabel">不确定度列（可选）</label><input id="stats_sigma_column" name="stats_sigma_column" type="text" value="{{ request.form.get('stats_sigma_column', '') }}">
-    <label class="field-label" for="stats_bootstrap_target" data-i18n="stats.bootstrapTargetLabel">Bootstrap 目标</label><select id="stats_bootstrap_target" name="stats_bootstrap_target">{% for zh, en, value in stats_bootstrap_target_choices %}<option value="{{ value }}" {% if request.form.get('stats_bootstrap_target', 'mean') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
-    <label class="field-label" for="stats_bootstrap_confidence" data-i18n="stats.bootstrapConfidenceLabel">Bootstrap 置信水平</label><input id="stats_bootstrap_confidence" name="stats_bootstrap_confidence" type="text" value="{{ request.form.get('stats_bootstrap_confidence', stats_bootstrap_confidence_default) }}" readonly>
-    <label class="field-label" for="stats_bootstrap_resamples" data-i18n="stats.bootstrapResamplesLabel">Bootstrap 重采样次数</label><input id="stats_bootstrap_resamples" name="stats_bootstrap_resamples" type="number" min="{{ stats_bootstrap_resample_min }}" max="{{ stats_bootstrap_resample_max }}" value="{{ request.form.get('stats_bootstrap_resamples', stats_bootstrap_resample_default) }}">
-    <label class="field-label" for="stats_bootstrap_seed" data-i18n="stats.bootstrapSeedLabel">Bootstrap 随机种子</label><input id="stats_bootstrap_seed" name="stats_bootstrap_seed" type="number" value="{{ request.form.get('stats_bootstrap_seed', '') }}">
-    <label class="field-label" for="stats_hypothesis_test" data-i18n="stats.hypothesisTestLabel">假设检验类型</label><select id="stats_hypothesis_test" name="stats_hypothesis_test">{% for zh, en, value in stats_hypothesis_test_choices %}<option value="{{ value }}" {% if request.form.get('stats_hypothesis_test', 'one_sample_t') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
-    <label class="field-label" for="stats_hypothesis_b_column" data-i18n="stats.hypothesisBColumnLabel">第二列</label><input id="stats_hypothesis_b_column" name="stats_hypothesis_b_column" type="text" value="{{ request.form.get('stats_hypothesis_b_column', 'B') }}">
-    <label class="field-label" for="stats_hypothesis_null" data-i18n="stats.hypothesisNullLabel">零假设参数</label><input id="stats_hypothesis_null" name="stats_hypothesis_null" type="text" value="{{ request.form.get('stats_hypothesis_null', '0') }}">
-    <label class="field-label" for="stats_hypothesis_alternative" data-i18n="stats.hypothesisAlternativeLabel">备择假设</label><select id="stats_hypothesis_alternative" name="stats_hypothesis_alternative">{% for zh, en, value in stats_hypothesis_alternative_choices %}<option value="{{ value }}" {% if request.form.get('stats_hypothesis_alternative', 'two_sided') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
-    <label class="field-label" for="stats_hypothesis_alpha" data-i18n="stats.hypothesisAlphaLabel">显著性水平 α</label><input id="stats_hypothesis_alpha" name="stats_hypothesis_alpha" type="text" value="{{ request.form.get('stats_hypothesis_alpha', stats_hypothesis_alpha_default) }}">
-    <label class="field-label" for="stats_hypothesis_expected_source" data-i18n="stats.hypothesisExpectedSourceLabel">期望来源</label><select id="stats_hypothesis_expected_source" name="stats_hypothesis_expected_source">{% for zh, en, value in stats_hypothesis_expected_source_choices %}<option value="{{ value }}" {% if request.form.get('stats_hypothesis_expected_source', 'counts') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
-    <label class="field-label" for="stats_hypothesis_fitted_parameters" data-i18n="stats.hypothesisFittedParametersLabel">拟合参数数</label><input id="stats_hypothesis_fitted_parameters" name="stats_hypothesis_fitted_parameters" type="number" min="{{ stats_hypothesis_fitted_min }}" max="{{ stats_hypothesis_fitted_max }}" value="{{ request.form.get('stats_hypothesis_fitted_parameters', stats_hypothesis_fitted_default) }}">
-    <label class="field-label" for="stats_time_series_method" data-i18n="stats.timeSeriesMethodLabel">时间序列方法</label><select id="stats_time_series_method" name="stats_time_series_method">{% for zh, en, value in stats_time_series_method_choices %}<option value="{{ value }}" {% if request.form.get('stats_time_series_method', 'rolling_mean') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
-    <label class="field-label" for="stats_time_series_time_column" data-i18n="stats.timeSeriesTimeColumnLabel">时间/索引列</label><input id="stats_time_series_time_column" name="stats_time_series_time_column" type="text" value="{{ request.form.get('stats_time_series_time_column', '') }}">
-    <label class="field-label" for="stats_time_series_window_size" data-i18n="stats.timeSeriesWindowLabel">窗口大小</label><input id="stats_time_series_window_size" name="stats_time_series_window_size" type="number" min="{{ stats_time_series_window_min }}" max="{{ stats_time_series_window_max }}" value="{{ request.form.get('stats_time_series_window_size', stats_time_series_window_default) }}">
-    <label class="field-label" for="stats_time_series_min_periods" data-i18n="stats.timeSeriesMinPeriodsLabel">最少点数</label><input id="stats_time_series_min_periods" name="stats_time_series_min_periods" type="number" min="{{ stats_time_series_window_min }}" max="{{ stats_time_series_window_max }}" value="{{ request.form.get('stats_time_series_min_periods', stats_time_series_min_periods_default) }}">
-    <label class="field-label" for="stats_time_series_alignment" data-i18n="stats.timeSeriesAlignmentLabel">窗口对齐</label><select id="stats_time_series_alignment" name="stats_time_series_alignment">{% for zh, en, value in stats_time_series_alignment_choices %}<option value="{{ value }}" {% if request.form.get('stats_time_series_alignment', 'right') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
-    <label class="field-label" for="stats_time_series_denominator" data-i18n="stats.timeSeriesDenominatorLabel">标准差分母</label><select id="stats_time_series_denominator" name="stats_time_series_denominator">{% for zh, en, value in stats_time_series_denominator_choices %}<option value="{{ value }}" {% if request.form.get('stats_time_series_denominator', 'sample') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
-    <label class="field-label" for="stats_time_series_ewma_parameter" data-i18n="stats.timeSeriesEwmaParameterLabel">EWMA 参数</label><select id="stats_time_series_ewma_parameter" name="stats_time_series_ewma_parameter">{% for zh, en, value in stats_time_series_ewma_parameter_choices %}<option value="{{ value }}" {% if request.form.get('stats_time_series_ewma_parameter', 'alpha') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
-    <label class="field-label" for="stats_time_series_ewma_value" data-i18n="stats.timeSeriesEwmaValueLabel">EWMA 数值</label><input id="stats_time_series_ewma_value" name="stats_time_series_ewma_value" type="text" value="{{ request.form.get('stats_time_series_ewma_value', stats_time_series_ewma_value_default) }}">
-    <label class="checkbox"><input id="stats_time_series_adjust" name="stats_time_series_adjust" type="checkbox" value="1" {% if request.form.get('stats_time_series_adjust') %}checked{% endif %}><span data-i18n="stats.timeSeriesAdjustLabel">EWMA adjust</span></label>
-    <label class="field-label" for="stats_matrix_missing_policy" data-i18n="stats.matrixMissingPolicyLabel">矩阵缺失值策略</label><select id="stats_matrix_missing_policy" name="stats_matrix_missing_policy">{% for zh, en, value in stats_matrix_missing_policy_choices %}<option value="{{ value }}" {% if request.form.get('stats_matrix_missing_policy', 'listwise') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
+    <label class="field-label" for="stats_group_column" {{ field_hidden('stats_group_column') }} data-i18n="stats.groupColumnLabel">分组列（可选）</label><input id="stats_group_column" {{ field_hidden('stats_group_column') }} name="stats_group_column" type="text" value="{{ request.form.get('stats_group_column', '') }}">
+    <label class="field-label" for="stats_sigma_column" {{ field_hidden('stats_sigma_column') }} data-i18n="stats.sigmaColumnLabel">不确定度列（可选）</label><input id="stats_sigma_column" {{ field_hidden('stats_sigma_column') }} name="stats_sigma_column" type="text" value="{{ request.form.get('stats_sigma_column', '') }}">
+    <label class="field-label" for="stats_bootstrap_target" {{ field_hidden('stats_bootstrap_target') }} data-i18n="stats.bootstrapTargetLabel">Bootstrap 目标</label><select id="stats_bootstrap_target" {{ field_hidden('stats_bootstrap_target') }} name="stats_bootstrap_target">{% for zh, en, value in stats_bootstrap_target_choices %}<option value="{{ value }}" {% if request.form.get('stats_bootstrap_target', 'mean') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
+    <label class="field-label" for="stats_bootstrap_confidence" {{ field_hidden('stats_bootstrap_confidence') }} data-i18n="stats.bootstrapConfidenceLabel">Bootstrap 置信水平</label><input id="stats_bootstrap_confidence" {{ field_hidden('stats_bootstrap_confidence') }} name="stats_bootstrap_confidence" type="text" value="{{ request.form.get('stats_bootstrap_confidence', stats_bootstrap_confidence_default) }}" readonly>
+    <label class="field-label" for="stats_bootstrap_resamples" {{ field_hidden('stats_bootstrap_resamples') }} data-i18n="stats.bootstrapResamplesLabel">Bootstrap 重采样次数</label><input id="stats_bootstrap_resamples" {{ field_hidden('stats_bootstrap_resamples') }} name="stats_bootstrap_resamples" type="number" min="{{ stats_bootstrap_resample_min }}" max="{{ stats_bootstrap_resample_max }}" value="{{ request.form.get('stats_bootstrap_resamples', stats_bootstrap_resample_default) }}">
+    <label class="field-label" for="stats_bootstrap_seed" {{ field_hidden('stats_bootstrap_seed') }} data-i18n="stats.bootstrapSeedLabel">Bootstrap 随机种子</label><input id="stats_bootstrap_seed" {{ field_hidden('stats_bootstrap_seed') }} name="stats_bootstrap_seed" type="number" value="{{ request.form.get('stats_bootstrap_seed', '') }}">
+    <label class="field-label" for="stats_hypothesis_test" {{ field_hidden('stats_hypothesis_test') }} data-i18n="stats.hypothesisTestLabel">假设检验类型</label><select id="stats_hypothesis_test" {{ field_hidden('stats_hypothesis_test') }} name="stats_hypothesis_test">{% for zh, en, value in stats_hypothesis_test_choices %}<option value="{{ value }}" {% if request.form.get('stats_hypothesis_test', 'one_sample_t') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
+    <label class="field-label" for="stats_hypothesis_b_column" {{ field_hidden('stats_hypothesis_b_column') }} data-i18n="stats.hypothesisBColumnLabel">第二列</label><input id="stats_hypothesis_b_column" {{ field_hidden('stats_hypothesis_b_column') }} name="stats_hypothesis_b_column" type="text" value="{{ request.form.get('stats_hypothesis_b_column', 'B') }}">
+    <label class="field-label" for="stats_hypothesis_null" {{ field_hidden('stats_hypothesis_null') }} data-i18n="stats.hypothesisNullLabel">零假设参数</label><input id="stats_hypothesis_null" {{ field_hidden('stats_hypothesis_null') }} name="stats_hypothesis_null" type="text" value="{{ request.form.get('stats_hypothesis_null', stats_hypothesis_null_default) }}">
+    <label class="field-label" for="stats_hypothesis_alternative" {{ field_hidden('stats_hypothesis_alternative') }} data-i18n="stats.hypothesisAlternativeLabel">备择假设</label><select id="stats_hypothesis_alternative" {{ field_hidden('stats_hypothesis_alternative') }} name="stats_hypothesis_alternative">{% for zh, en, value in stats_hypothesis_alternative_choices %}<option value="{{ value }}" {% if request.form.get('stats_hypothesis_alternative', 'two_sided') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
+    <label class="field-label" for="stats_hypothesis_alpha" {{ field_hidden('stats_hypothesis_alpha') }} data-i18n="stats.hypothesisAlphaLabel">显著性水平 α</label><input id="stats_hypothesis_alpha" {{ field_hidden('stats_hypothesis_alpha') }} name="stats_hypothesis_alpha" type="text" value="{{ request.form.get('stats_hypothesis_alpha', stats_hypothesis_alpha_default) }}">
+    <label class="field-label" for="stats_hypothesis_expected_source" {{ field_hidden('stats_hypothesis_expected_source') }} data-i18n="stats.hypothesisExpectedSourceLabel">期望来源</label><select id="stats_hypothesis_expected_source" {{ field_hidden('stats_hypothesis_expected_source') }} name="stats_hypothesis_expected_source">{% for zh, en, value in stats_hypothesis_expected_source_choices %}<option value="{{ value }}" {% if request.form.get('stats_hypothesis_expected_source', 'counts') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
+    <label class="field-label" for="stats_hypothesis_fitted_parameters" {{ field_hidden('stats_hypothesis_fitted_parameters') }} data-i18n="stats.hypothesisFittedParametersLabel">拟合参数数</label><input id="stats_hypothesis_fitted_parameters" {{ field_hidden('stats_hypothesis_fitted_parameters') }} name="stats_hypothesis_fitted_parameters" type="number" min="{{ stats_hypothesis_fitted_min }}" max="{{ stats_hypothesis_fitted_max }}" value="{{ request.form.get('stats_hypothesis_fitted_parameters', stats_hypothesis_fitted_default) }}">
+    <label class="field-label" for="stats_time_series_method" {{ field_hidden('stats_time_series_method') }} data-i18n="stats.timeSeriesMethodLabel">时间序列方法</label><select id="stats_time_series_method" {{ field_hidden('stats_time_series_method') }} name="stats_time_series_method">{% for zh, en, value in stats_time_series_method_choices %}<option value="{{ value }}" {% if request.form.get('stats_time_series_method', stats_time_series_method_default) == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
+    <label class="field-label" for="stats_time_series_time_column" {{ field_hidden('stats_time_series_time_column') }} data-i18n="stats.timeSeriesTimeColumnLabel">时间/索引列</label><input id="stats_time_series_time_column" {{ field_hidden('stats_time_series_time_column') }} name="stats_time_series_time_column" type="text" value="{{ request.form.get('stats_time_series_time_column', '') }}">
+    <label class="field-label" for="stats_time_series_window_size" {{ field_hidden('stats_time_series_window_size') }} data-i18n="stats.timeSeriesWindowLabel">窗口大小</label><input id="stats_time_series_window_size" {{ field_hidden('stats_time_series_window_size') }} name="stats_time_series_window_size" type="number" min="{{ stats_time_series_window_min }}" max="{{ stats_time_series_window_max }}" value="{{ request.form.get('stats_time_series_window_size', stats_time_series_window_default) }}">
+    <label class="field-label" for="stats_time_series_min_periods" {{ field_hidden('stats_time_series_min_periods') }} data-i18n="stats.timeSeriesMinPeriodsLabel">最少点数</label><input id="stats_time_series_min_periods" {{ field_hidden('stats_time_series_min_periods') }} name="stats_time_series_min_periods" type="number" min="{{ stats_time_series_window_min }}" max="{{ stats_time_series_window_max }}" value="{{ request.form.get('stats_time_series_min_periods', stats_time_series_min_periods_default) }}">
+    <label class="field-label" for="stats_time_series_alignment" {{ field_hidden('stats_time_series_alignment') }} data-i18n="stats.timeSeriesAlignmentLabel">窗口对齐</label><select id="stats_time_series_alignment" {{ field_hidden('stats_time_series_alignment') }} name="stats_time_series_alignment">{% for zh, en, value in stats_time_series_alignment_choices %}<option value="{{ value }}" {% if request.form.get('stats_time_series_alignment', stats_time_series_alignment_default) == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
+    <label class="field-label" for="stats_time_series_denominator" {{ field_hidden('stats_time_series_denominator') }} data-i18n="stats.timeSeriesDenominatorLabel">标准差分母</label><select id="stats_time_series_denominator" {{ field_hidden('stats_time_series_denominator') }} name="stats_time_series_denominator">{% for zh, en, value in stats_time_series_denominator_choices %}<option value="{{ value }}" {% if request.form.get('stats_time_series_denominator', stats_time_series_denominator_default) == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
+    <label class="field-label" for="stats_time_series_ewma_parameter" {{ field_hidden('stats_time_series_ewma_parameter') }} data-i18n="stats.timeSeriesEwmaParameterLabel">EWMA 参数</label><select id="stats_time_series_ewma_parameter" {{ field_hidden('stats_time_series_ewma_parameter') }} name="stats_time_series_ewma_parameter">{% for zh, en, value in stats_time_series_ewma_parameter_choices %}<option value="{{ value }}" {% if request.form.get('stats_time_series_ewma_parameter', stats_time_series_ewma_parameter_default) == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
+    <label class="field-label" for="stats_time_series_ewma_value" {{ field_hidden('stats_time_series_ewma_value') }} data-i18n="stats.timeSeriesEwmaValueLabel">EWMA 数值</label><input id="stats_time_series_ewma_value" {{ field_hidden('stats_time_series_ewma_value') }} name="stats_time_series_ewma_value" type="text" value="{{ request.form.get('stats_time_series_ewma_value', '').strip() or stats_time_series_ewma_value_default }}">
+    <label class="checkbox" {{ field_hidden('stats_time_series_adjust') }}><input id="stats_time_series_adjust" {{ field_hidden('stats_time_series_adjust') }} name="stats_time_series_adjust" type="checkbox" value="1" {% if request.form.get('stats_time_series_adjust') %}checked{% endif %}><span data-i18n="stats.timeSeriesAdjustLabel">EWMA adjust</span></label>
+    <label class="field-label" for="stats_matrix_missing_policy" {{ field_hidden('stats_matrix_missing_policy') }} data-i18n="stats.matrixMissingPolicyLabel">矩阵缺失值策略</label><select id="stats_matrix_missing_policy" {{ field_hidden('stats_matrix_missing_policy') }} name="stats_matrix_missing_policy">{% for zh, en, value in stats_matrix_missing_policy_choices %}<option value="{{ value }}" {% if request.form.get('stats_matrix_missing_policy', 'listwise') == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}</select>
   </div>
 
   <!-- 第二行：左侧-统计模式选项，右侧-精度和LaTeX设置 -->
@@ -84,25 +98,26 @@
           <div class="muted" data-i18n="stats.modeHint">选择统计方法与修正方式。</div>
         </div>
       </div>
-      <label class="field-label" for="stats_mode" data-i18n="stats.modeLabel">统计模式</label>
+      <label class="field-label" for="stats_mode" {{ field_hidden('stats_mode') }} data-i18n="stats.modeLabel">统计模式</label>
       {% set mode = request.form.get('stats_mode', 'mean') %}
-      <select id="stats_mode" name="stats_mode">
+      <select id="stats_mode" {{ field_hidden('stats_mode') }} name="stats_mode">
         {% for zh, en, value in stats_mode_choices %}<option value="{{ value }}" {% if mode == value %}selected{% endif %}>{{ zh }} / {{ en }}</option>{% endfor %}
       </select>
 
-      <label class="checkbox">
-        <input type="checkbox" id="stats_use_sample" name="stats_use_sample" value="1" {% if stats_use_sample %}checked{% endif %}>
+      <label class="checkbox" {{ field_hidden('stats_use_sample') }}>
+        <input type="checkbox" id="stats_use_sample" {{ field_hidden('stats_use_sample') }} name="stats_use_sample" value="1" {% if stats_use_sample %}checked{% endif %}>
         <span data-i18n="stats.useSample">使用样本统计 (n-1 校正)</span>
       </label>
       <div class="hint" data-i18n="stats.sampleHint">不勾选则使用总体统计 (n 除数)。样本统计用于估计总体参数，总体统计用于描述已知数据集。</div>
 
       {% set workflow = request.form.get('stats_workflow', 'standard') %}
       {% set bootstrap_target = request.form.get('stats_bootstrap_target', 'mean') %}
-      {% set trim_visible = mode == 'descriptive' or (workflow == 'bootstrap_confidence_intervals' and bootstrap_target == 'trimmed_mean') %}
-      <div id="stats_descriptive_options" style="{% if trim_visible %}display:block{% endif %}">
-        <label class="field-label" for="stats_trim_fraction" data-i18n="stats.trimFractionLabel">修剪比例（可选）</label>
+      {% set standard_mode = workflow in ('standard', 'grouped_statistics') %}
+      {% set trim_visible = (standard_mode and mode == 'descriptive') or (workflow == 'bootstrap_confidence_intervals' and bootstrap_target == 'trimmed_mean') %}
+      <div id="stats_descriptive_options" style="display:{{ 'block' if trim_visible else 'none' }}">
+        <label class="field-label" for="stats_trim_fraction" {{ field_hidden('stats_trim_fraction') }} data-i18n="stats.trimFractionLabel">修剪比例（可选）</label>
         <input
-          id="stats_trim_fraction"
+          id="stats_trim_fraction" {{ field_hidden('stats_trim_fraction') }}
           name="stats_trim_fraction"
           type="text"
           inputmode="decimal"
@@ -113,9 +128,9 @@
         <div class="hint" data-i18n="stats.trimFractionHint">用于描述统计或 Bootstrap 修剪均值；每端按 floor(n × 修剪比例) 删除数据后计算均值。</div>
       </div>
 
-      <div id="stats_weighted_options" style="{% if mode in ('weighted_sigma', 'weighted') %}display:block{% endif %}">
-        <label class="checkbox">
-          <input type="checkbox" id="stats_use_weighted_variance" name="stats_use_weighted_variance" value="1" {% if stats_use_weighted_variance %}checked{% endif %}>
+      <div id="stats_weighted_options" style="display:{{ 'block' if standard_mode and mode in ('weighted_sigma', 'weighted') else 'none' }}">
+        <label class="checkbox" {{ field_hidden('stats_use_weighted_variance') }}>
+          <input type="checkbox" id="stats_use_weighted_variance" {{ field_hidden('stats_use_weighted_variance') }} name="stats_use_weighted_variance" value="1" {% if stats_use_weighted_variance %}checked{% endif %}>
           <span data-i18n="stats.useWeightedVariance">使用加权方差计算</span>
         </label>
         <div class="hint" data-i18n="stats.weightedVarianceHint">勾选时使用加权平方和计算方差；不勾选时仅用有效点数计算非加权方差。</div>
@@ -246,15 +261,8 @@
     statsModeSelect.addEventListener('change', syncStatsModeOptions);
     bootstrapTargetSelect.addEventListener('change', syncStatsModeOptions);
 
-    // Advanced workflow fields remain visible without JS; with JS, show only the selected workflow.
-    const workflowGroups = {
-      standard: ['stats_mode', 'stats_use_sample', 'stats_trim_fraction', 'stats_use_weighted_variance'],
-      grouped_statistics: ['stats_value_columns', 'stats_mode', 'stats_use_sample', 'stats_trim_fraction', 'stats_use_weighted_variance', 'stats_group_column', 'stats_sigma_column'],
-      bootstrap_confidence_intervals: ['stats_value_columns', 'stats_bootstrap_target', 'stats_bootstrap_confidence', 'stats_bootstrap_resamples', 'stats_bootstrap_seed', 'stats_trim_fraction', 'stats_use_sample'],
-      hypothesis_tests: ['stats_value_columns', 'stats_hypothesis_test', 'stats_hypothesis_b_column', 'stats_hypothesis_null', 'stats_hypothesis_alternative', 'stats_hypothesis_alpha', 'stats_hypothesis_expected_source', 'stats_hypothesis_fitted_parameters'],
-      time_series_rolling: ['stats_value_columns', 'stats_sigma_column', 'stats_time_series_method', 'stats_time_series_time_column', 'stats_time_series_window_size', 'stats_time_series_min_periods', 'stats_time_series_alignment', 'stats_time_series_denominator', 'stats_time_series_ewma_parameter', 'stats_time_series_ewma_value', 'stats_time_series_adjust'],
-      covariance_correlation: ['stats_value_columns', 'stats_matrix_missing_policy', 'stats_use_sample'],
-    };
+    // Use the same workflow field map for initial HTML and subsequent changes.
+    const workflowGroups = {{ workflow_groups | tojson }};
     function syncAdvancedWorkflowFields() {
       if (!workflowSelect) return;
       const visible = new Set(workflowGroups[workflowSelect.value] || workflowGroups.standard);
@@ -272,6 +280,20 @@
       syncStatsModeOptions();
     }
     if (workflowSelect) { workflowSelect.addEventListener('change', syncAdvancedWorkflowFields); syncAdvancedWorkflowFields(); }
+
+    // EWMA parameter defaults follow the shared specification; preserve custom input.
+    const ewmaParameter = document.getElementById('stats_time_series_ewma_parameter');
+    const ewmaValue = document.getElementById('stats_time_series_ewma_value');
+    const ewmaDefaults = {{ stats_time_series_ewma_defaults | tojson }};
+    if (ewmaParameter && ewmaValue) {
+      let previousParameter = ewmaParameter.value;
+      ewmaParameter.addEventListener('change', () => {
+        if (!ewmaValue.value.trim() || ewmaValue.value.trim() === ewmaDefaults[previousParameter]) {
+          ewmaValue.value = ewmaDefaults[ewmaParameter.value];
+        }
+        previousParameter = ewmaParameter.value;
+      });
+    }
 
     // CSV download - statistics results
     const statsCsvBtn = document.getElementById('stats-result-csv-btn');
