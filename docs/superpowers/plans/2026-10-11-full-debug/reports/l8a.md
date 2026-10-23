@@ -93,3 +93,55 @@
 - 共享：`datalab_core/statistics_table_input.py`、`datalab_core/statistics_workflow_requests.py`、新增 `datalab_core/statistics_workflow_results.py`、`shared/statistics_workflow_specs.py`。
 - 测试：`tests/test_fd_l8a_requests.py`、新增 `tests/frozen_l8a_statistics_requests.py`、`tests/test_fd_l8a_oracle.py`、`tests/test_fd_l8a_review1.py`、`tests/test_fd_l8a_review_behavior.py`。
 - 报告：`docs/superpowers/plans/2026-10-11-full-debug/reports/l8a.md`。
+
+## 审查修复第 2 轮
+
+状态：**DONE_WITH_CONCERNS**（五项修复完成；最终除用户列明的 LaTeX 环境项外 0 failed；无提交、推送或分支操作）。
+
+### 修复与 TDD 证据
+
+| 项目 | 根因 | RED | 修复 | GREEN |
+|---|---|---|---|---|
+| 1 异常筛选 | 第一轮只检查分隔符和非空两段，英文内部消息可伪装成双语；标准路径直接显示预算异常且其他异常不记录堆栈。 | 真实 `/stats` 注入 `ValueError("INTERNAL_SENTINEL / private service detail")` 泄露；标准 `ComputeBudgetError` 同样泄露，其他异常缺日志。 | `app_web/logic/common.py::is_user_facing_value_error` 供后续页面复用：仅 ValueError（含预算子类），按第一个 ` / ` 分割、左段含 CJK、两段非空。统计全部路径共用；显示最多 500 字符，由 Jinja 转义，其余通用 i18n 键并 `_logger.exception`。 | `test_route_hides_internal_errors` 覆盖标准/高级 × ValueError 两种哨兵形状/RuntimeError/ComputeBudgetError；真实缺列、标准精度预算和 Bootstrap 预算仍显示。第一轮转义/截断测试保留通过。 |
+| 2 EWMA 空数值 | 桌面和 Web 将 span 空值统一变成 alpha 默认值 `0.5`；Web 空白字符串也没有回退；共享 builder 的省略值仍固定为 `0.5`。 | span 核心报 `span must be greater than or equal to 1`；空白值报必须提供 alpha/span；追加 builder 省略值 RED 为 `{'span': '0.5'} != {'span': '3'}`。 | 共享 `time_series_ewma_value_default` 保留旧表达式语义：alpha → `"0.5"`，其余 → `"3"`。桌面/Web/builder 共用；builder 空值作为待解析默认。Web 回填和参数切换使用共享默认，非默认自定义值不覆盖。 | 桌面 mixin → builder → 核心以及 Web → builder → 核心的 alpha/span 空值请求与冻结旧实现逐字相等且计算成功；Web 空白输入、POST 回填与实际 Node 切换事件均通过。 |
+| 3 初始显隐 | 服务端隐藏分支输出空 style，且未考虑 workflow；工作流字段只由 JS 隐藏。 | GET mean 和 POST 六工作流渲染断言失败；复核进一步发现现有 `.field-label`/`.checkbox` CSS 覆盖 `hidden`，新增限定样式回归先 1 failed。 | 模板内同一字段映射驱动服务端 HTML 与 JS；trim/weighted 初始 display 与 JS 相同，隐藏控件保持可提交。补 `#stats-form [hidden] { display: none !important; }`；同步中英文无 JS 操作说明。 | GET 默认、POST 六工作流、统计模式/Bootstrap 目标组合、字段 hidden/未 disabled、JS 事件及限定 CSS 规则通过；i18n/a11y/lazy import 联合 113 passed。 |
+| 4 oracle | 冻结适配丢失缺 sample/min_periods/EWMA/trim 控件语义；只测 builder 且手动补旧 ID，无法发现桌面调用遗漏 ID；单位仅禁用。 | oracle RED 26 failed / 114 passed，命中冻结缺控件及真实桌面适配请求字段/ID差异；builder 缺省追加 RED 1 failed / 141 passed。 | 对照 dccdf44 校正 frozen：matrix/grouped sample=True，grouped 缺 trim=None，min_periods=window_size，缺 EWMA 值先空再按参数回退；文件头注明。桌面 matrix/grouped/hypothesis/time-series 显式传旧 ID（bootstrap 原有 ID 保留）。 | oracle **142 passed**；五工作流经真实 mixin + 假控件逐请求比较 mode/inputs/options/ID，包括启用 display_only 单位、缺控件、多列及 EWMA 核心结果。 |
+| 5 默认值集中 | 模板零假设值与桌面时间序列窗口、min_periods、EWMA/方法/对齐/分母回退仍是局部字面量。 | 渲染测试改变共享零假设默认后仍显示 `0`；桌面 window=2 且缺 min_periods 控件与旧请求不一致。 | 模板/桌面引用共享零假设常量；时间序列默认来源集中到 specs；桌面缺 min_periods 时跟随已解析窗口，保持旧条件默认语义。 | 共享默认渲染、桌面缺控件全请求等价、既有桌面统计 UI 与行数限制通过。 |
+
+### 测试时序与范围说明
+
+- Web 初始测试草稿有两个测试自身错误：`ResultStatus.SUCCESS` 应为 `SUCCEEDED`、预算提示期望应为 `Bootstrap work exceeds`。修正后、生产改动前重跑：**28 failed / 6 passed**，日志 `web-red-corrected.log`；不把草稿错误当缺陷 RED。
+- Web 修复后第一轮相关行为测试 **70 passed**；全部 L8a 中间验证 **224 passed**；补 builder 省略值等测试后，L8a + 桌面 UI + ratchet **280 passed**。
+- 原有 oracle 测试仅追加用例；未削弱/删除已有断言。冻结文件的四处默认值修正以上表为准，均由 dccdf44 原码与新增缺控件测试支持。
+- 用户已澄清 com/halflife 为简报笔误；桌面/Web 仍只提供 alpha/span，未扩展核心参数支持，未添加 com/halflife 计算成功测试。
+- 启用单位 fixture 使用 `enabled=True, mode=display_only, outputs.mean.unit=m`，验证请求传递等价；不声称测试了依赖 pint 的单位换算。
+- 仅本轮点名/L8a 所有权文件有改动；`common.py` 为本轮明确授权的共享判定位置。未改其他页面异常处理、LaTeX 测试/安全设置、file-size ratchet 基线。
+
+### 验证
+
+- 证据目录：`/private/tmp/datalab-l8a-review2/`；RED：`web-red-corrected.log`、`oracle-red.log`、`oracle-missing-default-red.log`、`css-red.log`；GREEN：`web-green.log`、`oracle-green.log`、`focused-green.log`、`css-green.log`。
+- `$PY -m mypy shared fitting extrapolation_methods datalab_latex` → **Success: no issues found in 97 source files**；改动 Python 的 ruff → **All checks passed**。
+- GET 与六种 POST 的 **21 段渲染后内联脚本**以及 `app_web/static/js/i18n.js` 的 `node --check` 全部通过，见 `node.log`；实际参数切换/工作流显隐脚本由 Node 回归测试执行。
+- 只读复核初次发现 CSS 覆盖问题，经 RED→GREEN 修复后结论 **APPROVE**、无未解决确定问题；独立复跑本轮行为与 oracle **184 passed**。
+- 首次完整验收（CSS 最后修正之前）：**2016 passed / 7 failed / 3 warnings in 200.73s**，108 个测试文件；7 项为已知 LaTeX 环境问题，XML `accept.xml` 保留具体失败。
+- 最终命令：`QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 ACCEPT_WORKERS=2 PYTEST_ADDOPTS="--timeout=300 --junitxml=/private/tmp/datalab-l8a-review2/accept-final.xml" /private/var/folders/p6/mbyd_p7d1md2wcqhq2g07tw00000gn/T/opencode/datalab-debug/accept_lane.sh l8a` → **2017 passed / 7 failed / 3 warnings in 206.45s**，108 个测试文件；**L8a 234 项全部通过**。除以下已知环境项外 **0 failed**。日志 `accept-final.log`，完整失败详情 `accept-final.xml`。
+- 环境失败：`tests/test_latex_compile_e2e.py::test_statistics_latex_options_compile_with_all_discovered_local_engines` 的 xelatex 报 `I can't write on file document.pdf`（本轮不重新声称证明 RLIMIT 根因）；`tests/test_latex_option_matrix.py::test_gui_generated_latex_options_compile` 的 `中文标题 × group_size(0,3,4) × use_dcolumn(False,True) × root_solving` 六组合均报 `STHeiti cannot be found`。未改相关测试或 LaTeX 安全设置。
+- 三个 warning 为既有绘图 log-axis 清理两项及 duplicate manifest ZIP fixture 一项。验收脚本仍输出 `/dev/fd/62: Operation not permitted` 后继续执行；实际 **pytest rc=1**，不把脚本最终 exit 0 当成全绿。
+- 最终验收内 ruff **All checks passed**、mypy **97 source files 通过**、`i18n.js` node 检查通过；`git diff --check` 通过。Python 专项只读复核同样 **APPROVE**。
+- 交付时分支 `fd/l8a-web-advanced-stats`、HEAD `3a4affe` 均保持不变。
+
+### 本轮改动文件
+
+- `app_desktop/window_statistics_mixin.py`
+- `app_web/blueprints/pages.py`
+- `app_web/logic/common.py`
+- `app_web/logic/statistics_advanced.py`
+- `app_web/templates/stats.html`
+- `datalab_core/statistics_workflow_requests.py`
+- `shared/statistics_workflow_specs.py`
+- `tests/frozen_l8a_statistics_requests.py`
+- `tests/test_fd_l8a_oracle.py`
+- 新增 `tests/test_fd_l8a_review2.py`
+- `docs/web/statistics.zh.md`
+- `docs/web/statistics.en.md`
+- `docs/superpowers/plans/2026-10-11-full-debug/reports/l8a.md`
