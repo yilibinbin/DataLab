@@ -73,6 +73,20 @@ _ALLOWED_FUNCTIONS: dict[str, Callable[..., Any]] = {
     "Airy": mp.airyai,
 }
 
+# Positional arities of the mpmath callables, including optional arguments.
+# Explicit because wrappers such as polylog/bessely expose only *args signatures.
+_FUNCTION_ARITIES: dict[str, tuple[int, int]] = {
+    "Sin": (1, 1), "Cos": (1, 1), "Tan": (1, 1),
+    "Asin": (1, 1), "Acos": (1, 1), "Atan": (1, 1),
+    "Sinh": (1, 1), "Cosh": (1, 1), "Tanh": (1, 1),
+    "Asinh": (1, 1), "Acosh": (1, 1), "Atanh": (1, 1),
+    "Exp": (1, 1), "Log": (1, 2), "Ln": (1, 2), "Log10": (1, 1),
+    "Sqrt": (1, 1), "Power": (2, 2), "Abs": (1, 1),
+    "Erf": (1, 1), "Gamma": (1, 1), "Zeta": (1, 4),
+    "Hyp0f1": (2, 2), "Hyp1f1": (3, 3), "Hyp2f1": (4, 4),
+    "PolyLog": (2, 2), "BesselJ": (2, 3), "BesselY": (2, 3), "Airy": (1, 2),
+}
+
 _BINARY_OPERATORS: dict[
     type[ast.operator], Callable[[Any, Any], Any]
 ] = {
@@ -210,6 +224,13 @@ def _validate_expression_ast(root: ast.AST) -> None:
                 raise ValueError(_dual_msg("不支持的函数调用。", "Unsupported function call."))
             if node.keywords:
                 raise ValueError(_dual_msg("不支持带关键字参数的函数。", "Keyword arguments are not supported."))
+            minimum, maximum = _FUNCTION_ARITIES[node.func.id]
+            if not minimum <= len(node.args) <= maximum:
+                expected = str(minimum) if minimum == maximum else f"{minimum}–{maximum}"
+                raise ValueError(_dual_msg(
+                    f"函数 {node.func.id} 需要 {expected} 个位置参数，实际为 {len(node.args)} 个。",
+                    f"Function {node.func.id} expects {expected} positional arguments, got {len(node.args)}.",
+                ))
         elif isinstance(node, (ast.Name, ast.Load, ast.BinOp, ast.UnaryOp)):
             continue
         elif type(node) in _BINARY_OPERATORS or type(node) in _UNARY_OPERATORS:

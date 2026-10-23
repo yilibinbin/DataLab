@@ -8,6 +8,7 @@ from functools import lru_cache
 import re
 from typing import Final
 
+from shared.expression_registry import detect_lowercase_allowed_function_calls
 from shared.formula_mathtext_png import render_mathtext_png as _render_mathtext_png
 from shared.formula_latex_export import (
     FUNCTION_LATEX_MAP, _FUNCTION_ALIASES, _render_function, expression_to_latex,
@@ -177,6 +178,8 @@ def _protect_non_ascii_for_mathtext(latex: str) -> str:
         # the span scan would inject a brace that shifts span boundaries and
         # could re-nest \text{\text{...}}.
         segment = segment.translate(_FULL_WIDTH_PUNCT_MAP)
+        # Keep the compact mathtext operator layout; text-span spaces stay literal.
+        segment = segment.replace(" + ", "+").replace(" - ", "-")
         return _MATHTEXT_NON_ASCII_RUN_RE.sub(lambda m: rf"\text{{{m.group(0)}}}", segment)
 
     parts: list[str] = []
@@ -340,6 +343,13 @@ def _source_to_latex(source: str, language: InputLanguage) -> str:
         return _convert_expression(text, allow_mathematica=False, allow_python=True)
     if language is InputLanguage.MATHEMATICA:
         return _convert_expression(text, allow_mathematica=True, allow_python=False)
+    # Lowercase aliases are known non-DataLab syntax. Keep their fallback
+    # metadata-only, without importing the numerical engine just to reject them.
+    if not detect_lowercase_allowed_function_calls(text):
+        try:
+            return expression_to_latex(text)
+        except ValueError:
+            pass  # Model symbols/fragments keep the permissive preview path.
     return _convert_expression(text, allow_mathematica=True, allow_python=True)
 
 

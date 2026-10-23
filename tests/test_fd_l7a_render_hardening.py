@@ -8,6 +8,116 @@ import subprocess
 
 import pytest
 
+from shared.expression_engine import list_allowed_functions
+
+
+# Independent fixtures include every optional positional argument of the actual
+# mpmath callables (not the engine's validation table).
+_FUNCTION_ARGUMENTS = {
+    **{name: (1, ("0.5",)) for name in (
+        "Sin", "Cos", "Tan", "Asin", "Acos", "Atan", "Sinh", "Cosh", "Tanh",
+        "Asinh", "Acosh", "Atanh", "Exp", "Log10", "Sqrt", "Abs", "Erf", "Gamma",
+    )},
+    "Log": (1, ("8", "2")),
+    "Ln": (1, ("8", "2")),
+    "Power": (2, ("2", "3")),
+    "Zeta": (1, ("2", "1", "0", "0")),
+    "Hyp0f1": (2, ("2", "0.5")),
+    "Hyp1f1": (3, ("1", "2", "0.5")),
+    "Hyp2f1": (4, ("1", "2", "3", "0.5")),
+    "PolyLog": (2, ("2", "0.5")),
+    "BesselJ": (2, ("0", "1", "1")),
+    "BesselY": (2, ("0", "1", "1")),
+    "Airy": (1, ("1", "1")),
+}
+
+
+@pytest.mark.parametrize("name", list_allowed_functions()["functions"])
+def test_round2_all_function_arities_preserve_evaluation(name: str) -> None:
+    from mpmath import mp
+    from datalab_latex.expression_engine import format_latex_formula
+    from shared.expression_engine import _ALLOWED_FUNCTIONS, compile_expression, safe_eval
+
+    minimum, arguments = _FUNCTION_ARGUMENTS[name]
+    for count in range(minimum, len(arguments) + 1):
+        args = arguments[:count]
+        source = f"{name}({','.join(args)})"
+        expected = _ALLOWED_FUNCTIONS[name](*(mp.mpf(arg) for arg in args))
+        assert safe_eval(source, {}) == expected
+        assert compile_expression(source)({}) == expected
+        assert format_latex_formula(source)
+
+
+@pytest.mark.parametrize("name", list_allowed_functions()["functions"])
+@pytest.mark.parametrize("boundary", ["below", "above"])
+def test_round2_all_function_arity_boundaries_are_bilingual(name: str, boundary: str) -> None:
+    from mpmath import mp
+    from datalab_latex.expression_engine import format_latex_formula
+    from shared.expression_engine import _ALLOWED_FUNCTIONS, compile_expression, safe_eval
+
+    minimum, arguments = _FUNCTION_ARGUMENTS[name]
+    count = minimum - 1 if boundary == "below" else len(arguments) + 1
+    # Confirm this boundary against the real callable, including wrapped *args.
+    with pytest.raises(TypeError):
+        _ALLOWED_FUNCTIONS[name](*([mp.mpf("0.5")] * count))
+    source = f"{name}({','.join(['0.5'] * count)})"
+    for action in (lambda: safe_eval(source, {}), lambda: compile_expression(source),
+                   lambda: format_latex_formula(source)):
+        with pytest.raises(ValueError, match=" / "):
+            action()
+
+
+@pytest.mark.parametrize("source", ["Power(x)", "Sqrt()", "Abs(1,2)", "BesselJ(0)", "PolyLog(2)"])
+@pytest.mark.parametrize("entry", ["safe_eval", "compile_expression", "format_latex_formula"])
+def test_round2_wrong_arity_is_rejected_before_evaluation(source: str, entry: str) -> None:
+    from datalab_latex import expression_engine
+
+    action = getattr(expression_engine, entry)
+    with pytest.raises(ValueError, match=" / "):
+        action(source, {"x": 1}) if entry == "safe_eval" else action(source)
+
+
+@pytest.mark.parametrize(("source", "expected"), [
+    ("1e-3*x", r"1 \times 10^{-3} \cdot x"),
+    ("x^2^3", r"x^{2^{3}}"),
+    ("BesselJ(0,x)+x^2^3", r"J_{0}(x) + x^{2^{3}}"),
+    ("BesselJ(0,x)+1e-3*x", r"J_{0}(x) + 1 \times 10^{-3} \cdot x"),
+])
+def test_round2_preview_matches_strict_formatter(source: str, expected: str) -> None:
+    from datalab_latex.expression_engine import format_latex_formula
+    from datalab_latex.formula_render_service import RenderRequest, render_formula_metadata
+
+    result = render_formula_metadata(RenderRequest(source=source))
+    assert result.ok, result.error_message
+    assert format_latex_formula(source) == expected
+    assert result.latex == expected
+
+
+@pytest.mark.parametrize("name", ["Log", "Ln"])
+@pytest.mark.parametrize("source_template", ["{name}[8,2]", "{name}(8,2)"])
+def test_round2_two_argument_log_uses_engine_base_order(name: str, source_template: str) -> None:
+    from datalab_latex.expression_engine import format_latex_formula
+    from datalab_latex.formula_render_service import RenderRequest, render_formula_metadata
+    from shared.expression_engine import safe_eval
+
+    source = source_template.format(name=name)
+    assert safe_eval(source, {}) == 3
+    expected = r"\log_{2}\left(8\right)"
+    assert format_latex_formula(source) == expected
+    result = render_formula_metadata(RenderRequest(source=source))
+    assert result.ok, result.error_message
+    assert result.latex == expected
+
+
+def test_round2_mathtext_compacts_operators_without_changing_text_spans() -> None:
+    from datalab_latex.formula_render_service import InputLanguage, RenderRequest, render_formula_metadata
+
+    source = r"\text{温度 + 偏移 - 修正} + x - y"
+    result = render_formula_metadata(RenderRequest(source=source, language=InputLanguage.LATEX))
+    assert result.ok, result.error_message
+    assert result.latex == source
+    assert result.mathtext == r"$\text{温度 + 偏移 - 修正}+x-y$"
+
 
 def test_format_formula_latex_uses_no_dynamic_python_evaluation(monkeypatch: pytest.MonkeyPatch) -> None:
     from datalab_latex.formula_render_service import format_formula_latex
@@ -218,7 +328,7 @@ def test_review_identifier_overrides_precede_default_formatting() -> None:
     ("Power(a+b,2)", r"\left(a + b\right)^{2}"),
     ("Power[a+b,2]", r"\left(a + b\right)^{2}"),
     ("BesselJ(0,x)", r"J_{0}(x)"),
-    ("BesselJ[Log[8,2],x]", r"J_{\ln\left(8, 2\right)}(x)"),
+    ("BesselJ[Log[8,2],x]", r"J_{\log_{2}\left(8\right)}(x)"),
     ("PolyLog[2,x]", r"\operatorname{Li}_{2}(x)"),
     ("Hyp2f1[1,2,3,x]", r"{}_2F_1\left(1, 2, 3, x\right)"),
 ])
@@ -240,7 +350,7 @@ def test_review_preview_fallback_splits_source_arguments_structurally(source: st
 
     result = render_formula_metadata(RenderRequest(source=source))
     assert result.ok, result.error_message
-    assert r"J_{\ln\left(8,2\right)}" in result.latex.replace(" ", "")
+    assert r"J_{\log_{2}\left(8\right)}" in result.latex.replace(" ", "")
     assert result.latex.count(r"\left") == result.latex.count(r"\right")
     assert result.latex.count("{") == result.latex.count("}")
 

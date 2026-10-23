@@ -284,6 +284,8 @@ def _render_call(node: ast.Call, rendered: Mapping[ast.AST, _Rendered]) -> _Rend
 def _render_function(name: str, args: list[str], *, wrap_power_base: bool = True) -> _Rendered:
     """Shared structural rendering for validated AST calls and preview fragments."""
     command = FUNCTION_LATEX_MAP[name]
+    if name in {"Log", "Ln"} and len(args) == 2:
+        return _Rendered(rf"\log_{{{args[1]}}}\left({args[0]}\right)", _PREC_ATOM)
     if name == "Sqrt" and len(args) == 1:
         return _Rendered(rf"\sqrt{{{args[0]}}}", _PREC_ATOM)
     if name == "Abs" and len(args) == 1:
