@@ -8,6 +8,18 @@ DataLab follows [Semantic Versioning](https://semver.org/) and the
 
 Full-project debugging pass (2026-10). Every item below has a regression test.
 
+### Added
+- Web real-time collaboration UI (opt-in with `DATALAB_ENABLE_COLLAB=1`,
+  off by default): create or join a room from any page, share form inputs and
+  the data table with a bilingual participant list. Updates carry a
+  server-assigned version so every client converges on the server state;
+  table text that the spreadsheet would reject stays a local draft. The
+  invite token travels only in the URL fragment and an `X-Collab-Token`
+  header (no `?token=` query); empty rooms are kept until the idle TTL. Ships
+  socket.io-client 4.8.4 (MIT) locally; the CSP allows `ws:`/`wss:` for the
+  current host only while collaboration is enabled. The development server
+  refuses non-loopback hosts when collaboration is on and debug is off.
+
 ### Changed (results or accepted input may differ)
 - Weighted fits now treat supplied uncertainties as **absolute σ** by default:
   the parameter covariance is `(JᵀWJ)⁻¹` and is no longer multiplied by
