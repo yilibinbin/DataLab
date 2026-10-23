@@ -84,3 +84,56 @@ def test_standard_compute_boundary_does_not_turn_internal_errors_into_user_error
     assert 'INTERNAL_SENTINEL' not in html
     assert 'data-i18n="errors.compute_failed"' in html
     assert any(record.exc_info for record in caplog.records)
+
+
+def _raising_service_factory(error):
+    from datalab_core.jobs import JobMode
+    from datalab_core.session import SessionService
+
+    def fail(_request):
+        raise error
+
+    return lambda *args, **kwargs: SessionService(handlers={mode: fail for mode in JobMode})
+
+
+@pytest.mark.parametrize('error,category', [(RuntimeError('boom'), 'internal'), (TypeError('boom'), 'internal'), (ValueError('boom'), 'user_input')])
+def test_core_failure_envelope_records_error_category(error, category):
+    from datalab_core.jobs import ComputeJobRequest, JobMode
+
+    service = _raising_service_factory(error)()
+    result = service.submit(ComputeJobRequest(mode=JobMode.STATISTICS, inputs={}, request_id='r'))
+    assert result.payload['error_category'] == category
+
+
+WORKFLOW_FORMS = [
+    ('app_web.logic.statistics', {'stats_workflow': 'standard', 'stats_data_text': 'A\n1\n2'}),
+    ('app_web.logic.statistics_advanced', {'stats_workflow': 'bootstrap_confidence_intervals', 'stats_data_text': 'A\n1\n2\n3', 'stats_bootstrap_resamples': '100'}),
+    ('app_web.logic.statistics_advanced', {'stats_workflow': 'covariance_correlation', 'stats_data_text': 'A B\n1 2\n2 4\n3 7', 'stats_value_columns': 'A,B'}),
+    ('app_web.logic.statistics_advanced', {'stats_workflow': 'grouped_statistics', 'stats_data_text': 'G A\nx 1\nx 2', 'stats_group_column': 'G'}),
+    ('app_web.logic.statistics_advanced', {'stats_workflow': 'hypothesis_tests', 'stats_data_text': 'A\n1\n2\n3'}),
+    ('app_web.logic.statistics_advanced', {'stats_workflow': 'time_series_rolling', 'stats_data_text': 'A\n1\n2\n3'}),
+]
+
+
+@pytest.mark.parametrize('module,form', WORKFLOW_FORMS)
+def test_internal_handler_failure_envelope_is_not_shown(client, monkeypatch, caplog, module, form):
+    import importlib
+
+    target = importlib.import_module(module)
+    monkeypatch.setattr(target, 'create_core_session_service', _raising_service_factory(RuntimeError('内部错误 / INTERNAL_SENTINEL')))
+    html = post(client, form).get_data(as_text=True)
+    assert 'INTERNAL_SENTINEL' not in html
+    assert 'data-i18n="errors.compute_failed"' in html
+    assert any('INTERNAL_SENTINEL' in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.parametrize('module,form', WORKFLOW_FORMS)
+def test_user_handler_failure_envelope_is_still_shown(client, monkeypatch, module, form):
+    import importlib
+
+    from shared.bilingual import _dual_msg
+
+    target = importlib.import_module(module)
+    monkeypatch.setattr(target, 'create_core_session_service', _raising_service_factory(ValueError(_dual_msg('测试用户错误', 'USER_FACING_SENTINEL'))))
+    html = post(client, form).get_data(as_text=True)
+    assert 'USER_FACING_SENTINEL' in html

@@ -379,8 +379,13 @@ def _core_payload_mapping(payload: object) -> Mapping[str, object]:
 
 
 def _core_failure_message(payload: object, default: str) -> str:
-    """Extract a core failure message without assuming payload shape."""
-    return str(_core_payload_mapping(payload).get("message") or default)
+    """Extract a user-facing core failure message; internal handler errors fall back to ``default``."""
+    mapping = _core_payload_mapping(payload)
+    message = str(mapping.get("message") or default)
+    if mapping.get("error_code") == "handler_exception" and mapping.get("error_category") != "user_input":
+        _logger.error("Core handler failed (%s): %s", mapping.get("error_type", "unknown"), message)
+        return default
+    return message
 
 
 def _merged_core_warnings(

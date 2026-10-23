@@ -619,6 +619,7 @@ def test_core_session_wraps_handler_exceptions_as_failure_envelope() -> None:
     assert result.payload == {
         "error_code": "handler_exception",
         "error_type": "RuntimeError",
+        "error_category": "internal",
         "message": "boom",
         "mode": "statistics",
         "request_id": "req-2",
