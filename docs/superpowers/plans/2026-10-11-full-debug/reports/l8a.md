@@ -163,3 +163,13 @@
 | Important：标准计算边界把任意异常转成 `ValueError(str(exc))` | `app_web/logic/statistics.py::_run_statistics` 对 `build_statistics_requests` 与 `submit` 的任意异常重抛为 ValueError，带双语形状的内部 RuntimeError 可通过判定 | 注入 `RuntimeError("内部错误 / INTERNAL_SENTINEL")`：2 项外露、无通用键 | 删除这两层包装：builder 的 ValueError 原样传递，其他类型进入路由通用处理；`submit` 本身把处理器异常转为失败信封 | 同上 |
 
 驳回（附证据）：复审指出注入到 `parse_uncertainty_format` 的 `ValueError` 显示为“第 2 行无法解析数字: 1”而非通用键。该函数正是以 `ValueError` 报告用户输入格式错误，此边界无法区分“内部”与“用户”ValueError；页面只回显出错单元格，不含内层文本，无信息泄露（测试断言哨兵不出现）。
+
+## 审查修复第 5 轮（协调者完成）
+
+| 项目 | 根因 | RED 证据 | 修复 | GREEN 证据 |
+|---|---|---|---|---|
+| Important：失败信封把处理器内部异常原文送到页面 | `SessionService.submit` 把任意处理器异常记为 `message=str(exc)`；Web 的 `_core_failure_message` 不区分类型，各页面统一重抛为 `ValueError`，带双语形状的内部异常（核心中确有双语 `TypeError` 用于载荷不变量）通过共享判定 | 真实 `SessionService` + 处理器抛 `RuntimeError("内部错误 / INTERNAL_SENTINEL")`：标准与五个高级工作流 6 项外露 | 核心失败载荷新增 `error_category`（`ValueError` → `user_input`，其他 → `internal`）；`_core_failure_message` 对 `handler_exception` 且非 `user_input` 记录错误日志并返回调用方默认文案（各页面共用，一处修复覆盖全部）；DTO 精确载荷测试同步加字段 | `tests/test_fd_l8a_review3.py` + `test_datalab_core_dtos.py` 70 passed；用户 `ValueError` 仍显示（6 项） |
+
+记入台账、不在本 lane 修复（既有代码，L8a 未改动；真实输入无泄露，仅在人为注入非 `ValueError` 时出现）：
+- `datalab_core/statistics_grouped.py:646/886`、`statistics_time_series.py:661`、`statistics.py:2056/2083` 捕获任意异常并转为不含原文的 `ValueError`（注入 `RuntimeError` 时被误报为用户输入错误）。
+- `datalab_core/statistics_time_series.py:601` 把 `TypeError/ValueError` 文本写入 `invalid_sigma` 诊断（真实输入下文本来自核心自身的双语校验消息）。
