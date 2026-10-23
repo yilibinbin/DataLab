@@ -1,5 +1,5 @@
 # L7a 报告
-状态：DONE_WITH_CONCERNS（审查修复代码已完成；额外编译矩阵存在本机字体阻塞，详见第 1 轮）
+状态：BLOCKED（第 2 轮修复及完整公式测试已通过；lane 全绿验收仍被字体、sandbox 缓存写入阻塞，详见第 2 轮）
 
 ## 条目
 | ID | 结果 | 根因（1–2 句） | 修复摘要 | 新测试（文件::名称） | RED 失败摘要 |
@@ -93,3 +93,63 @@
 - lane 验收脚本的日志 tee 使用 `/dev/fd/62`，当前 sandbox 报 `Operation not permitted`。脚本继续执行测试/静态检查；必须以实际 pytest 摘要/rc 为准，不能以脚本末尾 git status 的退出 0 冒充测试通过。一次长运行返回 pytest rc=1 但无诊断摘要（期间发送过中断），因此不计作通过，已重新执行原脚本。
 
 - 完整 `accept_lane.sh l7a` 已按用户指定命令实际运行；为排除默认 60 s 的已知基础设施超时，重跑仅通过 `PYTEST_ADDOPTS='-o timeout=300'` 提高 pytest-timeout 上限，不改项目配置。结果：**526 passed / 1 failed in 332.02s**；唯一失败仍为 `tests/test_release_import_hygiene.py::test_release_import_hygiene_current_tracked_python_imports_are_clean`，其 `git cat-file --batch` 子进程在 xdist 下超过 300 s。该测试独立执行 **1 passed in 3.00s**。lane 测试本身、ruff、mypy 均已完成；验收脚本因此不能达到 0 failed，报告状态保留 `DONE_WITH_CONCERNS`。
+
+## 审查修复第 2 轮
+
+本轮起点为 `fd/l7a-render-hardening@395f0bd`（第 1 轮提交 `3067f2c` / `395f0bd`），工作区初始干净。保留已确认的单引擎 `parse_validated_expression` → AST renderer 设计。遵照本轮要求，不提交、不 stash/reset/clean/切换分支。
+
+### 修复、测试与 RED
+
+以下测试均位于 `tests/test_fd_l7a_render_hardening.py`。
+
+| 问题 | 修复与结果 | 测试名 | RED 摘要 |
+|---|---|---|---|
+| Important：错误元数被格式化/编译接受 | 在引擎 `_validate_expression_ast` 按显式 `_FUNCTION_ARITIES` 校验位置参数数目，错误统一为双语 `ValueError`；计算、编译和严格格式化共用此入口。表与实际 mpmath 可调用对象一致，包含 Log/Ln 1–2、Zeta 1–4、BesselJ/Y 2–3、Airy 1–2；PolyLog/BesselY 的包装签名为 `*args`，已核对底层函数定义。 | `test_round2_wrong_arity_is_rejected_before_evaluation`；`test_round2_all_function_arity_boundaries_are_bilingual`；`test_round2_all_function_arities_preserve_evaluation` | **73 failed / 29 passed**：求值泄漏 `TypeError`，编译/格式化未抛错。指定 5 个例子分别覆盖 3 个入口；另遍历全部 29 个白名单函数，检查两侧非法边界和全部 37 种合法位置参数数目。合法用例逐项与真实 callable 计算结果精确比较。修复后 **102 passed**。 |
+| Important：预览依赖特殊函数正则门槛 | 在 `_source_to_latex` 的 DataLab 顶层源码入口先尝试共享引擎解析和渲染，失败再进入原字符串转换。其他输入语言和回退片段沿用原流程。 | `test_round2_preview_matches_strict_formatter` | **2 failed / 2 passed**：`1e-3*x` 得到 `1e-3\cdot x`；`x^2^3` 得到 `x^{2}^{3}`；添加 BesselJ 的两个对照原先即通过。修复后四例均与严格格式化的精确期望一致；既有预览测试全部通过。 |
+| Minor：双参数 Log 记号错误 | 实测 `safe_eval("Log[8,2]", {}) == 3`；在共享 `_render_function` 中将 Log/Ln 的第二个参数作底，输出 `\log_{2}\left(8\right)`，同时作用于 AST 和回退预览。 | `test_round2_two_argument_log_uses_engine_base_order`；既有 `test_review_preview_shares_structured_function_renderer`、`test_review_preview_fallback_splits_source_arguments_structurally` | **7 failed / 5 passed**：Log/Ln 两种括号和嵌套/回退预览仍显示错误的 `\ln(8,2)`。先改正旧期望并确认失败，再修改生产代码。 |
+
+首次将 AST 尝试扩展到递归字符串转换器时，2 个其他语言的既有输出测试失败；据此将改动收窄至 DataLab 顶层入口，未修改这些测试。最终定向测试 `tests/test_fd_l7a_render_hardening.py tests/test_formula_render_service.py`：**242 passed in 12.59s**。
+
+完整验收进一步发现两类预览兼容问题，均保留原测试并完成 RED→GREEN：
+
+- `tests/test_app_web_formula_resources_baseline.py::test_web_formula_preview_api_stays_metadata_only_and_qt_free_in_clean_process`：小写 `sqrt(x)` 被引擎拒绝前加载了 mpmath，违反该回退入口的轻量导入约定。单独 RED **1 failed**；复用 `shared.expression_registry.detect_lowercase_allowed_function_calls` 识别引擎已确定拒绝的其他语法调用，保留原回退路径。修复后原测试通过；合法 DataLab 公式仍统一交给引擎。
+- `tests/test_formula_preview_rendering.py` 中 `test_power_conversion_stops_before_following_addition_terms`、`test_caret_power_conversion_stops_before_following_addition_terms`、`test_signed_power_conversion_stops_before_following_symbol_terms`：AST 输出插入的空格改变了既有 mathtext 字符串。保留三项旧测试，在 mathtext 的非 text-span 区域恢复紧凑加减号间距，`latex` 字段仍与严格 AST 格式化完全一致。新增 `test_round2_mathtext_compacts_operators_without_changing_text_spans` 防止误改 `\\text{...}` 内有意义的空格；合计 RED **4 failed**。
+- 最终定向验证四个文件（lane、formula_render_service、formula_preview_rendering、app_web_formula_resources_baseline）：**269 passed in 12.24s**。对应日志：`/private/tmp/l7a-round2-final-focused.log`；额外 RED：`/private/tmp/l7a-round2-import-red.log`、`/private/tmp/l7a-round2-mathtext-red.log`。
+
+RED 原始输出保存在 `/private/tmp/l7a-round2-arity-red.log`、`/private/tmp/l7a-round2-preview-red.log`、`/private/tmp/l7a-round2-log-red.log`；最终定向输出为 `/private/tmp/l7a-round2-focused-green.log`（均为本机临时证据，不纳入 Git）。
+
+### 已有测试改动
+
+- `test_review_preview_shares_structured_function_renderer`：嵌套 `BesselJ[Log[8,2],x]` 期望由 `\ln(8,2)` 改为以 2 为底的对数。
+- `test_review_preview_fallback_splits_source_arguments_structurally`：两个未知模型函数回退样例的对数期望同步修正。分参、配对和结构断言保留。
+- 其余已有测试未修改；未删除测试或添加 skip/xfail。
+
+### 验证
+
+- 环境：`PY=/Users/fanghao/miniconda3/bin/python`；`QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1`；pytest 均 `-p no:cacheprovider --timeout=300`，并行最多 `-n 2`。
+- 最终定向测试：**269 passed**。
+- 完整 mypy（`shared fitting extrapolation_methods datalab_latex`）：**Success: no issues found in 92 source files**；最终四个 Python 文件 ruff：**All checks passed**；`git diff --check` 通过。
+- 原命令 `accept_lane.sh l7a`（`PYTEST_ADDOPTS=--timeout=300`）实际执行：默认比较分支选出 **233 个测试文件**，结果 **18 failed / 3386 passed / 7 skipped / 3 warnings in 880.40s**，`pytest rc=1`。脚本随后 ruff/mypy 均通过，末尾自身退出 0 不代表验收通过。sandbox 拒绝脚本 tee 的 `/dev/fd/62`，外层完整保留输出于 `/private/tmp/l7a-round2-accept.log`。本次验收发生在上述两个兼容补丁之前；四个相关失败已用未修改的原测试复验通过，但不得据此将整套 lane 结果改写成 0 failed。
+- 指定全部公式相关测试首轮：**5 failed / 1193 passed / 1 skipped in 181.39s**（108 个文件）。其中 4 个为上述已修复的预览兼容问题；`tests/test_implicit_model.py::test_runner_recomputes_output_inversion_candidates_for_systematic_refits` 在并行运行中策略返回 `general` 而非带 inversion seed 的策略，单独重跑通过（与 Web 导入回归合跑 **2 passed in 1.04s**）。日志 `/private/tmp/l7a-round2-formulas.log`、`/private/tmp/l7a-round2-import-implicit.log`。
+- **最终完整公式测试：1198 passed / 1 skipped / 2 warnings in 172.35s，退出码 0**；隐式拟合策略测试也在这次完整重跑中通过。日志 `/private/tmp/l7a-round2-formulas-final.log`。执行命令（bash）：`ls tests/test_*.py | grep -iE "fit|error_prop|uncert|extrap|root|formula|expression|model|symbolic|derivative|implicit|constraint|recipe|example" | xargs $PY -m pytest -q -p no:cacheprovider -n 2 --timeout=300`。两条 warning 均来自既有绘图测试对 log-scaled axis 的非正 xlim 警告。
+
+### lane 验收阻塞与独立复验
+
+- 字体：`tests/test_latex_option_matrix.py::test_gui_generated_latex_options_compile` 的中文标题 + root_solving + `group_size ∈ {0,3,4}` × `use_dcolumn ∈ {False,True}` 共 **6 项失败**。独立重跑 root_solving/group_size=0/use_dcolumn=False 的三种标题：**1 failed / 2 passed**，中文项明确报告用户 TeX 树 `ctex-fontset-macold.def` 的 `STHeiti` 字体不存在。与第 1 轮问题一致；没有安装字体或改写 TeX 配置。日志 `/private/tmp/l7a-round2-font-rerun.log`。
+- 更新控制器：完整 lane 中 **7 项失败**；单独重跑整个文件时 Qt worker 测试通过，但下列 **6 项仍失败**，缓存锁路径 `/Users/fanghao/Library/Caches/DataLab/Updates/.update.lock` 被 sandbox 拒绝写入（`Operation not permitted`）：`test_manual_update_available_runs_download_and_launch`、`test_download_update_payload_error_warns_and_resets_idle`、`test_download_oserror_warns_and_resets_idle`、`test_download_runtime_error_warns_and_resets_idle`、`test_launch_failures_warn_and_reset_idle`、`test_launch_false_resets_idle_without_exit_or_warning`。没有改写 HOME、绕过 sandbox 或修改其他 lane 的测试/生产代码。
+- 导入检查：`tests/test_release_import_hygiene.py::test_release_import_hygiene_current_tracked_python_imports_are_clean` 在完整验收和与更新控制器的串行复验中均于 `git cat-file --batch` 的 `subprocess.communicate` 写入阶段超出 **300 s**。该串行复验合计 **7 failed / 11 passed in 300.43s**，日志 `/private/tmp/l7a-round2-unrelated-rerun.log`。待其他测试完成后，以同一环境和 300 s 超时单独执行该节点（终端分配 PTY），结果 **1 passed in 2.52s，退出码 0**，日志 `/private/tmp/l7a-round2-hygiene-standalone.log`。超时复验已通过，具体负载/进程环境诱因未定，不改写此前失败记录。
+- 当前不能宣称满足用户要求的两套验证均 0 failed；上述问题没有用 skip/xfail、删测试或换比较基线来规避。
+
+### 最终审查与状态
+
+- code-reviewer 和 Python 专项审查均未发现可操作问题；最后两处预览兼容补丁亦经 code-reviewer 复查，当前 diff 为 APPROVE。审查结论不替代主代理实际验证，也不表示完整 lane 验收通过。
+- 本轮三项修复已完成，所有变更保留为未提交状态。完整公式验证为 0 failed；lane 原始验收并非 0 failed，独立复验后仍确认有 6 个字体用例和 6 个 sandbox 缓存锁用例受阻，因此整体状态为 **BLOCKED**。
+
+### 改动文件与范围
+
+- `shared/expression_engine.py`：元数表和验证；本轮用户明确授权的计算引擎改动。
+- `datalab_latex/formula_render_service.py`：DataLab 预览优先共用 AST。
+- `shared/formula_latex_export.py`：Log/Ln 双参数结构化记号。
+- `tests/test_fd_l7a_render_hardening.py`：新增回归和修正错误对数期望。
+- `docs/superpowers/plans/2026-10-11-full-debug/reports/l7a.md`：本节报告。
+- 既有 Git 忽略的 `task_plan.md`、`findings.md`、`progress.md` 同步记录本轮进度，不纳入提交。
