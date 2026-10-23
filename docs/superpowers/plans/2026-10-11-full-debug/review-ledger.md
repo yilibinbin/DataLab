@@ -245,3 +245,11 @@ L6a-2…5 ✅。
 - 集成测试：第一次 2682 passed（上述 5 + 1 pdf_preview 偶发）；L7b/L6a 合并后 1629 passed / 0 failed；mypy 95 文件通过。
 - L9 修复轮 1：串行 accept 500 passed → 05d7694、b4719da；复审 `task-mvkge701-3pu7ga`。
 - Wave 2：L8a `task-mvkg017l-0eistp`；L8c `task-mvkgfm17-qet28v`（socket.io-client 4.8.4 由协调者从 npm 下载，sha512 integrity 核对通过，SHA-256 d5d79a35…f7b3f）。
+
+## 第七批：Wave 1 集成关口
+- L9 复审 r1：`UpdateTaskThread` 退出时向已销毁 Qt 对象发信号（Important）→ 协调者 753a676（shiboken6.isValid 守卫；RED `Signal source has been deleted` → GREEN）→ 复审 r2 ✅ → 合并 998fd14；串行 1016 desktop/update 测试 passed。**Wave 1 十个 lane 全部合并。**
+- 集成 wheel smoke：通过（core、5 页 + /docs/、CLI 批处理、桌面导入）。
+- 全量 pytest（-n 2, --timeout=600）：4700 passed / 3 failed；ruff 全仓通过；mypy 96 文件通过。
+  1. `test_file_size_ratchet`：panels.py 2209、window_extrapolation_mixin.py 1173、hp_fitter.py 932，各超 1–2 行（多 lane 合并叠加）→ 不调基线，去重：panels 改用 `configure_help_button`、更新线程判断改循环、hp_fitter 合并为模块级导入 → 2200 / 1163 / 930（91516cc）。
+  2. `test_release_import_hygiene…`：600 s 超时，栈停在 `subprocess._communicate` 的 `os.write` → `subprocess.run(input=…, capture_output=True)` 在本机 macOS 管道上死锁（main 检出同样复现，非本次改动引入；临时文件或写线程均 0.2 s 完成）→ 改为临时文件喂 stdin + 回归测试（RED 死锁 → GREEN 5.6 s）246a8a8。仓库内无其他 `input=` 子进程调用。
+  3. `test_fd_l9_review_round1::test_shutdown_deletes_known_part…`：caplog 为空（日志状态被同 worker 先前测试污染；收集全部、仅运行该测试时通过，非导入期副作用）→ 用 logprobe 插件全量定位污染源（进行中）。
