@@ -130,7 +130,7 @@ def test_shutdown_deletes_known_part_even_if_downloader_is_still_blocked(qtbot: 
         daemon_flags.append(threading.current_thread().daemon)
         partial.write_bytes(b"p")
         entered.set()
-        release.wait(3)
+        release.wait(30)  # released by the test; the cap only bounds a broken run
         return tmp_path / "DataLab.pkg"
 
     controller = UpdateController(window, download_installer=blocked_download, launch_installer=launch)
@@ -196,10 +196,10 @@ def test_check_deadline_reports_while_blocked_and_ignores_old_generation(qtbot: 
         calls.append(True)
         if len(calls) == 1:
             entered_old.set()
-            release_old.wait(3)
+            release_old.wait(30)  # released by the test; the cap only bounds a broken run
             return UpdateCheckResult("up-to-date", "old-version")
         entered_new.set()
-        release_new.wait(3)
+        release_new.wait(30)  # released by the test; the cap only bounds a broken run
         return UpdateCheckResult("up-to-date", "new-version")
 
     controller = UpdateController(update_window, check_for_updates=blocked_check, check_timeout=0.05)
@@ -408,7 +408,7 @@ def test_check_early_timer_wakeup_preserves_deadline(qtbot: Any, update_window: 
     entered, release = threading.Event(), threading.Event()
     def blocked_check() -> UpdateCheckResult:
         entered.set()
-        release.wait(3)
+        release.wait(30)  # released by the test; the cap only bounds a broken run
         return UpdateCheckResult("up-to-date", "2.3.0")
     controller = UpdateController(update_window, check_for_updates=blocked_check, check_timeout=0.5)
     controller.check_now()
@@ -434,7 +434,7 @@ def test_late_verify_failure_after_shutdown_does_not_touch_destroyed_dialog(qtbo
     entered, release = threading.Event(), threading.Event()
     def blocked_verify(*_args: Any) -> None:
         entered.set()
-        release.wait(3)
+        release.wait(30)  # released by the test; the cap only bounds a broken run
     monkeypatch.setattr(update_payload, "verify_installer_file", blocked_verify)
     controller = UpdateController(update_window, launch_installer=Mock())
     lock = MagicMock()
@@ -465,7 +465,7 @@ def test_late_check_cleanup_does_not_touch_destroyed_dialog(qtbot: Any, update_w
     entered, release = threading.Event(), threading.Event()
     def blocked_check() -> UpdateCheckResult:
         entered.set()
-        release.wait(3)
+        release.wait(30)  # released by the test; the cap only bounds a broken run
         return UpdateCheckResult("up-to-date", "2.3.0")
     controller = UpdateController(update_window, check_for_updates=blocked_check)
     controller.check_now()
