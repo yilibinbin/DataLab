@@ -236,3 +236,12 @@ L6a-2…5 ✅。
 - L7a 修复轮 2：协调者扩大测试 1623 passed；ruff/mypy 通过 → 提交 842c9c9、3f71131。复审 `task-mvkdv3e1-6nlofi`。
 - L6a 修复轮 2：accept 1944 passed / 1 已知偶发 → 提交 9f8fe34、e09915b。LEDGER：window.py 主题刷新的延迟构建防护被并入解析提交（提交粒度瑕疵，不改写历史）。复审 `task-mvkdv3ph-k6bhsq`。
 - 工具修正：accept_lane.sh 改用三点 diff（此前对已前进集成分支的两点 diff 过度包含）。
+
+## 第六批
+- L4 复审 r2 ✅、L7a 复审 r2 ✅（参数元数、预览统一、Log 底数）→ 合并 ade1ad1（uncertainty.py 导入冲突手工合并）、3474f7b。
+- L7b 复审 r2：并发重复 join 仍泄漏（检查/计数/登记非原子，审查用 Barrier 复现）→ 协调者 7521ffc（`_sid_lock` 内原子化，锁顺序 sid→registry；慢 join 测试 RED [True,True] → GREEN，5 次稳定）→ 复审 r3 ✅ → 合并 ea11cd5（auto_models.py 导入冲突：保留 shared.cancellation 与 L2 的 covariance_scale_factor，二者在协方差段落共存）。
+- L6a 复审 r2 ✅ → 合并 cf33a60。
+- 集成缺陷（跨 lane）：L2 新增 `fit_scale_errors_help_btn` 未遵循 L6b 可访问性约定 → L6b 精确测试 5 个模式失败 → 协调者 dccdf44（configure_help_button + 测试表加行）。
+- 集成测试：第一次 2682 passed（上述 5 + 1 pdf_preview 偶发）；L7b/L6a 合并后 1629 passed / 0 failed；mypy 95 文件通过。
+- L9 修复轮 1：串行 accept 500 passed → 05d7694、b4719da；复审 `task-mvkge701-3pu7ga`。
+- Wave 2：L8a `task-mvkg017l-0eistp`；L8c `task-mvkgfm17-qet28v`（socket.io-client 4.8.4 由协调者从 npm 下载，sha512 integrity 核对通过，SHA-256 d5d79a35…f7b3f）。
