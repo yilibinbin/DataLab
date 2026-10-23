@@ -1,10 +1,22 @@
 from __future__ import annotations
 
 from shared.compute_budget import ComputeBudgetError
+from shared.bilingual import _dual_msg
 
 from flask import Blueprint, flash, render_template, request
 
 from shared.ui_specs import power_law_default_x_values
+from shared.statistics_workflow_specs import (
+    BOOTSTRAP_CONFIDENCE_DEFAULT, BOOTSTRAP_RESAMPLE_DEFAULT, BOOTSTRAP_RESAMPLE_MAX,
+    BOOTSTRAP_RESAMPLE_MIN, BOOTSTRAP_TARGET_CHOICES, HYPOTHESIS_ALPHA_DEFAULT,
+    HYPOTHESIS_ALTERNATIVE_CHOICES, HYPOTHESIS_EXPECTED_SOURCE_CHOICES,
+    HYPOTHESIS_FITTED_PARAMETER_DEFAULT, HYPOTHESIS_FITTED_PARAMETER_MAX,
+    HYPOTHESIS_FITTED_PARAMETER_MIN, HYPOTHESIS_TEST_CHOICES, MATRIX_MISSING_POLICY_CHOICES,
+    STATISTICS_MODE_CHOICES, STATISTICS_WORKFLOW_CHOICES, TIME_SERIES_ALIGNMENT_CHOICES,
+    TIME_SERIES_DENOMINATOR_CHOICES, TIME_SERIES_EWMA_PARAMETER_CHOICES,
+    TIME_SERIES_EWMA_VALUE_DEFAULT, TIME_SERIES_METHOD_CHOICES, TIME_SERIES_MIN_PERIODS_DEFAULT,
+    TIME_SERIES_WINDOW_DEFAULT, TIME_SERIES_WINDOW_MAX, TIME_SERIES_WINDOW_MIN,
+)
 
 from .._security_shim import csrf_protect
 from ..logic.common import (
@@ -13,6 +25,8 @@ from ..logic.common import (
     _is_checked,
     is_monte_carlo_method,
     validate_web_form_limits,
+    web_limits,
+    _parse_int,
 )
 from .utils import get_lang
 
@@ -100,9 +114,37 @@ def _run_fit(data_text, form):
 
 
 def _run_statistics(data_text, form, *, lang: str):
+    workflow = (form.get("stats_workflow") or "standard").strip()
+    if workflow != "standard":
+        from ..logic.statistics_advanced import _run_advanced_statistics as run
+        return run(data_text, form, lang=lang)
     from ..logic.statistics import _run_statistics as run
-
     return run(data_text, form, lang=lang)
+
+
+def _validate_statistics_advanced_limits(data_text: str, form) -> None:
+    workflow = (form.get("stats_workflow") or "standard").strip()
+    if workflow != "bootstrap_confidence_intervals":
+        return
+    from datalab_core.statistics_table_input import parse_statistics_table
+    _max_dps, max_samples, max_work = web_limits()
+    resamples = _parse_int(form.get("stats_bootstrap_resamples"))
+    if resamples is None:
+        resamples = BOOTSTRAP_RESAMPLE_DEFAULT
+    if resamples > max_samples:
+        raise ComputeBudgetError(_dual_msg(
+            f"Bootstrap 重采样次数不能超过 {max_samples}（实际 {resamples}）。",
+            f"Bootstrap resample count must not exceed {max_samples} (got {resamples}).",
+        ))
+    headers, rows = parse_statistics_table(data_text)
+    value_text = (form.get("stats_value_columns") or "A").strip()
+    columns = [item.strip() for item in value_text.split(",") if item.strip()]
+    work = len(rows) * len(columns) * resamples
+    if work > max_work:
+        raise ComputeBudgetError(_dual_msg(
+            f"Bootstrap 工作量超过上限（{work} > {max_work}）。",
+            f"Bootstrap work exceeds the limit ({work} > {max_work}).",
+        ))
 
 
 def _run_root_solving(form, *, lang: str):
@@ -288,6 +330,30 @@ def stats():
         "use_file_checked": use_file_checked,
         "stats_use_sample": _is_checked(request.form, "stats_use_sample", False),
         "stats_use_weighted_variance": _is_checked(request.form, "stats_use_weighted_variance", False),
+        "stats_workflow_choices": STATISTICS_WORKFLOW_CHOICES,
+        "stats_mode_choices": STATISTICS_MODE_CHOICES,
+        "stats_bootstrap_target_choices": BOOTSTRAP_TARGET_CHOICES,
+        "stats_hypothesis_test_choices": HYPOTHESIS_TEST_CHOICES,
+        "stats_hypothesis_alternative_choices": HYPOTHESIS_ALTERNATIVE_CHOICES,
+        "stats_hypothesis_expected_source_choices": HYPOTHESIS_EXPECTED_SOURCE_CHOICES,
+        "stats_time_series_method_choices": TIME_SERIES_METHOD_CHOICES,
+        "stats_time_series_alignment_choices": TIME_SERIES_ALIGNMENT_CHOICES,
+        "stats_time_series_denominator_choices": TIME_SERIES_DENOMINATOR_CHOICES,
+        "stats_time_series_ewma_parameter_choices": TIME_SERIES_EWMA_PARAMETER_CHOICES,
+        "stats_matrix_missing_policy_choices": MATRIX_MISSING_POLICY_CHOICES,
+        "stats_bootstrap_resample_min": BOOTSTRAP_RESAMPLE_MIN,
+        "stats_bootstrap_resample_max": BOOTSTRAP_RESAMPLE_MAX,
+        "stats_bootstrap_resample_default": BOOTSTRAP_RESAMPLE_DEFAULT,
+        "stats_bootstrap_confidence_default": BOOTSTRAP_CONFIDENCE_DEFAULT,
+        "stats_hypothesis_alpha_default": HYPOTHESIS_ALPHA_DEFAULT,
+        "stats_hypothesis_fitted_min": HYPOTHESIS_FITTED_PARAMETER_MIN,
+        "stats_hypothesis_fitted_max": HYPOTHESIS_FITTED_PARAMETER_MAX,
+        "stats_hypothesis_fitted_default": HYPOTHESIS_FITTED_PARAMETER_DEFAULT,
+        "stats_time_series_window_min": TIME_SERIES_WINDOW_MIN,
+        "stats_time_series_window_max": TIME_SERIES_WINDOW_MAX,
+        "stats_time_series_window_default": TIME_SERIES_WINDOW_DEFAULT,
+        "stats_time_series_min_periods_default": TIME_SERIES_MIN_PERIODS_DEFAULT,
+        "stats_time_series_ewma_value_default": TIME_SERIES_EWMA_VALUE_DEFAULT,
     }
     if request.method == "POST":
         form = request.form
@@ -307,11 +373,12 @@ def stats():
             return render_template("stats.html", **context)
         try:
             validate_web_form_limits(form, precision_field="stats_mp_precision")
+            _validate_statistics_advanced_limits(data_text, form)
             lang = get_lang()
             result = _run_statistics(data_text, form, lang=lang)
             context.update(result=result, warnings=result.warnings)
         except Exception as exc:  # pragma: no cover
-            if isinstance(exc, ComputeBudgetError):
+            if isinstance(exc, ComputeBudgetError) or (form.get("stats_workflow") or "standard").strip() != "standard":
                 flash(str(exc), "error")
             else:
                 flash(f"i18n:{_error_key_for_exception(exc)}", "error")
