@@ -125,12 +125,14 @@ jobs:
           merge-multiple: true
 
       - name: Verify downloaded assets match signed files
+        env:
+          DATALAB_RELEASE_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           # Hash files name the bare asset; check the copies this job downloaded into dist/.
           cd dist
-          sha256sum -c "../verified-sha/DataLab-${{ inputs.version }}-macOS.pkg.sha256"
-          sha256sum -c "../verified-sha/DataLab-${{ inputs.version }}-Windows-x64.exe.sha256"
+          sha256sum -c "../verified-sha/DataLab-${DATALAB_RELEASE_VERSION}-macOS.pkg.sha256"
+          sha256sum -c "../verified-sha/DataLab-${DATALAB_RELEASE_VERSION}-Windows-x64.exe.sha256"
 
       - name: Generate and verify updates.json
         env:

@@ -274,11 +274,12 @@ def process_extrapolation_rows(
                     verbose=verbose,
                 )
             except (PowerLawComputationError, PowerLawDomainError, SequenceAccelerationError) as exc:
+                zh_error, en_error = _split_dual(str(exc))
                 _append_option_warning(
                     opts,
                     _dual_msg(
-                        f"第 {row_number} 行无法外推，已跳过：{exc}",
-                        f"Row {row_number} could not be extrapolated and was skipped: {exc}",
+                        f"第 {row_number} 行无法外推，已跳过：{zh_error}",
+                        f"Row {row_number} could not be extrapolated and was skipped: {en_error}",
                     ),
                     verbose,
                 )

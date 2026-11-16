@@ -23,7 +23,7 @@ from root_solving.models import (
     RootValue,
     immutable_mapping,
 )
-from root_solving.residuals import scan_candidate_is_valid, solve_normalized_anderson
+from root_solving.residuals import scan_candidate_is_valid, scan_candidate_tolerance, scan_candidates_are_valid, solve_normalized_anderson
 from root_solving.uncertainty_policy import attach_root_uncertainty
 from shared.bilingual import _dual_msg
 from shared.precision import MAX_MPMATH_DPS, MIN_MPMATH_DPS, precision_guard
@@ -63,6 +63,7 @@ class _ScanRootCandidate:
     tags: frozenset[str] = field(default_factory=frozenset)
     evidence: Mapping[str, object] = field(default_factory=dict)
     merged_candidates: int = 1
+    residual_tolerance: mp.mpf | None = None
 
 
 def solve_root_problem(
@@ -370,12 +371,10 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                 evidence_right = right_x
                 candidate = _refine_abs_minimum(system, unknown.name, left_x, right_x, problem.precision)
                 residual = abs(_evaluate_scan_point(system, unknown.name, candidate))
+                candidate_tolerance = scan_candidate_tolerance(residual_tolerance, (left_y, center_y, right_y), system.nominal_inputs, configured_tolerance=bool(scan_config.residual_tolerance))
                 if scan_candidate_is_valid(
                     residual,
-                    _scan_residual_tolerance(system, problem.precision, scan_config),
-                    (left_y, center_y, right_y),
-                    system.nominal_inputs,
-                    configured_tolerance=bool(scan_config.residual_tolerance),
+                    candidate_tolerance,
                 ):
                     minimum_tags: set[str] = set()
                     tangent_points = _scan_candidate_finite_difference(
@@ -404,6 +403,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                             candidate,
                             frozenset(minimum_tags),
                             {"kind": "local_minimum", "left": evidence_left, "right": evidence_right},
+                            residual_tolerance=candidate_tolerance,
                         )
                     )
 
@@ -445,9 +445,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
             "scipy" if problem.precision <= 16 else "mpmath",
             details=details,
         )
-        _validate_candidate(
-            system, candidate.values, "scan_multiple", problem.precision, scan_config, unknowns=problem.unknowns
-        )
+        _validate_candidate(system, candidate.values, "scan_multiple", problem.precision, scan_config, unknowns=problem.unknowns, residual_tolerances=tuple(c.residual_tolerance or residual_tolerance for c in unique_candidates))
         return candidate
 
 
@@ -525,7 +523,8 @@ def _golden_section_abs_minimum(
         c_value = right - ratio * (right - left)
         d_value = left + ratio * (right - left)
         for _ in range(max(80, precision * 2)):
-            if abs(right - left) <= mp.sqrt(mp.eps) * max(mp.mpf("1"), abs(c_value), abs(d_value)):
+            scale = max(abs(lower), abs(upper), abs(right - left))
+            if abs(right - left) <= mp.eps * scale:
                 break
             c_score = abs(_evaluate_scan_point(system, unknown_name, c_value))
             d_score = abs(_evaluate_scan_point(system, unknown_name, d_value))
@@ -572,6 +571,7 @@ def _deduplicate_scan_root_candidates(
             frozenset(merged_tags),
             _preferred_scan_evidence(roots[-1].evidence, candidate.evidence),
             roots[-1].merged_candidates + candidate.merged_candidates,
+            roots[-1].residual_tolerance or candidate.residual_tolerance,
         )
     return tuple(roots)
 
@@ -586,7 +586,7 @@ def _scan_candidate_with_boundary_tag(
     tags = set(candidate.tags)
     if abs(candidate.value - lower) <= tolerance or abs(candidate.value - upper) <= tolerance:
         tags.add("boundary")
-    return _ScanRootCandidate(candidate.value, frozenset(tags), candidate.evidence, candidate.merged_candidates)
+    return _ScanRootCandidate(candidate.value, frozenset(tags), candidate.evidence, candidate.merged_candidates, candidate.residual_tolerance)
 
 
 def _scan_classification_details(candidates: Sequence[_ScanRootCandidate], *, precision: int) -> dict[str, object]:
@@ -861,6 +861,7 @@ def _validate_candidate(
     scan_config: RootScanConfig | None = None,
     *,
     unknowns: Sequence[RootUnknown] = (),
+    residual_tolerances: Sequence[mp.mpf] = (),
 ) -> None:
     if any(not _is_finite_number(value) for value in values):
         raise ValueError(_solver_error("求解器返回了非有限根。", "Solver returned a non-finite root."))
@@ -871,7 +872,12 @@ def _validate_candidate(
         if mode == "scan_multiple"
         else _residual_tolerance(system, precision)
     )
-    if residual_norm > tolerance:
+    if residual_tolerances:
+        name = system.unknown_names[0]
+        valid = scan_candidates_are_valid(tuple(abs(system.evaluate({name: value})) for value in values), residual_tolerances)
+    else:
+        valid = residual_norm <= tolerance
+    if not valid:
         raise ValueError(
             _solver_error(
                 "求解器残差超过容差。",
