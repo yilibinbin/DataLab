@@ -133,8 +133,9 @@ def test_alias_matching_its_own_column_is_not_a_conflict() -> None:
             {},
             "x1 + x2",
         )
-    assert mp.almosteq(rows[0].value, mp.mpf("3"))
-    assert mp.almosteq(rows[0].uncertainty, mp.sqrt(mp.mpf("0.05")))
+        # Compare at the working precision, not at whatever the process-wide precision is.
+        assert mp.almosteq(rows[0].value, mp.mpf("3"))
+        assert mp.almosteq(rows[0].uncertainty, mp.sqrt(mp.mpf("0.05")))
 
 
 def test_error_propagation_rejects_duplicate_variable_identities() -> None:
@@ -188,11 +189,11 @@ def test_sensitivity_is_not_double_counted_for_distinct_symbols() -> None:
             return_components=True,
             return_sensitivities=True,
         )
-    sensitivities = cast(dict[str, dict[str, Any]], rows[0].sensitivities)
-    assert mp.almosteq(sensitivities["C"]["absolute"], mp.mpf("1"))
-    assert mp.almosteq(sensitivities["D"]["absolute"], mp.mpf("1"))
-    assert mp.almosteq(rows[0].value, mp.mpf("11"))
-    assert mp.almosteq(rows[0].uncertainty, mp.mpf("0.1"))
+        sensitivities = cast(dict[str, dict[str, Any]], rows[0].sensitivities)
+        assert mp.almosteq(sensitivities["C"]["absolute"], mp.mpf("1"))
+        assert mp.almosteq(sensitivities["D"]["absolute"], mp.mpf("1"))
+        assert mp.almosteq(rows[0].value, mp.mpf("11"))
+        assert mp.almosteq(rows[0].uncertainty, mp.mpf("0.1"))
 
 
 # Captured from main@506b9c3 (before the fix) at 40 dps, 35 significant digits.

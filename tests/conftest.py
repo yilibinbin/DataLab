@@ -37,6 +37,16 @@ os.environ.setdefault("DATALAB_DEBUG", "1")
 
 
 @pytest.fixture(autouse=True)
+def _restore_mpmath_precision():
+    """Tests that set the process-wide mpmath precision must not leak it into later tests."""
+    from mpmath import mp
+
+    previous = mp.prec
+    yield
+    mp.prec = previous
+
+
+@pytest.fixture(autouse=True)
 def _isolate_qt_user_state(request, tmp_path, monkeypatch):
     if not {"qtbot", "qapp"}.intersection(request.fixturenames):
         return
