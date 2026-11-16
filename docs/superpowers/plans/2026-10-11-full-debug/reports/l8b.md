@@ -65,3 +65,11 @@
 - 原始主机 TeX 配置存在两项环境限制：ctex macold 依赖缺失 STHeiti、子进程默认 2048 进程上限导致 XeLaTeX 无法写 PDF。本 lane 不改系统或其他 lane 产品代码；最终验收使用上述明确记录的进程局部配置，不能宣称原始环境已修复。
 - 验收脚本内部 tee `/dev/fd/62` 被沙箱拒绝，测试继续运行；第二轮外层 stdout/stderr 保存于 `/private/tmp/datalab-l8b-work/accept-final.txt`，单独复跑日志为 `latex-rerun.txt`、`latex-isolated-rerun.txt`。
 - Context7 检索 ctex 文档时返回月配额耗尽，转而查阅本机已安装 ctex 源码与配置示例；没有下载或安装工具。
+
+## 审查修复第 1 轮（协调者完成）
+
+| 项目 | 根因 | RED 证据 | 修复 | GREEN 证据 |
+|---|---|---|---|---|
+| Important：计算线程以 `CoreJobCancelled` 或非 `Exception` 的 `BaseException` 结束时，流只发保活、永不终止 | `stream.py::compute` 对 `CoreJobCancelled` 直接 `pass`，`BaseException` 不进 `except Exception`，都不向队列放完成事件 | `tests/test_fd_l8b_review1.py`：两种退出各读 200 帧仍只有 `: keep-alive` | 所有退出路径在 `finally` 中放入完成事件（结果或异常）；异常由 `render_page` 记日志并显示通用键 | 两项 passed，页面不含哨兵 |
+| Minor：上传读取 `OSError` 退化为通用错误 | `common.py` 上传提取只捕获 `ValueError`（原先包装任意异常） | 服务端 `FileStorage.read` 抛 `OSError`：普通与流式都只显示通用键 | 单独捕获 `OSError`：记录警告日志，显示含文件名的双语“上传文件无法读取”，不含内层文本 | 两项 passed |
+| Minor：比较候选结构错误为纯英文，被归为通用键 | `fitting.py::_parse_comparison_candidates` 四处 `ValueError` 无双语外壳 | `{}`、`[1]`、`[]`、空值 × 普通/流式共 8 项失败 | 改为 `_dual_msg` 双语消息 | 8 项 passed |
