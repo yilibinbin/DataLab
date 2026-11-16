@@ -113,18 +113,27 @@ def _label_with_unit(label: str, unit: str) -> str:
 class WindowExtrapolationMixin:
     # --------------------------------------------------------- Worker Control Methods --
     def _has_running_worker(self) -> bool:
-        """Check if any worker (including update download/check/verify threads) is running."""
-        controller = getattr(self, "_update_controller", None)
-        update_threads = [
-            getattr(controller, name, None) for name in ("_download_thread", "_check_thread", "_verify_thread")
-        ]
+        """Check if a calculation, fit, root solve, or LaTeX compile is running."""
         return bool(
             (self._calc_worker and self._calc_worker.isRunning())
             or (self._fit_worker and self._fit_worker.isRunning())
             or (getattr(self, "_root_worker", None) and self._root_worker.isRunning())
             or (getattr(self, "_latex_compile_worker", None) and self._latex_compile_worker.isRunning())
-            or any(thread is not None and thread.isRunning() for thread in update_threads)
         )
+
+    def _has_running_update_worker(self) -> bool:
+        """Check whether an update check, download, or verification task is running."""
+        controller = getattr(self, "_update_controller", None)
+        update_threads = [
+            getattr(controller, name, None) for name in ("_download_thread", "_check_thread", "_verify_thread")
+        ]
+        update_threads.extend(
+            task[0] for task in getattr(controller, "_check_tasks", {}).values()
+        )
+        return any(thread is not None and thread.isRunning() for thread in update_threads)
+
+    def _has_running_task(self) -> bool:
+        return self._has_running_worker() or self._has_running_update_worker()
 
     def _reapply_run_button_shortcut(self):
         """Re-apply the run button's execute shortcut.

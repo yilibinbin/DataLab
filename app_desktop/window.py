@@ -3155,22 +3155,23 @@ class ExtrapolationWindow(
             event.ignore()
             return
 
-        if self._has_running_worker():
+        if self._has_running_task():
             reply = QMessageBox.question(
                 self,
                 self._tr("确认退出", "Confirm Exit"),
                 self._tr(
-                    "有任务正在运行。确定要退出吗？\n正在运行的任务将被停止。",
-                    "A task is currently running. Are you sure you want to exit?\nThe running task will be stopped."
+                    "有任务或更新正在运行。确定要退出吗？\n运行中的计算将停止，更新任务将取消并等待。",
+                    "A task or update is running. Are you sure you want to exit?\nCalculations will stop; update tasks will be cancelled and awaited."
                 ),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No
             )
             if reply == QMessageBox.StandardButton.Yes:
-                # Stop all running workers
                 self._stop_current_worker()
+                update_controller = getattr(self, "_update_controller", None)
+                if update_controller is not None:
+                    update_controller.cancel_and_wait(2000)
 
-                # Wait a short time for workers to stop gracefully
                 max_wait_ms = 2000
                 while self._has_running_worker() and max_wait_ms > 0:
                     QApplication.processEvents()
@@ -3185,7 +3186,7 @@ class ExtrapolationWindow(
                         latex_worker.wait(100)
                     max_wait_ms -= 100
 
-                # Force terminate if still running
+                # Calculation workers retain their existing bounded shutdown behavior.
                 if self._calc_worker and self._calc_worker.isRunning():
                     self._calc_worker.terminate()
                     self._calc_worker.wait()

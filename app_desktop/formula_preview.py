@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import replace
+from io import StringIO
 from typing import Final, cast
 
 from PySide6.QtCore import QBuffer, QIODevice, Qt
@@ -34,10 +35,22 @@ from app_desktop.theme import (
     formula_preview_surface_style,
     formula_preview_text_color,
 )
+from shared.bilingual import _dual_msg, _split_dual
 
 _IDENTIFIER_RE: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _INLINE_PREVIEW_MAX_WIDTH: Final = 520
 _INLINE_PREVIEW_MAX_HEIGHT: Final = 104
+_PREVIEW_MAX_ROWS: Final = 20
+_PREVIEW_MAX_EXPRESSION_CHARS: Final = 1000
+
+
+class _FormulaRows(tuple[tuple[str, str], ...]):
+    def __new__(
+        cls, rows: Sequence[tuple[str, str]], *, truncated: bool = False,
+    ) -> _FormulaRows:
+        instance = super().__new__(cls, rows)
+        instance.truncated = truncated
+        return instance
 
 
 class FormulaPreviewLabel(QLabel):
@@ -78,7 +91,12 @@ class FormulaPreviewDialog(QDialog):
         formulas: Sequence[tuple[str, str | None]] | None = None,
     ) -> None:
         super().__init__(parent)
-        self.formulas = tuple(formulas) if formulas is not None else None
+        self.formulas, self._preview_truncated = (
+            _bounded_formula_rows(formulas) if formulas is not None else (None, False)
+        )
+        self._preview_truncated = self._preview_truncated or bool(
+            getattr(formulas, "truncated", False)
+        )
         self.expression = "\n".join(row[0] for row in self.formulas) if self.formulas is not None else expression or ""
         self.lhs = lhs
         self.render_result: RenderResult | None = None
@@ -145,6 +163,9 @@ class FormulaPreviewDialog(QDialog):
         if pixmap is not None and not pixmap.isNull():
             self.formula_surface.setPixmap(pixmap)
             self.formula_surface.setText("")
+            if self._preview_truncated:
+                self.error_label.setText(self._tr(*_split_dual(_preview_limit_message(len(self.formulas or ())))))
+                self.error_label.show()
             return
         self.formula_surface.setPixmap(QPixmap())
         self.formula_surface.setText(self.expression)
@@ -152,6 +173,9 @@ class FormulaPreviewDialog(QDialog):
             self.error_label.setText(
                 self._tr("公式渲染不可用；显示源文本。", "Formula rendering unavailable; showing source text.")
             )
+            self.error_label.show()
+        if self._preview_truncated:
+            self.error_label.setText(self._tr(*_split_dual(_preview_limit_message(len(self.formulas or ())))))
             self.error_label.show()
 
     def _copy_expression(self) -> None:
@@ -172,20 +196,71 @@ def open_formula_preview_dialog(
 
 
 def equation_preview_rows(expression: str) -> tuple[tuple[str, str], ...]:
-    lines = [line.strip() for line in expression.splitlines() if line.strip()]
-    return tuple((line, f"F_{index}" if len(lines) > 1 else "F")
-                 for index, line in enumerate(lines, start=1))
+    lines: list[str] = []
+    total_chars = 0
+    truncated = False
+    max_total_chars = _PREVIEW_MAX_ROWS * _PREVIEW_MAX_EXPRESSION_CHARS
+    for source_line in StringIO(expression):
+        line = source_line.strip()
+        if not line:
+            continue
+        if len(lines) >= _PREVIEW_MAX_ROWS:
+            truncated = True
+            break
+        available = max_total_chars - total_chars
+        if available <= 0:
+            truncated = True
+            break
+        bounded = line[: min(_PREVIEW_MAX_EXPRESSION_CHARS, available)]
+        if len(bounded) < len(line):
+            truncated = True
+        lines.append(bounded)
+        total_chars += len(bounded)
+    multiple = len(lines) > 1 or truncated
+    rows = tuple(
+        (line, f"F_{{{index}}}" if index >= 10 else f"F_{index}" if multiple else "F")
+        for index, line in enumerate(lines, start=1)
+    )
+    return _FormulaRows(rows, truncated=truncated)
+
+
+def _bounded_formula_rows(
+    formulas: Sequence[tuple[str, str | None]],
+) -> tuple[tuple[tuple[str, str | None], ...], bool]:
+    bounded: list[tuple[str, str | None]] = []
+    truncated = len(formulas) > _PREVIEW_MAX_ROWS
+    total = 0
+    for expression, lhs in formulas[:_PREVIEW_MAX_ROWS]:
+        remaining = _PREVIEW_MAX_ROWS * _PREVIEW_MAX_EXPRESSION_CHARS - total
+        if remaining <= 0:
+            truncated = True
+            break
+        value = expression[: min(_PREVIEW_MAX_EXPRESSION_CHARS, remaining)]
+        if len(value) < len(expression):
+            truncated = True
+        bounded.append((value, lhs))
+        total += len(value)
+    return tuple(bounded), truncated
+
+
+def _preview_limit_message(count: int) -> str:
+    shown = min(count, _PREVIEW_MAX_ROWS)
+    return _dual_msg(
+        f"仅预览前 {shown} 个方程",
+        f"Previewing the first {shown} equations",
+    )
 
 
 def render_formula_rows(
     formulas: Sequence[tuple[str, str | None]], *, color: str,
 ) -> RenderResult:
     """Render each row separately, then compose PNGs without parsing a multiline mathtext."""
+    bounded, _truncated = _bounded_formula_rows(formulas)
     results = [render_desktop_preview(RenderRequest(source=expression, lhs=lhs, color=color))
-               for expression, lhs in formulas]
+               for expression, lhs in bounded]
     if not results:
         return render_desktop_preview(RenderRequest(source="", color=color))
-    source = "\n".join(expression for expression, _lhs in formulas)
+    source = "\n".join(expression for expression, _lhs in bounded)
     for result in results:
         if not result.ok:
             return replace(result, source=source, fallback_text=source, png_bytes=b"")
@@ -326,11 +401,16 @@ def update_formula_preview_with_empty_text(
     if hasattr(label, "set_preview_source"):
         label.set_preview_source(expression or "", lhs)
     if isinstance(label, FormulaPreviewLabel):
-        label._preview_formulas = tuple(formulas) if formulas is not None else None
+        label._preview_formulas = formulas
     if not (expression or "").strip():
         label.setPixmap(QPixmap())
         label.setText(empty_text or "")
         return None
+    bounded_formulas = None
+    preview_truncated = bool(getattr(formulas, "truncated", False))
+    if formulas is not None:
+        bounded_formulas, rows_truncated = _bounded_formula_rows(formulas)
+        preview_truncated = preview_truncated or rows_truncated
     result = render_formula_rows(formulas, color=formula_preview_text_color()) if formulas is not None else render_desktop_preview(
         RenderRequest(
             source=(expression or "").strip(),
@@ -356,7 +436,13 @@ def update_formula_preview_with_empty_text(
         return result
 
     label.clear()
-    label.setText(expression or "")
+    fallback = expression or ""
+    if bounded_formulas is not None:
+        fallback = "\n".join(row for row, _lhs in bounded_formulas)
+        if preview_truncated:
+            zh, en = _split_dual(_preview_limit_message(len(bounded_formulas)))
+            fallback += "\n" + _translate_for_widget(label, zh, en)
+    label.setText(fallback)
     return result
 
 

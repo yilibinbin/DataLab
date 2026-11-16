@@ -5,14 +5,19 @@ from __future__ import annotations
 import platform
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from collections.abc import Callable
+import time
 
 from shared.bilingual import _dual_msg
 from shared.update_payload import sha256_file
+
+_STAGING_MARKER = ".datalab-update-stage"
+_STAGING_MARKER_CONTENT = "DataLab installer stage v1\n"
 
 
 class InstallerLaunchError(RuntimeError):
@@ -23,6 +28,59 @@ class InstallerLaunchError(RuntimeError):
 class InstallerLaunchResult:
     launched: bool
     argv: tuple[str, ...]
+
+
+def cleanup_stale_staging_dirs(
+    root: Path | None = None, *, max_age_seconds: float = 7 * 24 * 60 * 60,
+) -> None:
+    """Remove old updater staging directories owned by this user."""
+    root = root or Path(tempfile.gettempdir())
+    current_uid = getattr(os, "getuid", lambda: None)()
+    cutoff = time.time() - max(max_age_seconds, 0)
+    try:
+        entries = root.iterdir()
+    except OSError:
+        return
+    for entry in entries:
+        if not entry.name.startswith("datalab-update-") or entry.is_symlink():
+            continue
+        try:
+            info = entry.stat(follow_symlinks=False)
+            if (
+                not stat.S_ISDIR(info.st_mode)
+                or stat.S_IMODE(info.st_mode) != 0o700
+                or info.st_mtime >= cutoff
+            ):
+                continue
+            if current_uid is None or info.st_uid != current_uid:
+                continue
+            marker = entry / _STAGING_MARKER
+            try:
+                marker_info = marker.lstat()
+            except FileNotFoundError:
+                staged_files = list(entry.iterdir())
+                if len(staged_files) != 1:
+                    continue
+                staged = staged_files[0]
+                staged_info = staged.stat(follow_symlinks=False)
+                if (
+                    staged.is_symlink()
+                    or not stat.S_ISREG(staged_info.st_mode)
+                    or staged_info.st_uid != current_uid
+                    or not staged.name.startswith("DataLab")
+                    or staged.suffix.lower() not in {".exe", ".pkg"}
+                ):
+                    continue
+            else:
+                if not stat.S_ISREG(marker_info.st_mode) or marker_info.st_uid != current_uid:
+                    continue
+                if marker_info.st_size != len(_STAGING_MARKER_CONTENT):
+                    continue
+                if marker.read_text(encoding="utf-8") != _STAGING_MARKER_CONTENT:
+                    continue
+            shutil.rmtree(entry)
+        except OSError:
+            continue
 
 
 def _verify(path: Path, expected_sha256: str, expected_size: int) -> None:
@@ -41,13 +99,16 @@ def _verify(path: Path, expected_sha256: str, expected_size: int) -> None:
 def _stage_verified(path: Path, expected_sha256: str, expected_size: int) -> Path:
     _verify(path, expected_sha256, expected_size)
     stage_dir = Path(tempfile.mkdtemp(prefix="datalab-update-"))
-    stage_dir.chmod(0o700)
     staged = stage_dir / path.name
     digest_size = 0
     import hashlib
 
     digest = hashlib.sha256()
     try:
+        stage_dir.chmod(0o700)
+        marker = stage_dir / _STAGING_MARKER
+        marker.write_text(_STAGING_MARKER_CONTENT, encoding="utf-8")
+        marker.chmod(0o600)
         with path.open("rb") as source, staged.open("wb") as target:
             while chunk := source.read(1024 * 1024):
                 target.write(chunk)
@@ -92,16 +153,20 @@ def launch_installer(
     before_launch: Callable[[Path], None] | None = None,
 ) -> InstallerLaunchResult:
     staged = _stage_verified(path, expected_sha256, expected_size)
-    if before_launch is not None:
-        before_launch(staged)
-    _verify(staged, expected_sha256, expected_size)
-    if platform_key == "macos":
-        _verify_macos_signature(staged)
-    argv = _argv(staged, platform_key)
     try:
+        if before_launch is not None:
+            before_launch(staged)
+        _verify(staged, expected_sha256, expected_size)
+        if platform_key == "macos":
+            _verify_macos_signature(staged)
+        argv = _argv(staged, platform_key)
         subprocess.Popen(argv)  # noqa: S603
     except OSError as exc:
+        shutil.rmtree(staged.parent, ignore_errors=True)
         raise InstallerLaunchError(_dual_msg(f"无法启动安装器：{exc}", f"failed to launch installer: {exc}")) from exc
+    except Exception:
+        shutil.rmtree(staged.parent, ignore_errors=True)
+        raise
     return InstallerLaunchResult(launched=True, argv=tuple(argv))
 
 

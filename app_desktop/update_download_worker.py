@@ -20,6 +20,7 @@ class UpdateDownloadWorker(QObject):
     progress = Signal(object)
     finished = Signal(Path)
     failed = Signal(str)
+    cancelled = Signal()
 
     def __init__(
         self,
@@ -34,6 +35,9 @@ class UpdateDownloadWorker(QObject):
     def cancel(self) -> None:
         self._cancel_event.set()
 
+    def is_cancelled(self) -> bool:
+        return self._cancel_event.is_set()
+
     @Slot()
     def run(self) -> None:
         try:
@@ -44,7 +48,13 @@ class UpdateDownloadWorker(QObject):
                 kwargs["cancel_check"] = self._cancel_event.is_set
             path = self._downloader(self._asset, **kwargs) if kwargs else self._downloader(self._asset)
         except Exception as exc:  # noqa: BLE001 - surface injected downloader errors to UI
+            if self._cancel_event.is_set():
+                self.cancelled.emit()
+                return
             self.failed.emit(str(exc) or type(exc).__name__)
+            return
+        if self._cancel_event.is_set():
+            self.cancelled.emit()
             return
         self.finished.emit(path)
 

@@ -247,7 +247,7 @@ def open_root_formula_preview(owner: Any) -> None:
     rows = equation_preview_rows(owner.root_equations_edit.toPlainText())
     if not rows:
         open_formula_preview_dialog(owner, "", "F")
-    elif len(rows) == 1:
+    elif len(rows) == 1 and not getattr(rows, "truncated", False):
         open_formula_preview_dialog(owner, *rows[0])
     else:
         open_formula_preview_dialog(owner, formulas=rows)

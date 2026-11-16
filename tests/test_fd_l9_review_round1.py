@@ -66,7 +66,7 @@ def test_blocked_read_cancel_is_observed_within_one_poll_and_cleans_part(monkeyp
     with pytest.raises(UpdatePayloadError, match="cancelled"):
         update_payload.download_and_verify_installer(asset(), cancel_check=cancel.is_set)
     assert time.monotonic() - started < 1.5
-    assert 0 < timeouts[0] <= 1.0
+    assert timeouts == [update_payload.DEFAULT_DOWNLOAD_TIMEOUT]
     assert not (tmp_path / "DataLab.pkg.part").exists()
 
 
