@@ -7,12 +7,17 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import venv
 import zipfile
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+TOP_LEVEL_PACKAGES = (
+    "datalab_core", "app_web", "app_desktop", "cli", "shared", "fitting",
+    "extrapolation_methods", "root_solving", "datalab_latex",
+)
 
 
 def _run(command: list[str], *, cwd: Path, env: dict[str, str]) -> None:
@@ -38,6 +43,9 @@ def main() -> int:
         wheel_version = wheel.name.split("-", 2)[1]
         with zipfile.ZipFile(wheel) as archive:
             members = set(archive.namelist())
+        for package in TOP_LEVEL_PACKAGES:
+            if not any(member.startswith(f"{package}/") for member in members):
+                raise RuntimeError(f"wheel is missing package: {package}")
         required = {
             "datalab_core/__init__.py",
             "app_web/templates/index.html",
@@ -54,9 +62,24 @@ def main() -> int:
         print(f"wheel members checked: {len(required)} required files present", flush=True)
 
         venv_dir = work / "venv"
-        venv.EnvBuilder(with_pip=True, system_site_packages=True).create(venv_dir)
-        venv_python = venv_dir / "bin" / "python"
-        _run([str(venv_python), "-m", "pip", "install", "--no-deps", str(wheel)], cwd=work, env=base_env)
+        venv.EnvBuilder(with_pip=True, system_site_packages=False).create(venv_dir)
+        scripts_dir = "Scripts" if os.name == "nt" else "bin"
+        python_name = "python.exe" if os.name == "nt" else "python"
+        venv_python = venv_dir / scripts_dir / python_name
+        project_metadata = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        project = project_metadata["project"]
+        runtime_requirements = list(project["dependencies"])
+        runtime_requirements.extend(
+            requirement
+            for name in ("desktop", "web")
+            for requirement in project["optional-dependencies"][name]
+        )
+        _run([str(venv_python), "-m", "pip", "install", *runtime_requirements], cwd=work, env=base_env)
+        _run(
+            [str(venv_python), "-m", "pip", "install", "--force-reinstall", "--no-deps", str(wheel)],
+            cwd=work,
+            env=base_env,
+        )
 
         csv = work / "data.csv"
         csv.write_text("x,y\n1,2\n2,4\n3,6\n4,8\n5,10\n", encoding="utf-8")
@@ -85,8 +108,13 @@ def main() -> int:
             from desktop_doc_loader import load_desktop_doc, load_desktop_manifest
             from pathlib import Path
             import sys
+            import sysconfig
 
-            assert datalab_core.__file__
+            packages = ('datalab_core', 'app_web', 'app_desktop', 'cli', 'shared', 'fitting', 'extrapolation_methods', 'root_solving', 'datalab_latex')
+            site_packages = Path(sysconfig.get_paths()['purelib']).resolve()
+            for package in packages:
+                module = __import__(package)
+                assert Path(module.__file__).resolve().is_relative_to(site_packages), (package, module.__file__)
             docs_root = Path(sys.prefix) / 'share' / 'datalab' / 'docs'
             assert (docs_root / 'web' / 'index.en.md').is_file()
             assert (docs_root / 'desktop' / 'manifest.json').is_file()
@@ -103,8 +131,10 @@ def main() -> int:
         )
         web_env = dict(base_env, DATALAB_DEBUG="1", DATALAB_WEB_SECRET="wheel-smoke-secret")
         _run([str(venv_python), "-c", smoke_code], cwd=work, env=web_env)
-        _run([str(venv_dir / "bin" / "datalab"), "--help"], cwd=work, env=base_env)
-        _run([str(venv_dir / "bin" / "datalab"), "batch", str(config)], cwd=work, env=base_env)
+        datalab_name = "datalab.exe" if os.name == "nt" else "datalab"
+        datalab_exe = venv_dir / scripts_dir / datalab_name
+        _run([str(datalab_exe), "--help"], cwd=work, env=base_env)
+        _run([str(datalab_exe), "batch", str(config)], cwd=work, env=base_env)
         if not (output_dir / "smoke-fit.json").is_file():
             raise RuntimeError("CLI smoke job did not produce smoke-fit.json")
         # Keep the caller's Matplotlib cache: a fresh MPLCONFIGDIR forces a system

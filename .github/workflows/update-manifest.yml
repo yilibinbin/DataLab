@@ -60,6 +60,24 @@ jobs:
           $signature = Get-AuthenticodeSignature -FilePath (Join-Path $env:RUNNER_TEMP $env:ASSET_PATTERN)
           if ($signature.Status -ne 'Valid') { throw "Authenticode signature status is $($signature.Status)" }
 
+      - name: Record verified SHA-256
+        shell: bash
+        env:
+          ASSET_PATTERN: ${{ matrix.pattern }}
+        run: |
+          set -euo pipefail
+          # Record "<hash>  <bare file name>" so the generate job can check its own copy.
+          # Python's hashlib works on both the macOS and Windows runners.
+          python3 -c 'import hashlib, pathlib, sys; p = pathlib.Path(sys.argv[1]); print(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}")' \
+            "$RUNNER_TEMP/$ASSET_PATTERN" > "$RUNNER_TEMP/$ASSET_PATTERN.sha256"
+
+      - name: Upload verified SHA-256
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-sha-${{ matrix.platform }}
+          path: ${{ runner.temp }}/${{ matrix.pattern }}.sha256
+          if-no-files-found: error
+
   generate:
     needs: verify-platform-signatures
     runs-on: ubuntu-latest
@@ -98,6 +116,21 @@ jobs:
             --json body,publishedAt > release-metadata.json
           jq -r .body release-metadata.json > release-notes.md
           jq -r .publishedAt release-metadata.json > release-published-at.txt
+
+      - name: Download verified hashes
+        uses: actions/download-artifact@v4
+        with:
+          pattern: verified-sha-*
+          path: verified-sha
+          merge-multiple: true
+
+      - name: Verify downloaded assets match signed files
+        run: |
+          set -euo pipefail
+          # Hash files name the bare asset; check the copies this job downloaded into dist/.
+          cd dist
+          sha256sum -c "../verified-sha/DataLab-${{ inputs.version }}-macOS.pkg.sha256"
+          sha256sum -c "../verified-sha/DataLab-${{ inputs.version }}-Windows-x64.exe.sha256"
 
       - name: Generate and verify updates.json
         env:
