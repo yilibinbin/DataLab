@@ -305,3 +305,12 @@ L6a-2…5 ✅。
   - CodeRabbit：整分支一次运行退出 0、`review_completed`，但 0 条发现、无 `unreviewedFileCount`、本地无存储结果、用量未变 → **判为无效覆盖**；单目录诊断（app_web/blueprints）即有 6 条。改为 14 个目录逐个审查（全部 `review_completed`，共 76 条）。按目录审查的副作用：大量“接口缺定义/导入失败”类条目系只见本目录所致，逐条驳回（全量 5203 测试通过，定义存在）。
   - 分诊（`final-review/r1-triage.md`）：34 个阻断项（B1–B34，均对照源码核实，其中 Chromium 实测 `document.write` 重复声明、端到端复现 Web 拟合 LaTeX 截断、实测 `int(Decimal('1e1000000'))` 超时、实测 `security -p installer` rc=2、实测 CLI 读成 `1000e-400`），记入台账若干 Minor，驳回 12 条。
   - 修复第 1 轮（审查步骤 3 的第 1 轮）：6 个并行 Codex 任务，独立 worktree，均基于 e628846：webfront `task-mwjm1e43-phqrgo`、webback `task-mwjm1edo-u62l1y`、corefit `task-mwjm1enc-si54ye`、corestat `task-mwjm1exc-pc1seq`、desktop `task-mwjm1fa6-coy0vu`（gpt-6.1-sol high）、pkg `task-mwjm1g1g-h4ffyo`（gpt-6.1-sol medium；标准档 gpt-6.1-terra 两次 503 不可用）。
+- **修复第 1 轮验收**（协调者，原始环境）：
+  - pkg 69d555f：协调者另改两处（公证后不再对无票据的 .app 做执行评估；清单哈希交接原实现路径不匹配且 macOS 无 `sha256sum` → 改为 hashlib 记录裸文件名、在 `dist/` 内校验，本机模拟一致 OK / 篡改失败）；wheel 冒烟（隔离 venv、逐包校验安装位置）通过；44 + 6 passed。
+  - corefit 3bd74d4：验收 2105 passed / 0 failed；隐式残差权重以显式模型闭式解（1/56）为参照。
+  - webback 1ebe4a2：验收 2400 passed / 0 failed；实现者未留 RED 证据的项由协调者在 e628846 临时 worktree 补做：24 项失败、1 项（Bootstrap 巨大次数）卡死，失败原因均对应真实缺陷。
+  - webfront a076c85：验收 535 passed；Chromium 端到端（本机开发服务器）流式替换后控制台 0 错误、方法切换与重新加载一致。
+  - corestat 49df97d + 76446af：验收 2752 passed / 1 failed → 系统调试：74 文件串行稳定复现；插桩显示测试替身 handler 3 s 安全截止先到、GUI 线程被前序测试拖慢约 5 s → 截止改 60 s（仅测试）→ 同序列 1289 passed。第 8 项 Anderson 回归有 main 对照证据。L3 幂律定义域错误改为逐行跳过（行为变更）。
+  - desktop d7f2a8b：验收 2402 passed / 0 failed。
+  - 依次合并到集成分支（无冲突）：a881dbf、2c93149、fb3e1a3、d6ac7a2、686112f、cc07d4f。
+- **复审 r1**（覆盖 `e628846..cc07d4f`，修复 diff 63 文件 +2869/−351）：两席探活均 OK；Codex 与 Antigravity 同一提示（附分诊清单，逐条核对 B1–B34 是否关闭 + 新缺陷）；CodeRabbit CLI `--base-commit e628846`。
