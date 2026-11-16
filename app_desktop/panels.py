@@ -1727,6 +1727,7 @@ def _load_text_into_table(self, text: str):
     if max_cols == 0:
         return
 
+    before = _manual_table_snapshot(self)
     model = table.model()
     previous_table_blocked = table.blockSignals(True)
     previous_model_blocked = model.blockSignals(True)
@@ -1762,7 +1763,8 @@ def _load_text_into_table(self, text: str):
         model.blockSignals(previous_model_blocked)
         table.blockSignals(previous_table_blocked)
     _update_data_summary(self)
-    _mark_manual_table_dirty(self)
+    if _manual_table_snapshot(self) != before:
+        _mark_manual_table_dirty(self)
 
 
 def _update_data_summary(self):

@@ -19,7 +19,10 @@ from app_desktop.update_dialogs import (
 from shared.bilingual import _dual_msg, _split_dual
 from app_desktop.update_download_worker import _accepts_keyword
 from app_desktop.update_task_thread import UpdateTaskThread
-from app_desktop.update_installer import launch_installer as launch_platform_installer
+from app_desktop.update_installer import (
+    cleanup_stale_staging_dirs,
+    launch_installer as launch_platform_installer,
+)
 from shared.update_checker import (
     RELEASES_URL,
     ReleaseInfo,
@@ -109,6 +112,7 @@ class UpdateController:
     _download_partial: Path | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
+        cleanup_stale_staging_dirs()
         if self.preferences is None:
             self.preferences = UpdatePreferences()
         if self.launch_installer is None:
@@ -167,6 +171,8 @@ class UpdateController:
                 )
             if not manual:
                 self._preferences.mark_checked(self.now())
+                if result.status == "unavailable":
+                    logger.warning("Automatic update check failed: %s", result.error)
             self._handle_result(result, manual=manual)
         finally:
             if self.state not in {UpdateState.DOWNLOADING, UpdateState.LAUNCHING}:
@@ -174,7 +180,6 @@ class UpdateController:
 
     def _start_check_worker(self, manual: bool) -> None:
         from PySide6.QtCore import QObject, QTimer, Signal, Slot
-        from PySide6.QtWidgets import QProgressDialog
         from shiboken6 import isValid
 
         controller = self
@@ -231,7 +236,7 @@ class UpdateController:
         class CheckBridge(QObject):
             @Slot()
             def timed_out(self) -> None:
-                if controller._closing or generation != controller._check_generation or not isValid(progress):
+                if controller._closing or generation != controller._check_generation:
                     return
                 if deadline is not None:
                     remaining = deadline - time.monotonic()
@@ -240,20 +245,28 @@ class UpdateController:
                         return
                 controller._check_generation += 1
                 worker.cancel()
-                progress.close()
+                if progress is not None and isValid(progress):
+                    progress.close()
                 controller.state = UpdateState.IDLE
-                controller.window.warning(
-                    build_update_titles(controller._lang()).check_failed, timeout_message
-                )
+                if manual:
+                    controller.window.warning(
+                        build_update_titles(controller._lang()).check_failed, timeout_message
+                    )
+                else:
+                    controller._preferences.mark_checked(controller.now())
+                    logger.warning("Automatic update check timed out")
 
             @Slot(object, object, str)
             def completed(self, result: UpdateCheckResult, payload: UpdatePayload | None, error: str) -> None:
-                if controller._closing or generation != controller._check_generation or not isValid(progress):
+                if controller._closing or generation != controller._check_generation:
                     return
                 timer.stop()
-                progress.close()
+                if progress is not None and isValid(progress):
+                    progress.close()
                 if not manual:
                     controller._preferences.mark_checked(controller.now())
+                    if error or result.status == "unavailable":
+                        logger.warning("Automatic update check failed: %s", error or result.error)
                 if error:
                     if manual and result.release is not None:
                         titles = build_update_titles(controller._lang())
@@ -279,18 +292,22 @@ class UpdateController:
                 if controller._check_thread is thread:
                     controller._clear_check_refs()
                 timer.deleteLater()
-                if not controller._closing and isValid(progress):
+                if not controller._closing and progress is not None and isValid(progress):
                     progress.deleteLater()
                 self.deleteLater()
 
-        progress = QProgressDialog(
-            "Checking for updates…" if self._lang() == "en" else "正在检查更新…",
-            "", 0, 0, self.window if hasattr(self.window, "isVisible") else None,
-        )
-        progress.setCancelButton(None)
-        progress.setWindowTitle("Update" if self._lang() == "en" else "更新")
-        progress.setMinimumDuration(0)
-        progress.show()
+        progress = None
+        if manual:
+            from PySide6.QtWidgets import QProgressDialog
+
+            progress = QProgressDialog(
+                "Checking for updates…" if self._lang() == "en" else "正在检查更新…",
+                "", 0, 0, self.window if hasattr(self.window, "isVisible") else None,
+            )
+            progress.setCancelButton(None)
+            progress.setWindowTitle("Update" if self._lang() == "en" else "更新")
+            progress.setMinimumDuration(0)
+            progress.show()
         worker = CheckWorker()
         thread = UpdateTaskThread(worker.run)
         bridge = CheckBridge()
@@ -438,6 +455,7 @@ class UpdateController:
                 super().__init__()
                 self.path: Path | None = None
                 self.error: str | None = None
+                self.was_cancelled = False
 
             @Slot(Path)
             def finished(self, path: Path) -> None:
@@ -448,9 +466,19 @@ class UpdateController:
                 self.error = error
 
             @Slot()
+            def cancelled(self) -> None:
+                self.was_cancelled = True
+
+            @Slot()
             def thread_finished(self) -> None:
                 if controller._closing:
                     controller._release_download_lock()
+                    return
+                if self.was_cancelled:
+                    controller._download_cancelled()
+                    return
+                if worker.is_cancelled():
+                    controller._download_cancelled()
                     return
                 if self.error is not None:
                     controller._download_failed(self.error)
@@ -475,6 +503,7 @@ class UpdateController:
         dialog.cancel_clicked.connect(worker.cancel)
         worker.finished.connect(bridge.finished)
         worker.failed.connect(bridge.failed)
+        worker.cancelled.connect(bridge.cancelled)
         thread.finished.connect(bridge.thread_finished)
         thread.finished.connect(worker.deleteLater)
         thread.finished.connect(thread.deleteLater)
@@ -596,6 +625,17 @@ class UpdateController:
             build_update_titles(self._lang()).update_failed,
             self._update_failed_message(error),
         )
+
+    def _download_cancelled(self) -> None:
+        self._close_download_dialog()
+        self._release_download_lock()
+        if self._download_partial is not None:
+            try:
+                self._download_partial.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Unable to remove cancelled update partial", exc_info=True)
+            self._download_partial = None
+        self.state = UpdateState.IDLE
 
     def _cache_launch_result(self, path: Path, payload: UpdatePayload) -> bool:
         self._preferences.cache_release_notes(

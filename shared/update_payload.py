@@ -237,8 +237,11 @@ class _PollingHTTPResponse(http.client.HTTPResponse):
         self._reader = _PollingSocketReader(sock, self.fp)
         self.fp = io.BufferedReader(self._reader)
 
-    def set_poll_callback(self, callback: Callable[[], None]) -> None:
+    def set_poll_callback(self, callback: Callable[[], None], read_timeout: float = 1.0) -> None:
         self._reader.poll = callback
+        settimeout = getattr(self._reader._sock, "settimeout", None)
+        if callable(settimeout):
+            settimeout(read_timeout)
 
 
 class _PollingHTTPSConnection(http.client.HTTPSConnection):
@@ -427,23 +430,28 @@ def download_and_verify_installer(
     read_timeout = min(
         value for value in (1.0, timeout, stall_timeout, total_timeout) if value > 0
     )
+    started_at = time.monotonic()
+    last_progress_at = started_at
+    if total_timeout > 0:
+        remaining_total = max(total_timeout - (time.monotonic() - started_at), 0.001)
+        connect_timeout = min(timeout, remaining_total) if timeout > 0 else remaining_total
+    else:
+        connect_timeout = timeout
+
+    def poll() -> None:
+        if cancel_check is not None and cancel_check():
+            raise UpdatePayloadError("下载已取消 / Download cancelled")
+        now = time.monotonic()
+        if total_timeout > 0 and now - started_at > total_timeout:
+            raise UpdatePayloadError("下载超过总时限 / Download timed out")
+        if stall_timeout > 0 and now - last_progress_at > stall_timeout:
+            raise UpdatePayloadError("下载停滞 / Download stalled")
 
     try:
         bytes_written = 0
-        started_at = time.monotonic()
-        last_progress_at = started_at
-        def poll() -> None:
-            if cancel_check is not None and cancel_check():
-                raise UpdatePayloadError("下载已取消 / Download cancelled")
-            now = time.monotonic()
-            if total_timeout > 0 and now - started_at > total_timeout:
-                raise UpdatePayloadError("下载超过总时限 / Download timed out")
-            if stall_timeout > 0 and now - last_progress_at > stall_timeout:
-                raise UpdatePayloadError("下载停滞 / Download stalled")
-
-        with _urlopen(request, read_timeout) as response:
+        with _urlopen(request, connect_timeout) as response:
             if isinstance(response, _PollingHTTPResponse):
-                response.set_poll_callback(poll)
+                response.set_poll_callback(poll, read_timeout)
             if cancel_check is not None and cancel_check():
                 raise UpdatePayloadError("下载已取消 / Download cancelled")
             with partial.open("wb") as file:
