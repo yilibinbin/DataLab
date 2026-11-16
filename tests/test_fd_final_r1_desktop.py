@@ -323,7 +323,7 @@ def test_cleanup_preserves_unrelated_private_directory_with_reserved_prefix(
     assert (unrelated / "notes.txt").read_text(encoding="utf-8") == "keep"
 
 
-def test_cleanup_recovers_legacy_app_staging_directory(
+def test_cleanup_preserves_unmarked_legacy_app_staging_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app_desktop import update_installer
@@ -337,7 +337,8 @@ def test_cleanup_recovers_legacy_app_staging_directory(
 
     update_installer.cleanup_stale_staging_dirs(tmp_path, max_age_seconds=24 * 60 * 60)
 
-    assert not stale.exists()
+    assert stale.is_dir()
+    assert (stale / "DataLab.pkg").read_bytes() == b"old installer"
 
 
 def test_controller_startup_runs_staging_recovery(

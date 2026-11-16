@@ -16,7 +16,11 @@ from PySide6.QtWidgets import (
 )
 
 from app_desktop.detected_rows_table import DetectedRowsTable
-from app_desktop.formula_preview import equation_preview_rows, open_formula_preview_dialog
+from app_desktop.formula_preview import (
+    equation_preview_rows,
+    open_formula_preview_dialog,
+    preview_editor_text,
+)
 from app_desktop.schema_widgets import make_editor_header
 from app_desktop.ui_schema_binder import bind_choices, bind_field
 from app_desktop.ui_schema_runtime import register_schema_text_refresh
@@ -244,7 +248,7 @@ def build_root_solving_mode_view(owner: Any) -> QGroupBox:
 
 
 def open_root_formula_preview(owner: Any) -> None:
-    rows = equation_preview_rows(owner.root_equations_edit.toPlainText())
+    rows = equation_preview_rows(preview_editor_text(owner.root_equations_edit))
     if not rows:
         open_formula_preview_dialog(owner, "", "F")
     elif len(rows) == 1 and not getattr(rows, "truncated", False):

@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from app_desktop.constants_editor import ConstantsEditor
-from app_desktop.formula_preview import open_formula_preview_dialog
+from app_desktop.formula_preview import open_formula_preview_dialog, preview_editor_text
 from app_desktop.theme import (
     CARD_MARGIN_H,
     CARD_MARGIN_V,
@@ -53,10 +53,7 @@ def get_table_style() -> str:
 
 
 def open_formula_preview(owner: Any, edit_widget: Any, lhs: Any = None) -> None:
-    if hasattr(edit_widget, "toPlainText"):
-        text = edit_widget.toPlainText().strip()
-    else:
-        text = edit_widget.text().strip()
+    text = preview_editor_text(edit_widget).strip()
     left_hand_side = lhs() if callable(lhs) else lhs
     open_formula_preview_dialog(owner, text, left_hand_side)
 

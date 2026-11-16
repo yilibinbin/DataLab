@@ -9,7 +9,7 @@ from io import StringIO
 from typing import Final, cast
 
 from PySide6.QtCore import QBuffer, QIODevice, Qt
-from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtGui import QPainter, QPixmap, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -198,9 +198,10 @@ def open_formula_preview_dialog(
 def equation_preview_rows(expression: str) -> tuple[tuple[str, str], ...]:
     lines: list[str] = []
     total_chars = 0
-    truncated = False
     max_total_chars = _PREVIEW_MAX_ROWS * _PREVIEW_MAX_EXPRESSION_CHARS
-    for source_line in StringIO(expression):
+    source = expression[:max_total_chars]
+    truncated = len(source) < len(expression)
+    for source_line in StringIO(source):
         line = source_line.strip()
         if not line:
             continue
@@ -222,6 +223,26 @@ def equation_preview_rows(expression: str) -> tuple[tuple[str, str], ...]:
         for index, line in enumerate(lines, start=1)
     )
     return _FormulaRows(rows, truncated=truncated)
+
+
+def preview_editor_text(editor: QWidget) -> str:
+    """Read only the bounded prefix needed by formula previews."""
+    max_chars = _PREVIEW_MAX_ROWS * _PREVIEW_MAX_EXPRESSION_CHARS + 1
+    document_getter = getattr(editor, "document", None)
+    if callable(document_getter):
+        cursor = QTextCursor(document_getter())
+        cursor.setPosition(0)
+        cursor.movePosition(
+            QTextCursor.MoveOperation.NextCharacter,
+            QTextCursor.MoveMode.KeepAnchor,
+            max_chars,
+        )
+        return cursor.selectedText().replace("\u2029", "\n")
+    to_plain_text = getattr(editor, "toPlainText", None)
+    if callable(to_plain_text):
+        return str(to_plain_text())[:max_chars]
+    text = getattr(editor, "text", None)
+    return str(text())[:max_chars] if callable(text) else ""
 
 
 def _bounded_formula_rows(
@@ -331,7 +352,7 @@ def configure_formula_preview_label(label: QLabel, *, constrain_size: bool = Fal
     label.setMaximumWidth(_INLINE_PREVIEW_MAX_WIDTH + 24)
     label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
     label.setCursor(Qt.CursorShape.PointingHandCursor)
-    label.setToolTip("Click to enlarge formula")
+    label.setToolTip(_translate_for_widget(label, "点击放大公式", "Click to enlarge formula"))
     label.setStyleSheet(formula_inline_preview_style())
 
 
@@ -433,6 +454,11 @@ def update_formula_preview_with_empty_text(
             )
         label.setPixmap(pixmap)
         label.setText("")
+        if preview_truncated:
+            tooltip_message = _preview_limit_message(len(bounded_formulas or ()))
+            label.setToolTip(_translate_for_widget(label, *_split_dual(tooltip_message)))
+        else:
+            label.setToolTip(_translate_for_widget(label, "点击放大公式", "Click to enlarge formula"))
         return result
 
     label.clear()

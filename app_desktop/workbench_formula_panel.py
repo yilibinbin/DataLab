@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from app_desktop.formula_preview import (
     FormulaPreviewLabel,
     equation_preview_rows,
+    preview_editor_text,
     update_formula_preview_with_empty_text,
 )
 from formula_help import get_function_tooltip
@@ -450,7 +451,7 @@ def refresh_formula_workspace_panel(owner: Any) -> None:
     if actions_stack is not None:
         _reserve_formula_actions_width(owner, actions_stack.currentWidget())
     _set_formula_description(owner, mount)
-    text = editor.toPlainText().strip() if hasattr(editor, "toPlainText") else editor.text().strip()
+    text = preview_editor_text(editor).strip()
     result = update_formula_preview_with_empty_text(
         label,
         text,

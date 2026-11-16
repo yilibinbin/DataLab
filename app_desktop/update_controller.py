@@ -628,13 +628,13 @@ class UpdateController:
 
     def _download_cancelled(self) -> None:
         self._close_download_dialog()
-        self._release_download_lock()
         if self._download_partial is not None:
             try:
                 self._download_partial.unlink(missing_ok=True)
             except OSError:
                 logger.warning("Unable to remove cancelled update partial", exc_info=True)
             self._download_partial = None
+        self._release_download_lock()
         self.state = UpdateState.IDLE
 
     def _cache_launch_result(self, path: Path, payload: UpdatePayload) -> bool:
