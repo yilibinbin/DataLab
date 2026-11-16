@@ -69,10 +69,12 @@ def test_engine_reports_domain_error_instead_of_leaking(x_values: list[Any], exp
         mp_precision=30,
     )
 
-    with pytest.raises(ValueError) as exc_info:
-        process_extrapolation_rows(["A", "B", "C"], [_ENERGIES], options=options)
+    rows, results = process_extrapolation_rows(["A", "B", "C"], [_ENERGIES], options=options)
 
-    _assert_bilingual_value_error(exc_info.value, "x1")
+    assert rows == []
+    assert results == []
+    assert len(options.warnings) == 1
+    _assert_bilingual_value_error(ValueError(options.warnings[0]), "x1")
 
 
 @pytest.mark.parametrize(("x_values", "exponent"), [(["0", "1", "2"], "2"), (["-1", "2", "3"], "0.5")])
@@ -91,11 +93,11 @@ def test_core_request_fails_with_bilingual_domain_message(x_values: list[str], e
 
     envelope = create_core_session_service().submit(request)
 
-    assert envelope.status is ResultStatus.FAILED
-    message = str(envelope.payload.get("message"))
-    assert " / " in message
-    assert "x1" in message
-    assert "mpc" not in message
+    assert envelope.status is ResultStatus.SUCCEEDED
+    assert envelope.payload["results"] == []
+    assert len(envelope.warnings) == 1
+    _assert_bilingual_value_error(ValueError(envelope.warnings[0]), "x1")
+    assert "mpc" not in envelope.warnings[0]
 
 
 def test_valid_solved_exponent_result_is_unchanged() -> None:

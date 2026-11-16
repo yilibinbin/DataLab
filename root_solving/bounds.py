@@ -31,12 +31,15 @@ def validate_candidate_bounds(
                 continue
             numeric = mp.mpc(value)
             inside = numeric.imag == 0
+            lower = _finite_bound(unknown.lower, "lower bound") if unknown.lower else None
+            upper = _finite_bound(unknown.upper, "upper bound") if unknown.upper else None
+            interval_width = abs(upper - lower) if lower is not None and upper is not None else mp.mpf("0")
             if inside and unknown.lower:
-                lower = _finite_bound(unknown.lower, "lower bound")
-                inside = numeric.real >= lower - _bound_slack(lower)
+                assert lower is not None
+                inside = numeric.real >= lower - _bound_slack(lower, interval_width)
             if inside and unknown.upper:
-                upper = _finite_bound(unknown.upper, "upper bound")
-                inside = numeric.real <= upper + _bound_slack(upper)
+                assert upper is not None
+                inside = numeric.real <= upper + _bound_slack(upper, interval_width)
             if not inside:
                 digits = max(1, min(int(precision), 20))
                 value_text = mp.nstr(numeric if numeric.imag else numeric.real, digits)
@@ -63,8 +66,11 @@ def brackets_sign_change(function: Callable[[mp.mpf], mp.mpf], lower: mp.mpf, up
     return bool(f_lower * f_upper <= 0)
 
 
-def _bound_slack(bound: mp.mpf) -> mp.mpf:
-    return mp.eps * 2**10 * max(mp.mpf("1"), abs(bound))
+def _bound_slack(bound: mp.mpf, interval_width: mp.mpf) -> mp.mpf:
+    scale = max(abs(bound), abs(interval_width))
+    if scale == 0:
+        scale = mp.eps
+    return mp.eps * 2**10 * scale
 
 
 def _finite_bound(value: str, label: str) -> mp.mpf:

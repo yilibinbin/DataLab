@@ -20,6 +20,7 @@ from .statistics_matrix import MATRIX_WORKFLOW_MODE
 from .statistics_time_series import TIME_SERIES_WORKFLOW_MODE
 from .statistics_table_input import (
     statistics_column_values,
+    validate_selected_statistics_columns,
     validate_statistics_columns,
     statistics_time_series_parse_numeric_token,
 )
@@ -163,6 +164,10 @@ def build_grouped_statistics_request(*, headers: Sequence[str], rows: Sequence[S
     columns = validate_statistics_columns(value_columns, normalized_headers)
     if not options.group_column:
         raise ValueError(_dual_msg("必须提供分组列。", "Group column must be provided."))
+    validate_selected_statistics_columns(
+        normalized_headers,
+        tuple(column for column in (options.group_column, options.sigma_column or "") if column),
+    )
     inputs: dict[str, object] = {"workflow_mode": GROUPED_WORKFLOW_MODE, "headers": normalized_headers, "rows": normalized_rows, "group_column": options.group_column, "value_columns": columns, "sigma_column": options.sigma_column or None, "stats_mode": options.stats_mode, "use_sample": options.use_sample, "use_weighted_variance": options.use_weighted_variance, "trim_fraction": options.trim_fraction, "source_row_ids": source_row_ids}
     if units is not None:
         inputs["units"] = units
@@ -198,6 +203,10 @@ def build_hypothesis_statistics_request(*, headers: Sequence[str], rows: Sequenc
 def build_time_series_statistics_requests(*, headers: Sequence[str], rows: Sequence[Sequence[Any]], value_columns: Sequence[str] | str, options: TimeSeriesStatisticsOptions, precision_digits: int | None = None, uncertainty_digits: int | None = None, units: Mapping[str, object] | None = None, lang: str = "zh", request_id_prefix: str = "statistics-time-series") -> StatisticsWorkflowRequestPlan:
     normalized_headers, normalized_rows, source_row_ids = _rows_and_headers(headers, rows)
     columns = validate_statistics_columns(value_columns, normalized_headers)
+    validate_selected_statistics_columns(
+        normalized_headers,
+        (*columns, options.time_column, *options.sigma_columns),
+    )
     header_index = {header: index for index, header in enumerate(normalized_headers)}
     if options.time_column and options.time_column not in header_index:
         raise ValueError(_dual_msg(f"找不到时间/索引列：{options.time_column}。", f"Time/index column not found: {options.time_column}."))

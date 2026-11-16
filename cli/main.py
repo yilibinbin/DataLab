@@ -14,7 +14,6 @@ import argparse
 import json
 import logging
 import os
-import re
 import traceback
 import uuid
 from pathlib import Path
@@ -58,41 +57,6 @@ def _configure_logging(verbose: bool) -> None:
     )
 
 
-_PLAIN_DECIMAL_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
-_EXPONENT_SUFFIX_RE = re.compile(r"[eE][+-]?\d+$")
-_DOT_GROUPED_INTEGER_RE = re.compile(r"[+-]?\d{1,3}(?:\.\d{3})+")
-
-
-def _decimal_text(raw: str, parsed: Optional[float]) -> Optional[str]:
-    """Exact decimal spelling of one CSV cell, or ``None`` if it is not a finite number.
-
-    ``parse_clipboard_tabular`` decides how a cell reads (US vs EU separators)
-    but hands back a binary64 ``float``; only the text carries the digits beyond
-    ~17 significant figures. Cells whose separators are locale-ambiguous keep the
-    plain spelling that agrees with the shared parser's reading.
-    """
-    exponent_match = _EXPONENT_SUFFIX_RE.search(raw)
-    exponent = exponent_match.group() if exponent_match else ""
-    mantissa = raw[: len(raw) - len(exponent)]
-    if "," not in mantissa and not _DOT_GROUPED_INTEGER_RE.fullmatch(mantissa):
-        candidates = [raw]
-    elif parsed is None:
-        return None
-    else:
-        candidates = [
-            mantissa.replace(",", "") + exponent,
-            mantissa.replace(".", "").replace(",", ".") + exponent,
-        ]
-    for candidate in candidates:
-        if not _PLAIN_DECIMAL_RE.fullmatch(candidate):
-            continue
-        # A plain literal is finite in mpmath even past the binary64 range,
-        # where the shared parser reports ``None`` (``1e400``).
-        if parsed is None or float(candidate) == parsed:
-            return candidate
-    return None
-
-
 def _read_xy_csv(path: Path) -> tuple[list[str], list[str]]:
     """Minimal CSV reader for the CLI: expects an ``x,y`` header and
     2 numeric columns. Uses ``shared.parsing.parse_clipboard_tabular``
@@ -113,16 +77,15 @@ def _read_xy_csv(path: Path) -> tuple[list[str], list[str]]:
     # Accept first two numeric columns; ignore extras.
     xs: list[str] = []
     ys: list[str] = []
-    for row_number, (raw_row, parsed_row) in enumerate(
-        zip(result.raw_rows, result.rows), 1
+    for row_number, (raw_row, decimal_row) in enumerate(
+        zip(result.raw_rows, result.decimal_rows), 1
     ):
         raw_pair = (list(raw_row) + ["", ""])[:2]
         if not raw_pair[0] and not raw_pair[1]:
             continue  # blank filler row (spreadsheet exports end with ",,")
-        parsed_pair = (list(parsed_row) + [None, None])[:2]
+        decimal_pair = (list(decimal_row) + [None, None])[:2]
         values: list[str] = []
-        for column, raw, parsed in zip(("x", "y"), raw_pair, parsed_pair):
-            value = _decimal_text(raw, parsed)
+        for column, raw, value in zip(("x", "y"), raw_pair, decimal_pair):
             if value is None:
                 raise ValueError(
                     _dual_msg(

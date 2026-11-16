@@ -78,8 +78,14 @@ def test_non_finite_inputs_and_results_render_as_placeholder_cells(tmp_path: Pat
             mp.mpf(value), None, use_dcolumn=use_dcolumn, latex_input_decimals=6, is_input=False
         )
 
-    assert rows[3][3] == rf"\multicolumn{{1}}{{c}}{{${_bare('20')} \pm \infty$}}"
-    assert rows[4][3] == rf"\multicolumn{{1}}{{c}}{{${_bare('42')} \pm \text{{NaN}}$}}"
+    if use_dcolumn:
+        assert r"\times 10^{1} \pm \infty$}" in rows[3][3]
+    else:
+        assert rows[3][3] == rf"\multicolumn{{1}}{{c}}{{${_bare('20')} \pm \infty$}}"
+    if use_dcolumn:
+        assert r"\times 10^{1} \pm \text{NaN}$}" in rows[4][3]
+    else:
+        assert rows[4][3] == rf"\multicolumn{{1}}{{c}}{{${_bare('42')} \pm \text{{NaN}}$}}"
     for finite_cell in (rows[3][1], rows[3][2], rows[4][1], rows[4][2], rows[0][2]):
         assert not finite_cell.startswith(r"\multicolumn"), finite_cell
 

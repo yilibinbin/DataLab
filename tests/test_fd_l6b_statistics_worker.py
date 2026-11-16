@@ -19,7 +19,9 @@ from mpmath import mp
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-_HANDLER_DEADLINE_SECONDS = 3.0
+# Safety net only: every test releases the handler explicitly. A short value raced with
+# a GUI thread slowed by earlier tests in long serial runs (the handler gave up first).
+_HANDLER_DEADLINE_SECONDS = 60.0
 _PRECISION = 37
 
 _EXPECTED_RESULT_KIND = {

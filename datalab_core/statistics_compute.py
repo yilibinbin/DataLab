@@ -335,7 +335,12 @@ def compute_statistics(
                         warning_codes.append("weighted_dof")
                         dof = mp.mpf("0")
                     else:
-                        dof = W - (W2 / W)
+                        prior_weight = mp.mpf("0")
+                        pairwise_weight_products: list[mp.mpf] = []
+                        for _, weight in weights:
+                            pairwise_weight_products.append(weight * prior_weight)
+                            prior_weight = mp.fsum((prior_weight, weight))
+                        dof = 2 * mp.fsum(pairwise_weight_products) / W
                     denom = dof if dof > 0 else W
                     if dof <= 0:
                         warnings_list.append(
