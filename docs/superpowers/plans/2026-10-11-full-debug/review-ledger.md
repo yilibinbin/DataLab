@@ -278,3 +278,9 @@ L6a-2…5 ✅。
 - **待最终审查的既有 Minor**：`datalab_core/statistics_grouped.py:646/886`、`statistics_time_series.py:601/661`、`statistics.py:2056/2083` 的宽泛 `except Exception`。
 - L8a 复审 r5 ✅（无新问题；认可台账 Minor 分级）→ 合并 90b41e9。集成测试 2573 passed / 1 failed：`test_fd_l5a_csv_help_modal` 读 `stats.html` 源码找导出按钮，L8a 已移入 partial（跨 lane 集成缺陷）→ 测试改为跟随 include（8ecdafa）；验收脚本补“读取模板文件的测试”选择规则。mypy 97 文件通过。删除 fd-l8a。
 - 协调者：能力矩阵 `docs/web/capabilities.{md,zh.md,en.md}`，与协作指南一起登记到 `DOCS_PAGES` 与 mkdocs 导航（RED 6 failed → GREEN；文档相关 20 + 36 passed）。各格逐项对照代码核实（桌面自动拟合已移除、桌面 MC 界面范围按功能不同、CLI 拟合仅线性/二三次多项式/反幂且输出 JSON）。L8b 合并后补“流式进度与取消”一行。
+
+## 第十批：L8b（2026-11-16 恢复）
+- 恢复时发现临时目录（验收脚本、简报、审查脚本、终审脚本）已被系统清理；仓库与提交完好，`main` 仍为 506b9c3。工具重建于 `.worktrees/_fd-tools/`。
+- L8b 实现（task-mvkwg1ao-482pzz）DONE_WITH_CONCERNS：其验收借助进程局部 TeX 字体与进程上限配置。协调者在原始环境复验：248 个测试文件 3972 passed / 3 skipped / 0 failed（本机用户进程 1113，未触发 NPROC）；守卫 201 passed；ruff、mypy 97、node 通过 → effe46f、33dfb1e、9bc3012、00db1d2。
+- 协调者阅读：`SessionService.submit` 外层/自身取消“或”合并 ✅；`report_stage("computing")` 在锁内检查取消、异常经 `with` 释放锁 ✅；前端取消先置 `finished` 再 abort，不触发回退 ✅。列入审查核对：计算线程以 BaseException 结束时生成器是否只发保活；`prepare_page` 宽泛 except 对原提示的影响。
+- 审查 r1：task-mwjcxmuo-958j6s（只读；按更新后的规则使用 Codex 默认模型与 effort）。
