@@ -175,7 +175,7 @@ python -c "import secrets; print(secrets.token_hex(32))"
 | `DATALAB_LATEX_MAX_CPU` | `60` | CPU-time limit (seconds) per LaTeX subprocess (POSIX `RLIMIT_CPU`) |
 | `DATALAB_LATEX_MAX_MEM` | `512` | Address-space limit (MB) per LaTeX subprocess (POSIX `RLIMIT_AS`) |
 | `DATALAB_LATEX_MAX_FILE` | `50` | Max output file size (MB) per LaTeX subprocess (POSIX `RLIMIT_FSIZE`) |
-| `DATALAB_LATEX_MAX_PROC` | `2048` | Max processes per user for the LaTeX subprocess (POSIX `RLIMIT_NPROC`); lower values can break XeLaTeX/LuaLaTeX on busy machines |
+| `DATALAB_LATEX_MAX_PROC` | unset (no limit) | Optional max processes per user for the LaTeX subprocess (POSIX `RLIMIT_NPROC`). The limit counts all of the user's processes, so a value below the user's current process count makes XeLaTeX/LuaLaTeX fail with "I can't write on file" |
 
 ### Collaboration Session Limits
 

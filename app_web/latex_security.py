@@ -31,14 +31,12 @@ LATEX_TIMEOUT = int(os.environ.get('DATALAB_LATEX_TIMEOUT', '30'))  # seconds
 LATEX_MAX_CPU_TIME = int(os.environ.get('DATALAB_LATEX_MAX_CPU', '60'))  # seconds
 LATEX_MAX_MEMORY = int(os.environ.get('DATALAB_LATEX_MAX_MEM', '512')) * 1024 * 1024  # bytes
 LATEX_MAX_FILE_SIZE = int(os.environ.get('DATALAB_LATEX_MAX_FILE', '50')) * 1024 * 1024  # bytes
-# NOTE:
-# RLIMIT_NPROC limits the total number of processes for the user.
-# A too-small value can break XeLaTeX/LuaLaTeX on desktop machines where the user
-# already has many running processes, leading to errors like:
-#   "! I can't write on file `fitting.pdf'."
-# Keep a conservative default that still prevents runaway forking but avoids
-# breaking normal GUI usage. Users can override via DATALAB_LATEX_MAX_PROC.
-LATEX_MAX_PROCESSES = int(os.environ.get('DATALAB_LATEX_MAX_PROC', '2048'))
+# RLIMIT_NPROC counts every process of the user, not just the LaTeX child, so a
+# fixed default broke XeLaTeX on busy desktops ("! I can't write on file
+# `document.pdf'."). It is therefore opt-in: set DATALAB_LATEX_MAX_PROC to enable it.
+# Shell escape is disabled separately, so TeX cannot spawn arbitrary programs.
+_max_proc_text = os.environ.get('DATALAB_LATEX_MAX_PROC', '').strip()
+LATEX_MAX_PROCESSES = int(_max_proc_text) if _max_proc_text else None
 
 
 # Patterns for the ``validate_latex_content`` shell-escape pre-filter. Compiled
@@ -83,7 +81,8 @@ def _preexec_limit_resources():
     _set_soft_limit(resource.RLIMIT_CPU, LATEX_MAX_CPU_TIME)
     _set_soft_limit(resource.RLIMIT_AS, LATEX_MAX_MEMORY)
     _set_soft_limit(resource.RLIMIT_FSIZE, LATEX_MAX_FILE_SIZE)
-    _set_soft_limit(resource.RLIMIT_NPROC, LATEX_MAX_PROCESSES)
+    if LATEX_MAX_PROCESSES is not None:
+        _set_soft_limit(resource.RLIMIT_NPROC, LATEX_MAX_PROCESSES)
 
 
 def compile_latex_safe(

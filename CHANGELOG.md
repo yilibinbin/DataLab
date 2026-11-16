@@ -69,6 +69,11 @@ Full-project debugging pass (2026-10). Every item below has a regression test.
   (16, or 80 for power-law/accelerators/fitting) instead of the process-wide
   mpmath precision. The core rejects precision above 1 000 000 digits and
   caps Monte Carlo samples/work.
+- The per-user process limit for LaTeX compilation (`DATALAB_LATEX_MAX_PROC`,
+  POSIX `RLIMIT_NPROC`) is now off unless set. It counts every process of
+  the user, so the former default of 2048 made XeLaTeX fail on busy desktops
+  with a misleading "I can't write on file" error. CPU, memory and file-size
+  limits and the disabled shell escape are unchanged.
 - `.datalab` workspaces and report bundles must list exactly the archive
   members they contain; undeclared members are rejected.
 
