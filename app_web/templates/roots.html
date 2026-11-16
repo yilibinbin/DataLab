@@ -14,7 +14,7 @@
   </div>
 </section>
 
-<form class="panel" method="post" novalidate>
+<form class="panel" method="post" data-stream-endpoint="/api/run/roots" novalidate>
   <!-- CSRF Protection -->
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 

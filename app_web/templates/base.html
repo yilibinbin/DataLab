@@ -22,6 +22,7 @@
           integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg"
           crossorigin="anonymous"></script>
   <script defer src="{{ url_for('static', filename='js/formula-preview.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/stream-submit.js') }}"></script>
   <!-- Double-submit guard for the compute forms (disables submit + shows busy). -->
   <script defer src="{{ url_for('static', filename='js/form-submit.js') }}"></script>
   <!-- Shared UI-spec runtime (window.uiSpecsModule): method-selector panels and
@@ -83,7 +84,7 @@
   <p id="collab-status" class="collab-notice" role="status" aria-live="polite"></p>
   {% endif %}
 
-  {% with messages = get_flashed_messages(with_categories=true) %}
+  {% with messages = page_messages if page_messages is defined else get_flashed_messages(with_categories=true) %}
     {% if messages %}
       <div class="flash-area">
         {% for category, message in messages %}
@@ -91,7 +92,7 @@
           {% if message and message[:5] == 'i18n:' %}
             <div class="flash {{ category }}" role="{{ live_role }}" data-i18n="{{ message[5:] }}">{{ message[5:] }}</div>
           {% else %}
-            <div class="flash {{ category }}" role="{{ live_role }}">{{ message }}</div>
+            <div class="flash {{ category }}" role="{{ live_role }}" data-dual-text="{{ message }}">{{ message }}</div>
           {% endif %}
         {% endfor %}
       </div>
@@ -101,6 +102,11 @@
   <script defer src="{{ url_for('static', filename='js/feedback.js') }}"></script>
 
   <main class="page">
+    <div id="stream-progress" class="stream-progress" role="status" aria-live="polite" hidden>
+      <span id="stream-stage" data-i18n="stream.stage.queued">排队等待计算</span>
+      <span data-i18n="stream.elapsed">已用时间</span> <span id="stream-elapsed">00:00</span>
+      <button id="stream-cancel" type="button" data-i18n="stream.cancel">取消</button>
+    </div>
     {% block content %}{% endblock %}
   </main>
 
@@ -116,7 +122,7 @@
   <script>
     // Server-rendered form values (POST back) for restoring dynamic UI fields.
     // Note: request.form is empty on GET renders.
-    window.DATALAB_PAGE_PATH = {{ (request.path or '/') | tojson }};
+    window.DATALAB_PAGE_PATH = {{ (page_path or request.path or '/') | tojson }};
     window.DATALAB_FORM_VALUES = {{ (form_values or {}) | tojson }};
   </script>
 

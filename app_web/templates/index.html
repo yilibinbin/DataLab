@@ -14,7 +14,7 @@
   </div>
 </section>
 
-<form class="panel" method="post" enctype="multipart/form-data" novalidate>
+<form class="panel" method="post" data-stream-endpoint="/api/run/extrapolation" enctype="multipart/form-data" novalidate>
   <!-- CSRF Protection -->
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <!-- Data input -->
