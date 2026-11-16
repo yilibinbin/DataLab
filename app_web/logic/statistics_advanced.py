@@ -31,7 +31,7 @@ from datalab_latex.latex_tables_statistics_grouped import generate_statistics_gr
 from datalab_latex.latex_tables_statistics_matrix import generate_statistics_matrix_latex
 from .common import (
     _core_failure_message, _encode_b64, _generate_csv_from_rows, _is_checked,
-    _merged_core_warnings, _parse_int, _serialize_number,
+    _merged_core_warnings, _parse_bootstrap_seed, _parse_int, _serialize_number,
     parse_web_precision,
 )
 from shared import statistics_workflow_specs as specs
@@ -70,7 +70,7 @@ def _advanced_options(form, workflow: str, precision: int, uncertainty_digits: i
             target_statistic=_text(form, "stats_bootstrap_target", "mean"),
             confidence_level=_text(form, "stats_bootstrap_confidence", specs.BOOTSTRAP_CONFIDENCE_DEFAULT),
             resample_count=bootstrap_resamples if bootstrap_resamples is not None else specs.parse_bootstrap_resample_count(form.get("stats_bootstrap_resamples")),
-            seed=_parse_int(seed_text),
+            seed=_parse_bootstrap_seed(seed_text),
             sample_mode="sample" if _is_checked(form, "stats_use_sample", False) else "population",
             trim_fraction=_text(form, "stats_trim_fraction") or None,
             precision_digits=precision, uncertainty_digits=uncertainty_digits, parallel=parallel,
