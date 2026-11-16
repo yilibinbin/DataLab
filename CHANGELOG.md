@@ -9,6 +9,15 @@ DataLab follows [Semantic Versioning](https://semver.org/) and the
 Full-project debugging pass (2026-10). Every item below has a regression test.
 
 ### Added
+- Web progress and cancel: with JavaScript enabled the five computation pages
+  submit through `POST /api/run/<page>` (server-sent events) and show the
+  current stage (queued, computing, LaTeX, plots, PDF, rendering), the elapsed
+  time and a Cancel button. Cancelling or closing the page stops the
+  computation at its next checkpoint and frees the shared computation lock;
+  a request still waiting for the lock gives up as soon as it gets it. Without
+  streaming support the form falls back to an ordinary POST, which renders
+  the same page. `SessionService.submit` now honours an outer cancellation
+  scope as well as its own checker.
 - Web advanced statistics: bootstrap confidence intervals, covariance /
   correlation matrices, grouped statistics, hypothesis tests and rolling /
   EWMA time series are now available on the web statistics page, using the
@@ -16,9 +25,7 @@ Full-project debugging pass (2026-10). Every item below has a regression test.
   implementation, checked against a frozen copy of the previous desktop
   code). Results keep full precision in the raw CSV, bootstrap work is
   checked against the web Monte Carlo limits before the computation lock,
-  and only bilingual user-input errors are shown; internal errors show a
-  generic message and are logged. Core failure envelopes now carry an
-  `error_category` (`user_input` or `internal`).
+  and only bilingual user-input errors are shown.
 - Web real-time collaboration UI (opt-in with `DATALAB_ENABLE_COLLAB=1`,
   off by default): create or join a room from any page, share form inputs and
   the data table with a bilingual participant list. Updates carry a
@@ -50,6 +57,11 @@ Full-project debugging pass (2026-10). Every item below has a regression test.
   `observed > 0`.
 - Formula expressions are validated once by the shared engine (including
   function arity) before evaluation, compilation or LaTeX formatting.
+- Web pages now show the specific bilingual reason for an input error (for
+  example the line and cell that could not be parsed) instead of a generic
+  message; internal errors still show a generic message and are logged
+  without echoing their text. Core failure envelopes carry an
+  `error_category` (`user_input` or `internal`).
 - Web: precision and Monte Carlo work are capped (`DATALAB_WEB_MAX_DPS`,
   default 2000; `DATALAB_WEB_MAX_MC_SAMPLES`, default 200 000;
   `DATALAB_WEB_MAX_MC_WORK`) and over-limit requests are rejected before the

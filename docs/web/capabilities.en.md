@@ -39,7 +39,7 @@ Legend: ✓ supported; — not available; "API" means available only through an 
 
 | Feature | Desktop | Web | CLI batch |
 |---|---|---|---|
-| Background computation with cancel | ✓ | — | — |
+| Background computation with cancel | ✓ | ✓ (with JavaScript: queued / computing / LaTeX, plots, PDF stages with elapsed time and Cancel; falls back to an ordinary submit otherwise) | — |
 | Real-time collaboration | — | ✓ (off by default; enable with `DATALAB_ENABLE_COLLAB=1`, single-process deployment) | — |
 | Automatic updates | ✓ | — | — |
 | Chinese/English UI, dark theme, help | ✓ | ✓ | — |
