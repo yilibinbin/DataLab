@@ -321,3 +321,5 @@ L6a-2…5 ✅。
   - **Antigravity 缺席**：探活通过后正式腿以 `RESOURCE_EXHAUSTED (429) / AI credits balance is too low` 失败（rc=3，0 字节）。按规则额度错误不重试，判缺席；仅一席 → 本复审**待定**，已询问用户。
 - **修复第 2 轮**（审查步骤 3 的第 2 轮）：4 个 Codex 任务（gpt-6.1-sol high），基于 a823e4c：webfront `task-mwjtefci-j8vfjh`、desktop `task-mwjtefnd-959zhm`、corefit `task-mwjteg0d-yosk5u`、corestat `task-mwjtegch-0nwppc`。
 - **用户决定（2026-11-16）**：① Antigravity 缺席 → 由会话内审查（会话模型的审查子代理）代替，完成第 1、2 轮修复的复审；记为“经用户豁免、非独立于会话模型”。② LaTeX `RLIMIT_NPROC`：默认不设，只有显式设置 `DATALAB_LATEX_MAX_PROC` 时启用（CPU、内存、文件大小限制不变）。
+- **会话内替代审查 r1**（ses_e198e6b90ffe0YRQVf5aX471bB，top tier，代替缺席的 Antigravity，经用户同意；非独立于会话模型）：B1–B34 中 30 关闭、4 部分（B3/B21/B24/B30，均已在第 2 轮）；Critical 0、Important 1（B25 修复引入：Web 分组大小上限 6 ≠ UI 12，`/fit` 8 被拒，已复现）、Minor 7。协调者核实：Important-1 成立；Minor-6 部分成立（方程组每未知量一个根，方阵时口径一致，超定方程组误拒）→ 改用未知量个数；Minor-5（Windows `python3`）成立；Minor-3（dof=0 警告措辞）记台账（结果 NaN 正确，hp_fitter 已到行数上限）。
+- **修复第 2 轮进度**：webfront 270d4b4（验收 567 passed）；desktop f0e9dac（验收 1846 passed）；extras 12a3943（协调者：Important-1 及 Minor-1/2/5/6/7，RED 12 → GREEN 61 + 19）；corefit、corestat 进行中。
