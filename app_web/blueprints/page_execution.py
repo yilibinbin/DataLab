@@ -75,9 +75,10 @@ def prepare_page(page: str) -> PreparedPage:
                 mc_default_samples=2000,
                 mc_sample_limit=50_000,
                 mc_work_enabled=common.is_monte_carlo_method(form.get('root_uncertainty_method')),
-                mc_work_multiplier=sum(
-                    bool(line.strip()) for line in (form.get('root_equations') or '').splitlines()
-                ),
+                # The core budgets samples x roots, one root per unknown for systems.
+                mc_work_multiplier=max(1, sum(
+                    bool(line.strip()) for line in (form.get('root_unknowns') or '').splitlines()
+                )),
                 mc_work_limit=50_000,
             )
         else:
