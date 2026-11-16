@@ -323,3 +323,8 @@ L6a-2…5 ✅。
 - **用户决定（2026-11-16）**：① Antigravity 缺席 → 由会话内审查（会话模型的审查子代理）代替，完成第 1、2 轮修复的复审；记为“经用户豁免、非独立于会话模型”。② LaTeX `RLIMIT_NPROC`：默认不设，只有显式设置 `DATALAB_LATEX_MAX_PROC` 时启用（CPU、内存、文件大小限制不变）。
 - **会话内替代审查 r1**（ses_e198e6b90ffe0YRQVf5aX471bB，top tier，代替缺席的 Antigravity，经用户同意；非独立于会话模型）：B1–B34 中 30 关闭、4 部分（B3/B21/B24/B30，均已在第 2 轮）；Critical 0、Important 1（B25 修复引入：Web 分组大小上限 6 ≠ UI 12，`/fit` 8 被拒，已复现）、Minor 7。协调者核实：Important-1 成立；Minor-6 部分成立（方程组每未知量一个根，方阵时口径一致，超定方程组误拒）→ 改用未知量个数；Minor-5（Windows `python3`）成立；Minor-3（dof=0 警告措辞）记台账（结果 NaN 正确，hp_fitter 已到行数上限）。
 - **修复第 2 轮进度**：webfront 270d4b4（验收 567 passed）；desktop f0e9dac（验收 1846 passed）；extras 12a3943（协调者：Important-1 及 Minor-1/2/5/6/7，RED 12 → GREEN 61 + 19）；corefit、corestat 进行中。
+- **修复第 2 轮验收与合并**：
+  - corefit 025fb37：Codex 方案（斜率依赖参数改走通用输出空间路径）**不采纳**——协调者在 `main` 上复现同一反例得 a=4/21（`observed_linear`，加权与不加权相同），该估计是原有设计而非回归；采纳会改变既有估计并使 D8 加权拟合由 < 1 s 变为约 225 s、3 个既有测试失败。CodeRabbit/Codex 的该条按证据驳回（R11），交付报告列为设计说明。协调者只加每轮取消检查与未收敛双语诊断（RED 2 → GREEN；验收 294 passed；`implicit_model.py` 997 行）。
+  - corestat e737cc5：协调者验收发现**本轮引入的回归**——重写 `parse_bootstrap_resample_count` 时把 `int()` 移到上限比较之前，B24 复发；表现为验收卡死（`sample` 栈 `mpd_qexport_u`），第 1 轮回归测试正是卡住项 → 改为 Decimal 比较后再转换；验收 1274 passed。另结束第 1 轮遗留孤儿 pytest 5 个（2 个满 CPU 约 5 小时）。
+  - 合并（无冲突）：c7c91b2 webfront、7aca39f desktop、aded263 extras、6c400d3 corefit、f882cf1 corestat。全量 pytest（f882cf1）**5366 passed / 9 skipped / 0 failed**；ruff、mypy 97、wheel 冒烟通过。
+- **复审 r2**（`cc07d4f..f882cf1`，29 文件 +945/−135，含 44124d1）：探活 Codex OK；Antigravity 仍 429 额度不足 → 按用户决定由会话内审查代替（ses_e19353247ffeeH3AIz8Ysm56U7）；CodeRabbit `--base-commit cc07d4f`（额度 5/5）。
