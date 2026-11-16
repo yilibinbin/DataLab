@@ -10,6 +10,7 @@ from typing import Any
 from mpmath import mp
 
 from shared.bilingual import _dual_msg
+from shared.cancellation import CoreJobCancelled
 from shared.fitting_uncertainty import error_scaling_mode, uses_known_sigma
 
 from .constraints import ParameterState, build_parameter_state
@@ -156,6 +157,8 @@ class FitRunner:
                             "condition": candidate.condition,
                         }
                     )
+                except CoreJobCancelled:
+                    raise
                 except Exception as exc:
                     fallback_history.append(
                         {
@@ -558,7 +561,7 @@ def _fit_with_scipy_least_squares(
         targets,
         parameter_state.free_params,
         chi2,
-        dof if dof > 0 else 1,
+        dof,
         [mp.mpf(str(weight)) for weight in scipy_weights] if scipy_weights is not None else None,
         error_scaling,
     )

@@ -6,6 +6,8 @@ from typing import Literal, Protocol
 
 import mpmath as mp
 
+from shared.cancellation import CoreJobCancelled
+
 from .auto_models import AutoModelDefinition, fit_linear_model
 from .hp_fitter import FitResult
 from .model_parser import infer_parameter_names
@@ -166,6 +168,8 @@ def compare_selected_fits(
             if candidate.kind == "runner" and not catch_runner_value_errors:
                 raise
             error = str(exc)
+        except CoreJobCancelled:
+            raise
         except _EXPECTED_CANDIDATE_FAILURES as exc:
             error = str(exc)
         entry = FitComparisonEntry(
