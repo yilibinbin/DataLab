@@ -320,3 +320,4 @@ L6a-2…5 ✅。
   - CodeRabbit（`--base-commit e628846`，71 文件，17 条）：有效运行。成立：隐式重加权反例（a=4/21 vs 显式最优 3/17）、求根判据两处回归（附反例）、bfcache 恢复后协作失效、暂存清理异常阻断启动（惰性 iterdir、非法 UTF-8）、Bootstrap 19 位种子被拒（第 1 轮 `_parse_int` 防护的副作用）、语言切换与流式结果、表格列显示、工作流 `inputs.version` 内插、默认次数绕过上限、双语警告重复、取消时先放锁后删 .part；驳回：`decimal_rows` 缺失（存在）、corefit 测试参数无效（测试通过）、求根未读 MC 样本数（`root_solving.py:121–123` 读取）；台账：triage 文档表格竖线（文档）。
   - **Antigravity 缺席**：探活通过后正式腿以 `RESOURCE_EXHAUSTED (429) / AI credits balance is too low` 失败（rc=3，0 字节）。按规则额度错误不重试，判缺席；仅一席 → 本复审**待定**，已询问用户。
 - **修复第 2 轮**（审查步骤 3 的第 2 轮）：4 个 Codex 任务（gpt-6.1-sol high），基于 a823e4c：webfront `task-mwjtefci-j8vfjh`、desktop `task-mwjtefnd-959zhm`、corefit `task-mwjteg0d-yosk5u`、corestat `task-mwjtegch-0nwppc`。
+- **用户决定（2026-11-16）**：① Antigravity 缺席 → 由会话内审查（会话模型的审查子代理）代替，完成第 1、2 轮修复的复审；记为“经用户豁免、非独立于会话模型”。② LaTeX `RLIMIT_NPROC`：默认不设，只有显式设置 `DATALAB_LATEX_MAX_PROC` 时启用（CPU、内存、文件大小限制不变）。
