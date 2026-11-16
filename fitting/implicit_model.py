@@ -16,6 +16,7 @@ from fitting.constraints import ParameterState
 from fitting.hp_fitter import FitResult, combine_error_components
 from fitting.statistics import compute_fit_statistics
 from shared.bilingual import _dual_msg
+from shared.cancellation import check_cancelled
 from shared.fitting_uncertainty import covariance_scale_factor, error_scaling_mode, uses_known_sigma
 from shared.precision import precision_guard
 from shared.uncertainty import parse_numeric_value
@@ -27,6 +28,7 @@ _BranchSignature = tuple[_MpfKey, ...] | None
 _CacheKey = tuple[int, int, _BranchSignature, tuple[_MpfKey, ...], tuple[_MpfKey, ...]]
 _MAX_IMPLICIT_CACHE_ENTRIES = 10_000
 _IMPLICIT_CACHE_EVICT_BATCH = 1_000
+_OBSERVED_REWEIGHT_ITERATIONS = 8
 
 
 @dataclass(frozen=True)
@@ -291,7 +293,8 @@ def fit_observed_implicit_variable_linear_model(
             )
         implicit_name = definition.implicit_variable
         effective_weights = weight_vec
-        for _ in range(8):
+        for _ in range(_OBSERVED_REWEIGHT_ITERATIONS):
+            check_cancelled()
             result = _solve_observed_linear_least_squares(
                 definition=definition, parameter_state=parameter_state, targets=targets,
                 offsets=offsets, basis_rows=basis_rows, weights=effective_weights,
@@ -309,11 +312,15 @@ def fit_observed_implicit_variable_linear_model(
             if all(mp.almosteq(old, new, rel_eps=mp.sqrt(mp.eps)) for old, new in zip(effective_weights, transformed)):
                 return result
             effective_weights = transformed
-        return _solve_observed_linear_least_squares(
+        result = _solve_observed_linear_least_squares(
             definition=definition, parameter_state=parameter_state, targets=targets,
             offsets=offsets, basis_rows=basis_rows, weights=effective_weights,
             data_sigmas=data_sigmas, scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
         )
+        result.details["diagnostic_warnings"] = [_dual_msg(  # the linear solve sets no other diagnostics
+            "隐式残差权重的重加权迭代未收敛，参数误差按最后一轮权重计算。",
+            "Implicit residual reweighting did not converge; parameter errors use the last weights.")]
+        return result
 
 
 def default_implicit_template() -> ImplicitModelDefinition:
