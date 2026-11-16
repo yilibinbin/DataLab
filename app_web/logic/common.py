@@ -20,6 +20,15 @@ WEB_DEFAULT_MAX_DPS = 2000
 WEB_DEFAULT_MAX_MC_SAMPLES = 200_000
 WEB_DEFAULT_MAX_MC_WORK = 20_000_000
 _MONTE_CARLO_METHODS = frozenset({"mc", "montecarlo", "monte_carlo", "monte-carlo"})
+_WEB_DIGIT_FIELDS = frozenset({
+    "latex_precision", "result_digits", "error_latex_precision", "error_result_digits",
+    "fit_latex_precision", "fit_result_digits", "stats_digits", "stats_uncertainty_digits",
+    "root_display_digits", "root_uncertainty_digits",
+})
+_WEB_LATEX_GROUP_FIELDS = frozenset({
+    "latex_group_size", "error_latex_group_size", "fit_latex_group_size",
+    "stats_latex_group_size",
+})
 
 
 def is_user_facing_value_error(exc: Exception) -> bool:
@@ -82,6 +91,20 @@ def parse_web_precision(raw: str | None, default: int = 16, *, ceiling: int | No
     max_dps = web_limits()[0]
     if ceiling is not None:
         max_dps = min(max_dps, ceiling)
+    if raw is not None and raw.strip():
+        try:
+            decimal_value = Decimal(raw.strip())
+        except InvalidOperation:
+            decimal_value = None
+        if decimal_value is not None and decimal_value.is_finite() and decimal_value == decimal_value.to_integral_value():
+            if decimal_value > max_dps:
+                shown = str(decimal_value)
+                raise ComputeBudgetError(_dual_msg(
+                    f"精度不能超过 {max_dps} 位（实际 {shown}）。",
+                    f"Precision must not exceed {max_dps} digits (got {shown}).",
+                ))
+            if decimal_value < MIN_MPMATH_DPS:
+                return MIN_MPMATH_DPS
     value = _parse_int(raw)
     if value is None:
         return max(MIN_MPMATH_DPS, min(default, max_dps))
@@ -103,23 +126,56 @@ def validate_web_form_limits(
     mc_constants_text: str = "",
     mc_formula: str | None = None,
     mc_default_samples: int | None = None,
+    mc_sample_limit: int | None = None,
     mc_work_enabled: bool = False,
+    mc_work_multiplier: int | None = None,
+    mc_work_limit: int | None = None,
 ) -> None:
     """Validate user-controlled resource fields before any mpmath lock."""
     _max_dps, max_samples, max_work = web_limits()
     parse_web_precision(form.get(precision_field))
+    for name in _WEB_DIGIT_FIELDS & form.keys():
+        _validate_display_limit(form.get(name), name, _max_dps)
+    for name in _WEB_LATEX_GROUP_FIELDS & form.keys():
+        _validate_display_limit(form.get(name), name, 6, minimum=0)
     if mc_field is not None:
-        samples = _parse_int(form.get(mc_field))
+        sample_limit = min(max_samples, mc_sample_limit) if mc_sample_limit is not None else max_samples
+        raw_samples = form.get(mc_field)
+        if raw_samples is not None and str(raw_samples).strip():
+            try:
+                decimal_samples = Decimal(str(raw_samples).strip())
+            except InvalidOperation:
+                decimal_samples = None
+            if (
+                decimal_samples is not None
+                and decimal_samples.is_finite()
+                and decimal_samples == decimal_samples.to_integral_value()
+                and decimal_samples > sample_limit
+            ):
+                shown = str(decimal_samples)
+                raise ComputeBudgetError(_dual_msg(
+                    f"Monte Carlo 样本数不能超过 {sample_limit}（实际 {shown}）。",
+                    f"Monte Carlo sample count must not exceed {sample_limit} (got {shown}).",
+                ))
+        samples = _parse_int(raw_samples)
         if samples is None:
             samples = mc_default_samples
-        if samples is not None and samples > max_samples:
+        if samples is not None and samples > sample_limit:
             raise ComputeBudgetError(
                 _dual_msg(
-                    f"Monte Carlo 样本数不能超过 {max_samples}（实际 {samples}）。",
-                    f"Monte Carlo sample count must not exceed {max_samples} (got {samples}).",
+                    f"Monte Carlo 样本数不能超过 {sample_limit}（实际 {samples}）。",
+                    f"Monte Carlo sample count must not exceed {sample_limit} (got {samples}).",
                 )
             )
-        if mc_work_enabled and samples is not None and mc_data_text:
+        if mc_work_enabled and samples is not None and mc_work_multiplier is not None:
+            work = samples * mc_work_multiplier
+            work_limit = min(max_work, mc_work_limit) if mc_work_limit is not None else max_work
+            if work > work_limit:
+                raise ComputeBudgetError(_dual_msg(
+                    f"Monte Carlo 工作量超过上限（{work} > {work_limit}）。",
+                    f"Monte Carlo work exceeds the limit ({work} > {work_limit}).",
+                ))
+        elif mc_work_enabled and samples is not None and mc_data_text:
             from shared.error_propagation_engine import detect_used_error_propagation_inputs
             from shared.parsing import parse_name_value_pairs
 
@@ -145,6 +201,23 @@ def validate_web_form_limits(
                             f"Monte Carlo work exceeds the limit ({work} > {max_work}).",
                         )
                     )
+
+
+def _validate_display_limit(raw: object, field: str, maximum: int, *, minimum: int = 1) -> None:
+    if raw is None or not str(raw).strip():
+        return
+    try:
+        value = Decimal(str(raw).strip())
+    except (InvalidOperation, ValueError):
+        return
+    if not value.is_finite() or value != value.to_integral_value():
+        return
+    if value < minimum or value > maximum:
+        shown = str(value)
+        raise ComputeBudgetError(_dual_msg(
+            f"显示位数或分组大小 {field} 必须在 {minimum} 到 {maximum} 之间（实际 {shown}）。",
+            f"Display digits or group size {field} must be between {minimum} and {maximum} (got {shown}).",
+        ))
 
 if TYPE_CHECKING:
     import mpmath as mp
@@ -211,17 +284,30 @@ def _parse_int(text: str | None) -> int | None:
     text = text.strip()
     if not text:
         return None
+    digits = text.lstrip("+-").replace("_", "").lstrip("0")
+    if digits.isdigit() and len(digits) >= 19:
+        raise ValueError(
+            _dual_msg(
+                f"无法解析整数: {text}",
+                f"Failed to parse integer: {text}",
+            )
+        )
     try:
         return int(text)
     except Exception as exc:
         # Be tolerant to inputs like "80.0" or "1e2" coming from browsers.
         try:
             as_decimal = Decimal(text)
+            if as_decimal.is_finite() and as_decimal != 0 and as_decimal.adjusted() >= 18:
+                raise ValueError
             if as_decimal.is_finite() and as_decimal == as_decimal.to_integral_value():
                 return int(as_decimal)
         except (InvalidOperation, ValueError):
             pass
-        raise ValueError(f"无法解析整数: {text} / Failed to parse integer: {text}") from exc
+        raise ValueError(_dual_msg(
+            f"无法解析整数: {text}",
+            f"Failed to parse integer: {text}",
+        )) from exc
 
 
 def _parse_float(text: str | None) -> float | None:

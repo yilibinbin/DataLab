@@ -1097,52 +1097,53 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
         summary_text = summarize_fit_result(fit_res)
         if generate_plots:
             report_stage("plots")
-        plot_b64 = _render_plot(fit_res)
+    plot_b64 = _render_plot(fit_res)
 
-    csv_data = None
-    if fit_res:
-        fit_rows = _format_fit_rows(fit_res, expression_for_csv, mp_precision)
-        if fit_rows:
-            csv_headers = ["batch", "section", "name", "value", "uncertainty", "stat_error", "sys_error", "note"]
-            csv_data = _generate_csv_from_rows(fit_rows, headers=csv_headers)
+    with _precision_guard(mp_precision):
+        csv_data = None
+        if fit_res:
+            fit_rows = _format_fit_rows(fit_res, expression_for_csv, mp_precision)
+            if fit_rows:
+                csv_headers = ["batch", "section", "name", "value", "uncertainty", "stat_error", "sys_error", "note"]
+                csv_data = _generate_csv_from_rows(fit_rows, headers=csv_headers)
 
-    diagnostic_latex_entries: list[tuple[str, str]] = []
-    diagnostic_latex_warnings: list[str] = []
-    if fit_res:
-        from statistics_utils import latex_escape
+        diagnostic_latex_entries: list[tuple[str, str]] = []
+        diagnostic_latex_warnings: list[str] = []
+        if fit_res:
+            from statistics_utils import latex_escape
 
-        def _format_latex_diagnostic_value(value: object) -> str:
-            return format_value_for_latex_file(
-                mp.mpf(value),
-                None,
-                use_dcolumn=use_dcolumn,
-                latex_input_decimals=latex_precision or 10,
-                is_input=True,
-                latex_group_size=max(0, int(latex_group_size)),
-                uncertainty_digits=result_digits,
+            def _format_latex_diagnostic_value(value: object) -> str:
+                return format_value_for_latex_file(
+                    mp.mpf(value),
+                    None,
+                    use_dcolumn=use_dcolumn,
+                    latex_input_decimals=latex_precision or 10,
+                    is_input=True,
+                    latex_group_size=max(0, int(latex_group_size)),
+                    uncertainty_digits=result_digits,
+                )
+
+            diagnostic_latex_entries, diagnostic_latex_warnings = build_fitting_diagnostic_latex_entries(
+                fit_res,
+                format_value=_format_latex_diagnostic_value,
+                escape_text=latex_escape,
             )
 
-        diagnostic_latex_entries, diagnostic_latex_warnings = build_fitting_diagnostic_latex_entries(
-            fit_res,
-            format_value=_format_latex_diagnostic_value,
-            escape_text=latex_escape,
+        report_stage("latex")
+        latex_text = _generate_fitting_latex(
+            best_label=best_label,
+            params=params,
+            metrics=metrics,
+            use_dcolumn=use_dcolumn,
+            caption=caption,
+            latex_precision=latex_precision or 10,
+            latex_group_size=latex_group_size,
+            uncertainty_digits=result_digits,
+            model_expression=expression_for_latex,
+            diagnostic_entries=diagnostic_latex_entries,
+            diagnostic_warnings=diagnostic_latex_warnings,
+            errors_scaled=bool(fit_res is not None and errors_scaled_by_reduced_chi2(fit_res.details)),
         )
-
-    report_stage("latex")
-    latex_text = _generate_fitting_latex(
-        best_label=best_label,
-        params=params,
-        metrics=metrics,
-        use_dcolumn=use_dcolumn,
-        caption=caption,
-        latex_precision=latex_precision or 10,
-        latex_group_size=latex_group_size,
-        uncertainty_digits=result_digits,
-        model_expression=expression_for_latex,
-        diagnostic_entries=diagnostic_latex_entries,
-        diagnostic_warnings=diagnostic_latex_warnings,
-        errors_scaled=bool(fit_res is not None and errors_scaled_by_reduced_chi2(fit_res.details)),
-    )
 
     pdf_b64 = None
     if compile_pdf:

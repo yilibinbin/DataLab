@@ -748,15 +748,14 @@ def create_collab_blueprint(socketio: Any) -> Any:
             emit("error", {"code": ErrorCode.MISSING_SESSION_ID})
             return
         sid = _current_sid()
-        with _sid_lock:
-            memberships = _sid_to_joined.get(sid, set()) if sid else set()
-            membership = next((entry for entry in memberships if entry[0] == session_id), None)
-        if membership is None:
+        from .collab_membership import leave_session_memberships
+
+        participant_names = leave_session_memberships(
+            _sid_lock, _sid_to_joined, registry, sid, session_id
+        )
+        if not participant_names:
             emit("error", {"code": ErrorCode.NOT_JOINED})
             return
-        _, participant_name = membership
-        registry.leave(session_id, participant_name)
-        _untrack_join(sid, session_id, participant_name)
         flask_session["collab_joined_sessions"] = [
             joined_id for joined_id in flask_session.get("collab_joined_sessions", [])
             if joined_id != session_id
@@ -765,12 +764,13 @@ def create_collab_blueprint(socketio: Any) -> Any:
         # Notify peers (but not the leaver) so the participant list
         # updates immediately for everyone else. include_self=False
         # because the leaver is presumably about to navigate away.
-        emit(
-            "left",
-            {"session_id": session_id, "participant": participant_name},
-            room=session_id,
-            include_self=False,
-        )
+        for participant_name in participant_names:
+            emit(
+                "left",
+                {"session_id": session_id, "participant": participant_name},
+                room=session_id,
+                include_self=False,
+            )
 
     @socketio.on("state_update", namespace="/collab")
     @ordered

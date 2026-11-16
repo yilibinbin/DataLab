@@ -421,67 +421,89 @@ def _single_fit_events(
         return time.monotonic() >= deadline or _client_disconnected()
 
     lock_acquired = False
+    deferred_error: tuple[str, dict] | None = None
     try:
         while not lock_acquired:
+            if cancellation_checker():
+                deferred_error = ("error", {
+                    "error": "Timeout",
+                    "message": (
+                        f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
+                        "wall-clock budget for a single stream"
+                    ),
+                })
+                break
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                yield ("error", {
+                deferred_error = ("error", {
                     "error": "Timeout",
                     "message": (
                         f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
                         "wall-clock budget for a single stream"
                     ),
                 })
-                return
+                break
             lock_acquired = _MP_SERIAL_LOCK.acquire(timeout=min(0.1, remaining))
-        with precision_guard(precision):
-            xs, ys = _materialise_mpf_pairs(xs_str, ys_str, precision)
-            build_request, rehydrate_result, result_status, service_factory = _core_fitting_runtime()
-            request = build_request(
-                model_type=model_id,
-                headers=("x", "y"),
-                data_rows=list(zip(xs, ys, strict=True)),
-                variable_map={"x": "x"},
-                target_column="y",
-                poly_degree=1,
-                inverse_min=1,
-                inverse_max=3,
-                precision_digits=precision,
-                request_id=f"web-sse-fit-{model_id}",
-            )
-            try:
-                service = service_factory(cancellation_checker=cancellation_checker)
-            except TypeError as exc:
-                if "cancellation_checker" not in str(exc):
-                    raise
-                service = service_factory()
-            envelope = service.submit(request)
-            if getattr(envelope, "status", None) is result_status.CANCELLED:
-                yield ("error", {
-                    "error": "Timeout",
-                    "message": (
-                        f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
-                        "wall-clock budget for a single stream"
-                    ),
-                })
-                return
-            if envelope.status is not result_status.SUCCEEDED:
-                message = str(envelope.payload.get("message") or "Fitting failed.")
-                raise ValueError(message)
-            fit_result = rehydrate_result(envelope.payload["fit_result"])
+        if lock_acquired and cancellation_checker():
+            deferred_error = ("error", {
+                "error": "Timeout",
+                "message": (
+                    f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
+                    "wall-clock budget for a single stream"
+                ),
+            })
+        if lock_acquired and deferred_error is None:
+            with precision_guard(precision):
+                xs, ys = _materialise_mpf_pairs(xs_str, ys_str, precision)
+                build_request, rehydrate_result, result_status, service_factory = _core_fitting_runtime()
+                request = build_request(
+                    model_type=model_id,
+                    headers=("x", "y"),
+                    data_rows=list(zip(xs, ys, strict=True)),
+                    variable_map={"x": "x"},
+                    target_column="y",
+                    poly_degree=1,
+                    inverse_min=1,
+                    inverse_max=3,
+                    precision_digits=precision,
+                    request_id=f"web-sse-fit-{model_id}",
+                )
+                try:
+                    service = service_factory(cancellation_checker=cancellation_checker)
+                except TypeError as exc:
+                    if "cancellation_checker" not in str(exc):
+                        raise
+                    service = service_factory()
+                envelope = service.submit(request)
+                if getattr(envelope, "status", None) is result_status.CANCELLED:
+                    deferred_error = ("error", {
+                        "error": "Timeout",
+                        "message": (
+                            f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
+                            "wall-clock budget for a single stream"
+                        ),
+                    })
+                elif envelope.status is not result_status.SUCCEEDED:
+                    message = str(envelope.payload.get("message") or "Fitting failed.")
+                    raise ValueError(message)
+                else:
+                    fit_result = rehydrate_result(envelope.payload["fit_result"])
     except Exception as exc:  # noqa: BLE001
         _logger.warning(
             "fit_stream failed: model=%s n_points=%d precision=%d: %s",
             model_id, len(xs_str), precision, exc, exc_info=True,
         )
-        yield ("error", {
+        deferred_error = ("error", {
             "error": type(exc).__name__,
             "message": _sanitise_error_message(exc),
         })
-        return
     finally:
         if lock_acquired:
             _MP_SERIAL_LOCK.release()
+
+    if deferred_error is not None:
+        yield deferred_error
+        return
 
     if time.monotonic() > deadline:
         _logger.warning(

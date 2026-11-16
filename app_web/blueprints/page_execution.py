@@ -67,6 +67,19 @@ def prepare_page(page: str) -> PreparedPage:
                 mc_formula=form.get('error_formula') or '', mc_default_samples=5000,
                 mc_work_enabled=common.is_monte_carlo_method(form.get('error_propagation_method')),
             )
+        elif page == 'roots':
+            common.validate_web_form_limits(
+                form,
+                precision_field=precision,
+                mc_field='root_mc_samples',
+                mc_default_samples=2000,
+                mc_sample_limit=50_000,
+                mc_work_enabled=common.is_monte_carlo_method(form.get('root_uncertainty_method')),
+                mc_work_multiplier=sum(
+                    bool(line.strip()) for line in (form.get('root_equations') or '').splitlines()
+                ),
+                mc_work_limit=50_000,
+            )
         else:
             common.validate_web_form_limits(form, precision_field=precision)
         if page == 'stats':

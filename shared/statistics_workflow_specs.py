@@ -80,22 +80,28 @@ def parse_bootstrap_resample_count(raw: object, *, default: int = BOOTSTRAP_RESA
             parsed = Decimal(str(raw).strip())
             if not parsed.is_finite() or parsed != parsed.to_integral_value():
                 raise ValueError
-            value = int(parsed)
         except (InvalidOperation, TypeError, ValueError) as exc:
             raise ValueError(_dual_msg("Bootstrap 重采样次数必须是整数。", "Bootstrap resample count must be an integer.")) from exc
+        shown = str(parsed)
+        if parsed < BOOTSTRAP_RESAMPLE_MIN:
+            raise ValueError(_dual_msg(
+                f"Bootstrap 重采样次数至少为 {BOOTSTRAP_RESAMPLE_MIN}（实际 {shown}）。",
+                f"Bootstrap resample count must be at least {BOOTSTRAP_RESAMPLE_MIN} (got {shown}).",
+            ))
+        if parsed > BOOTSTRAP_RESAMPLE_MAX:
+            raise ValueError(_dual_msg(
+                f"Bootstrap 重采样次数至多为 {BOOTSTRAP_RESAMPLE_MAX}（实际 {shown}）。",
+                f"Bootstrap resample count must be at most {BOOTSTRAP_RESAMPLE_MAX} (got {shown}).",
+            ))
+        if maximum is not None and parsed > maximum:
+            raise ValueError(_dual_msg(
+                f"Bootstrap 重采样次数不能超过 {maximum}（实际 {shown}）。",
+                f"Bootstrap resample count must not exceed {maximum} (got {shown}).",
+            ))
+        value = int(parsed)
     if value < BOOTSTRAP_RESAMPLE_MIN:
         raise ValueError(_dual_msg(
             f"Bootstrap 重采样次数至少为 {BOOTSTRAP_RESAMPLE_MIN}（实际 {value}）。",
             f"Bootstrap resample count must be at least {BOOTSTRAP_RESAMPLE_MIN} (got {value}).",
-        ))
-    if value > BOOTSTRAP_RESAMPLE_MAX:
-        raise ValueError(_dual_msg(
-            f"Bootstrap 重采样次数至多为 {BOOTSTRAP_RESAMPLE_MAX}（实际 {value}）。",
-            f"Bootstrap resample count must be at most {BOOTSTRAP_RESAMPLE_MAX} (got {value}).",
-        ))
-    if maximum is not None and value > maximum:
-        raise ValueError(_dual_msg(
-            f"Bootstrap 重采样次数不能超过 {maximum}（实际 {value}）。",
-            f"Bootstrap resample count must not exceed {maximum} (got {value}).",
         ))
     return value
