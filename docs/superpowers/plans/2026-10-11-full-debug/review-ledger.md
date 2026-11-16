@@ -284,3 +284,5 @@ L6a-2…5 ✅。
 - L8b 实现（task-mvkwg1ao-482pzz）DONE_WITH_CONCERNS：其验收借助进程局部 TeX 字体与进程上限配置。协调者在原始环境复验：248 个测试文件 3972 passed / 3 skipped / 0 failed（本机用户进程 1113，未触发 NPROC）；守卫 201 passed；ruff、mypy 97、node 通过 → effe46f、33dfb1e、9bc3012、00db1d2。
 - 协调者阅读：`SessionService.submit` 外层/自身取消“或”合并 ✅；`report_stage("computing")` 在锁内检查取消、异常经 `with` 释放锁 ✅；前端取消先置 `finished` 再 abort，不触发回退 ✅。列入审查核对：计算线程以 BaseException 结束时生成器是否只发保活；`prepare_page` 宽泛 except 对原提示的影响。
 - 审查 r1：task-mwjcxmuo-958j6s（只读；按更新后的规则使用 Codex 默认模型与 effort）。
+- L8b 审查 r1：首次 task-mwjcxmuo-958j6s 因 Codex `Quota exceeded` 失败（9 s）；一行 `codex exec` 探测返回 OK → 重派 task-mwjd1nje-ixqun1 完成。结论：协议/CSRF/路由 ✅、锁与取消检查 ✅、断连取消与锁释放（真实探针）✅、SessionService 外层取消/嵌套/并发/error_category ✅、共享页面函数 ✅、前端解析/取消/回退/a11y/i18n ✅、行数基线 ✅、TeX 临时配置未入库 ✅。Important：worker 以 CoreJobCancelled/BaseException 结束时流只发保活（探针复现）；Minor：上传 OSError 退化为通用键、比较候选结构错误纯英文。
+- 协调者修复 r1（改动仅数行）：RED 14 failed（含测试夹具问题两次修正：multipart 编码在客户端读文件 → 先用 EnvironBuilder 编码再补丁）→ GREEN 12 passed；验收 249 文件 3984 passed / 0 failed；守卫 201 passed → e136075、88f1538 → 复审 r1 task-mwjf6gkc-dga5ge。
