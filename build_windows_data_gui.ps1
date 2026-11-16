@@ -445,6 +445,14 @@ if (-not $SkipOneFile) {
     Invoke-WithArgs $pyinstallerBase ($commonArgs + @("--windowed", "--onefile", "--name", $onefileName) + $entryArgs)
 }
 
+if ($Release) {
+    $preInstallerArtifacts = @((Join-Path $distDir "$onedirName\$onedirName.exe"))
+    if (-not $SkipOneFile) {
+        $preInstallerArtifacts += Join-Path $distDir ("{0}.exe" -f $onefileName)
+    }
+    Invoke-AuthenticodeReleaseGate -Artifacts $preInstallerArtifacts
+}
+
 if ($BuildInnoInstaller) {
     Write-Host "[5c/6] Building Inno Setup installer..."
     $appVersion = Get-ProjectVersion -PyprojectPath $pyprojectFile

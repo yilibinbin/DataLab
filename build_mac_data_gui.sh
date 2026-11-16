@@ -41,7 +41,7 @@ if [[ "$RELEASE_MODE" == "1" ]]; then
     echo "[error] Developer ID Application identity not found in the keychain."
     exit 1
   fi
-  if ! security find-identity -v -p installer | grep -F -- "$DATALAB_MAC_INSTALLER_IDENTITY" >/dev/null; then
+  if ! security find-identity -v -p basic | grep -F -- "Developer ID Installer:" | grep -F -- "$DATALAB_MAC_INSTALLER_IDENTITY" >/dev/null; then
     echo "[error] Developer ID Installer identity not found in the keychain."
     exit 1
   fi
@@ -457,7 +457,6 @@ fi
 
 if [[ "$RELEASE_MODE" == "1" ]]; then
   codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
-  spctl --assess --type execute --verbose=2 "$APP_BUNDLE"
 fi
 
 if [[ -f "$MAC_ICON" && -d "$APP_BUNDLE" ]]; then
@@ -536,6 +535,8 @@ PLIST
     xcrun stapler staple "$PKG_OUTPUT"
     xcrun stapler validate "$PKG_OUTPUT"
     spctl --assess --type install --verbose=2 "$PKG_OUTPUT"
+    # Only the pkg is notarized; the loose .app has no ticket, so it is not
+    # assessed with --type execute here (that check fails for unnotarized apps).
   fi
   echo "[info] Installer package: $PKG_OUTPUT"
 fi
