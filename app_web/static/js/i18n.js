@@ -9,6 +9,17 @@
   // Complete translation dictionaries
   const translations = {
     zh: {
+      // Streaming computation
+      'stream.stage.queued': '排队等待计算',
+      'stream.stage.computing': '计算中',
+      'stream.stage.latex': '生成 LaTeX',
+      'stream.stage.plots': '生成图表',
+      'stream.stage.pdf': '生成 PDF',
+      'stream.stage.rendering': '生成页面',
+      'stream.elapsed': '已用时间',
+      'stream.cancel': '取消',
+      'stream.cancelled': '已取消',
+
       // Collaboration
       'collab.open': '协作',
       'collab.close': '关闭',
@@ -507,6 +518,17 @@
     },
 
     en: {
+      // Streaming computation
+      'stream.stage.queued': 'Queued for computation',
+      'stream.stage.computing': 'Computing',
+      'stream.stage.latex': 'Generating LaTeX',
+      'stream.stage.plots': 'Generating plots',
+      'stream.stage.pdf': 'Generating PDF',
+      'stream.stage.rendering': 'Rendering page',
+      'stream.elapsed': 'Elapsed',
+      'stream.cancel': 'Cancel',
+      'stream.cancelled': 'Cancelled',
+
       // Collaboration
       'collab.open': 'Collaborate',
       'collab.close': 'Close',

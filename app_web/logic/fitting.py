@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app_web.progress import report_stage
+
 import json
 import logging
 from collections.abc import Mapping, Sequence
@@ -44,6 +46,7 @@ from shared.formula_export import inline_formula_summary_or_none
 
 from .common import (
     _core_failure_message,
+    _input_error_with_context,
     _encode_b64,
     _format_number,
     _format_with_precision,
@@ -118,23 +121,18 @@ def _parse_fit_data(text: str):
     def _parse_value(token: str, line_num: int) -> tuple[mp.mpf, mp.mpf | None]:
         """Parse a single value token, extracting value and optional uncertainty."""
         token = _norm_token(token)
-        if "(" in token and ")" in token:
-            try:
+        try:
+            if "(" in token and ")" in token:
                 uv = parse_uncertainty_format(token, lang="zh")
                 val = mp.mpf(uv.value)
                 sig = mp.mpf(uv.uncertainty) if uv.uncertainty > 0 else None
                 return val, sig
-            except Exception:
-                # If parentheses format fails, try plain number
-                pass
-        try:
             return mp.mpf(token), None
-        except Exception as exc:
-            raise ValueError(
-                _dual_msg(
-                    f"第 {line_num} 行无法解析数值: {token} ({exc})",
-                    f"Could not parse numeric value on line {line_num}: {token} ({exc})",
-                )
+        except ValueError as exc:
+            raise _input_error_with_context(
+                exc,
+                f"第 {line_num} 行无法解析数值: {token}",
+                f"Could not parse numeric value on line {line_num}: {token}",
             ) from exc
 
     rows: list[tuple[mp.mpf, ...]] = []
@@ -672,22 +670,29 @@ def _generate_fitting_latex(
 
 def _parse_comparison_candidates(raw_candidates: object) -> list[dict[str, Any]]:
     if raw_candidates is None or not str(raw_candidates).strip():
-        raise ValueError("comparison candidates must be provided.")
+        raise ValueError(_dual_msg("必须提供比较候选模型配置。", "comparison candidates must be provided."))
     try:
         decoded = json.loads(str(raw_candidates))
-    except Exception as exc:
-        raise ValueError(f"comparison candidates must be valid JSON: {exc}") from exc
+    except ValueError as exc:
+        raise _input_error_with_context(
+            exc, "比较候选模型配置必须为有效 JSON", "comparison candidates must be valid JSON",
+        ) from exc
 
     candidates = decoded.get("candidates") if isinstance(decoded, Mapping) else decoded
     if isinstance(candidates, (str, bytes, bytearray, memoryview)) or not isinstance(candidates, Sequence):
-        raise ValueError("comparison candidates must be a JSON list or an object with a candidates list.")
+        raise ValueError(_dual_msg(
+            "比较候选模型配置必须是 JSON 列表，或包含 candidates 列表的对象。",
+            "comparison candidates must be a JSON list or an object with a candidates list.",
+        ))
     normalized: list[dict[str, Any]] = []
     for index, candidate in enumerate(candidates, start=1):
         if not isinstance(candidate, Mapping):
-            raise ValueError(f"comparison candidates[{index}] must be an object.")
+            raise ValueError(_dual_msg(
+                f"比较候选模型 candidates[{index}] 必须是对象。", f"comparison candidates[{index}] must be an object."
+            ))
         normalized.append({str(key): value for key, value in candidate.items()})
     if not normalized:
-        raise ValueError("comparison candidates must contain at least one candidate.")
+        raise ValueError(_dual_msg("比较候选模型配置至少需要一个候选。", "comparison candidates must contain at least one candidate."))
     return normalized
 
 
@@ -865,6 +870,7 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
             raise ValueError("fitting comparison output could not be rendered.")
         summary_text, csv_rows, csv_headers = outputs
         comparison_rows = build_comparison_table_rows_from_payload(core_result.payload)
+        report_stage("latex")
         latex_text = _generate_fitting_comparison_latex(
             comparison_rows,
             use_dcolumn=use_dcolumn,
@@ -874,6 +880,7 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
         comparison_warnings = _merged_core_warnings(core_result.payload, core_result.warnings)
         pdf_b64 = None
         if compile_pdf:
+            report_stage("pdf")
             validated_engine = validate_latex_engine(latex_engine)
             pdf_bytes = compile_latex_safe(latex_text, validated_engine, comparison_warnings, "fitting")
             if pdf_bytes:
@@ -1040,12 +1047,9 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
                         normalized_cfg[str(name)] = {"initial": conf}
                 parameter_config = normalized_cfg
                 parameter_names = list(normalized_cfg.keys())
-            except Exception as exc:
-                raise ValueError(
-                    _dual_msg(
-                        f"自定义模型解析失败: {exc}",
-                        f"Failed to parse custom model: {exc}",
-                    )
+            except ValueError as exc:
+                raise _input_error_with_context(
+                    exc, "自定义模型参数配置 JSON 解析失败", "Failed to parse custom model parameter config JSON",
                 ) from exc
             model_expr = custom_expr
             variable_map = dict(var_mapping) if var_mapping else {"x": x_column}
@@ -1091,6 +1095,8 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
         metrics = _collect_metrics(fit_res)
         diagnostic_correlations, diagnostic_residuals = _collect_diagnostic_display(fit_res)
         summary_text = summarize_fit_result(fit_res)
+        if generate_plots:
+            report_stage("plots")
         plot_b64 = _render_plot(fit_res)
 
     csv_data = None
@@ -1122,6 +1128,7 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
             escape_text=latex_escape,
         )
 
+    report_stage("latex")
     latex_text = _generate_fitting_latex(
         best_label=best_label,
         params=params,
@@ -1139,6 +1146,7 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
 
     pdf_b64 = None
     if compile_pdf:
+        report_stage("pdf")
         validated_engine = validate_latex_engine(latex_engine)
         pdf_bytes = compile_latex_safe(latex_text, validated_engine, warnings, "fitting")
         if pdf_bytes:

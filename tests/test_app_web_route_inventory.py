@@ -11,6 +11,7 @@ EXPECTED_ROUTES = (
     ("/api/function-help", ("GET",), "api.api_function_help"),
     ("/api/help_specs", ("GET",), "api.api_help_specs"),
     ("/api/method-help/<method_key>", ("GET",), "api.api_method_help"),
+    ("/api/run/<page>", ("POST",), "stream.run_page"),
     ("/api/ui-specs", ("GET",), "api.api_ui_specs"),
     ("/docs", ("GET",), "docs.docs_index_redirect"),
     ("/docs-site", ("GET",), "docs.docs_site"),

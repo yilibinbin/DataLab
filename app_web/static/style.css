@@ -950,3 +950,18 @@ tbody tr:hover td {
 
 .collab-notice { margin: .5rem 1rem; }
 .collab-notice:empty { margin: 0; }
+
+/* Computation progress stays visible while the form is busy. */
+.stream-progress {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--bg-alt);
+}
+.stream-progress[hidden] { display: none; }
+.stream-progress > * { margin-right: 0.6rem; }
+#stream-elapsed { font-variant-numeric: tabular-nums; }

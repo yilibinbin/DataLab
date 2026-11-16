@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app_web.progress import report_stage
+
 import json
 from collections.abc import Mapping
 import tempfile
@@ -31,6 +33,7 @@ from data_extrapolation_latex_latest import (
 )
 
 from .common import (
+    _core_failure_message,
     _encode_b64,
     _serialize_number,
     _generate_csv_from_rows,
@@ -229,10 +232,11 @@ def _run_error_propagation(data_text: str, constants_text: str, form, lang: str 
         )
         core_result = create_core_session_service().submit(request)
         if core_result.status is not ResultStatus.SUCCEEDED:
-            message = str(core_result.payload.get("message") or "Error propagation failed.")
+            message = _core_failure_message(core_result.payload, "Error propagation failed.")
             raise ValueError(message)
         results = uncertainty_payload_to_results(core_result.payload)
         warnings.extend(core_result.warnings)
+        report_stage("latex")
         latex_text = _render_error_latex(
             headers,
             parsed_data,
@@ -258,6 +262,7 @@ def _run_error_propagation(data_text: str, constants_text: str, form, lang: str 
     plot_b64 = None
     plot_b64_list = None
     if generate_plots:
+        report_stage("plots")
         encoded_plots: list[str] = []
         plot_bytes = _render_contribution_plot(results, lang=lang)
         if plot_bytes:
@@ -279,6 +284,7 @@ def _run_error_propagation(data_text: str, constants_text: str, form, lang: str 
 
     pdf_b64 = None
     if compile_pdf:
+        report_stage("pdf")
         validated_engine = validate_latex_engine(latex_engine)
         pdf_bytes = compile_latex_safe(latex_text, validated_engine, warnings, "error")
         if pdf_bytes:

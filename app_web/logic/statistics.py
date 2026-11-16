@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app_web.progress import report_stage
+
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -211,6 +213,7 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
             core_result.warnings,
         )
         warnings.extend(_merged_core_warnings(core_result.payload, core_result.warnings))
+        report_stage("latex")
         with tempfile.TemporaryDirectory() as tmpdir:
             tex_path = Path(tmpdir) / "stats.tex"
             generate_statistics_latex(
@@ -249,6 +252,7 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
         plot_b64 = None
         plot_b64_list = None
         if generate_plots and values:
+            report_stage("plots")
             plot_bytes_list = _render_statistics_plots(values, sigmas, stats_result, lang=lang)
             if plot_bytes_list:
                 plot_b64_list = [_encode_b64(plot_bytes) for plot_bytes in plot_bytes_list]
@@ -290,6 +294,7 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
 
     pdf_b64 = None
     if compile_pdf:
+        report_stage("pdf")
         validated_engine = validate_latex_engine(latex_engine)
         pdf_bytes = compile_latex_safe(latex_text, validated_engine, warnings, "stats")
         if pdf_bytes:

@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-import logging
-
-from shared.compute_budget import ComputeBudgetError
-
-from flask import Blueprint, flash, render_template, request
+from flask import Blueprint
 
 from shared.ui_specs import power_law_default_x_values
 from shared.statistics_workflow_specs import (
@@ -21,19 +17,11 @@ from shared.statistics_workflow_specs import (
 )
 
 from .._security_shim import csrf_protect
-from ..logic.common import (
-    _extract_data_text,
-    _extract_named_text,
-    _is_checked,
-    is_monte_carlo_method,
-    is_user_facing_value_error,
-    validate_web_form_limits,
-)
-from .utils import get_lang
+from ..logic.common import _is_checked
+from .page_execution import serve_page
 
 
 bp = Blueprint("pages", __name__)
-_logger = logging.getLogger(__name__)
 
 
 SAMPLE_DATA = """A B C
@@ -70,6 +58,15 @@ SAMPLE_STATS_DATA = """A
 SAMPLE_ROOT_EQUATIONS = "x**2 - 2"
 
 SAMPLE_ROOT_UNKNOWNS = "x = 1"
+
+MISSING_INPUT_MESSAGES = {
+    "data": "i18n:errors.missing_data",
+    "error_data": "i18n:errors.missing_uncertainty_data",
+    "fit_data": "i18n:errors.missing_fit_data",
+    "formula": "i18n:errors.missing_formula",
+    "equations": "i18n:errors.missing_equations",
+    "unknowns": "i18n:errors.missing_unknowns",
+}
 
 
 def _error_key_for_exception(exc: Exception) -> str:
@@ -136,123 +133,64 @@ def _run_root_solving(form, *, lang: str):
     return run(form, lang=lang)
 
 
-@bp.route("/", methods=["GET", "POST"])
-@csrf_protect
-def index():
-    selected_method = request.form.get("method", "power_law")
-    use_file_checked = _is_checked(request.form, "use_file", False)
+def index_context(form):
+    selected_method = form.get("method", "power_law")
+    use_file_checked = _is_checked(form, "use_file", False)
     context: dict[str, object] = {
         "sample_data": SAMPLE_DATA.strip(),
         "result": None,
         "warnings": [],
         "active_page": "extrapolation",
-        "use_dcolumn_checked": _is_checked(request.form, "use_dcolumn", True),
-        "use_caption_checked": _is_checked(request.form, "use_caption", False),
-        "compile_pdf_checked": _is_checked(request.form, "compile_pdf", False),
-        "generate_plots_checked": _is_checked(request.form, "generate_plots", False),
-        "latex_engine_value": request.form.get("latex_engine", ""),
+        "use_dcolumn_checked": _is_checked(form, "use_dcolumn", True),
+        "use_caption_checked": _is_checked(form, "use_caption", False),
+        "compile_pdf_checked": _is_checked(form, "compile_pdf", False),
+        "generate_plots_checked": _is_checked(form, "generate_plots", False),
+        "latex_engine_value": form.get("latex_engine", ""),
         "use_file_checked": use_file_checked,
         "selected_method": selected_method,
         "power_law_defaults": dict(zip(("x1", "x2", "x3"), power_law_default_x_values())),
     }
-    if request.method == "POST":
-        form = request.form
-        try:
-            raw_text = _extract_data_text(form, request.files, allow_file=use_file_checked)
-        except ValueError:
-            flash("i18n:errors.file_parse_failed", "error")
-            return render_template("index.html", **context)
-        if not raw_text:
-            flash("i18n:errors.missing_data", "error")
-            return render_template("index.html", **context)
-        try:
-            validate_web_form_limits(form, precision_field="mp_precision")
-            lang = get_lang()
-            result = _run_extrapolation(raw_text, form, lang=lang)
-            context.update(result=result, warnings=result.warnings)
-        except Exception as exc:  # pragma: no cover - defensive path for UI
-            if isinstance(exc, ComputeBudgetError):
-                flash(str(exc), "error")
-            else:
-                flash(f"i18n:{_error_key_for_exception(exc)}", "error")
-    return render_template("index.html", **context)
+    return context
 
 
-@bp.route("/error", methods=["GET", "POST"])
+@bp.route("/", methods=["GET", "POST"])
 @csrf_protect
-def error():
-    use_file_checked = _is_checked(request.form, "error_use_file", False)
-    constants_enabled = _is_checked(request.form, "error_constants_enabled", False)
-    constants_use_file = _is_checked(request.form, "constants_use_file", False)
+def index():
+    return serve_page("extrapolation")
+
+
+def error_context(form):
+    use_file_checked = _is_checked(form, "error_use_file", False)
+    constants_enabled = _is_checked(form, "error_constants_enabled", False)
+    constants_use_file = _is_checked(form, "constants_use_file", False)
     context: dict[str, object] = {
         "sample_data": SAMPLE_UNCERT_DATA.strip(),
         "sample_constants": SAMPLE_CONSTANTS.strip(),
         "result": None,
         "warnings": [],
         "active_page": "error",
-        "use_dcolumn_checked": _is_checked(request.form, "error_use_dcolumn", True),
-        "use_caption_checked": _is_checked(request.form, "error_use_caption", False),
-        "compile_pdf_checked": _is_checked(request.form, "error_compile_pdf", False),
-        "generate_plots_checked": _is_checked(request.form, "error_generate_plots", False),
-        "latex_engine_value": request.form.get("error_latex_engine", ""),
+        "use_dcolumn_checked": _is_checked(form, "error_use_dcolumn", True),
+        "use_caption_checked": _is_checked(form, "error_use_caption", False),
+        "compile_pdf_checked": _is_checked(form, "error_compile_pdf", False),
+        "generate_plots_checked": _is_checked(form, "error_generate_plots", False),
+        "latex_engine_value": form.get("error_latex_engine", ""),
         "use_file_checked": use_file_checked,
         "constants_enabled_checked": constants_enabled,
         "constants_use_file_checked": constants_use_file,
     }
-    if request.method == "POST":
-        form = request.form
-        try:
-            data_text = _extract_named_text(
-                "uncert_data_text",
-                "uncert_data_file",
-                form,
-                request.files,
-                allow_file=use_file_checked,
-            )
-            const_text = _extract_named_text(
-                "constants_text",
-                "constants_file",
-                form,
-                request.files,
-                allow_file=constants_enabled and constants_use_file,
-            )
-        except ValueError:
-            flash("i18n:errors.file_parse_failed", "error")
-            return render_template("error.html", **context)
-        if not data_text:
-            flash("i18n:errors.missing_uncertainty_data", "error")
-            return render_template("error.html", **context)
-        if not (form.get("error_formula") or "").strip():
-            flash("i18n:errors.missing_formula", "error")
-            return render_template("error.html", **context)
-        try:
-            validate_web_form_limits(
-                form,
-                precision_field="error_mp_precision",
-                mc_field="error_mc_samples",
-                mc_data_text=data_text,
-                mc_constants_text=const_text if constants_enabled else "",
-                mc_formula=form.get("error_formula") or "",
-                mc_default_samples=5000,
-                mc_work_enabled=is_monte_carlo_method(form.get("error_propagation_method")),
-            )
-            lang = get_lang()
-            result = _run_error_propagation(data_text, const_text, form, lang=lang)
-            context.update(result=result, warnings=result.warnings)
-        except Exception as exc:  # pragma: no cover - defensive path for UI
-            if isinstance(exc, ComputeBudgetError):
-                flash(str(exc), "error")
-            else:
-                flash(f"i18n:{_error_key_for_exception(exc)}", "error")
-    return render_template("error.html", **context)
+    return context
 
 
-@bp.route("/fit", methods=["GET", "POST"])
+@bp.route("/error", methods=["GET", "POST"])
 @csrf_protect
-def fit():
-    use_file_checked = _is_checked(request.form, "fit_use_file", False)
-    fit_mode = request.form.get("fit_mode", "polynomial")
-    weighted_checked = _is_checked(request.form, "fit_weighted", False)
+def error():
+    return serve_page("error")
+
+
+def fit_context(form):
+    use_file_checked = _is_checked(form, "fit_use_file", False)
+    fit_mode = form.get("fit_mode", "polynomial")
+    weighted_checked = _is_checked(form, "fit_weighted", False)
     context: dict[str, object] = {
         "sample_data": SAMPLE_FIT_DATA.strip(),
         "result": None,
@@ -261,58 +199,37 @@ def fit():
         "use_file_checked": use_file_checked,
         "fit_mode": fit_mode,
         "fit_weighted": weighted_checked,
-        "fit_mcmc_refine": _is_checked(request.form, "fit_mcmc_refine", False),
-        "use_dcolumn_checked": _is_checked(request.form, "fit_use_dcolumn", True),
-        "use_caption_checked": _is_checked(request.form, "fit_use_caption", False),
-        "compile_pdf_checked": _is_checked(request.form, "fit_compile_pdf", False),
-        "latex_engine_value": request.form.get("fit_latex_engine", ""),
-        "fit_generate_plots_checked": _is_checked(request.form, "fit_generate_plots", False),
+        "fit_mcmc_refine": _is_checked(form, "fit_mcmc_refine", False),
+        "use_dcolumn_checked": _is_checked(form, "fit_use_dcolumn", True),
+        "use_caption_checked": _is_checked(form, "fit_use_caption", False),
+        "compile_pdf_checked": _is_checked(form, "fit_compile_pdf", False),
+        "latex_engine_value": form.get("fit_latex_engine", ""),
+        "fit_generate_plots_checked": _is_checked(form, "fit_generate_plots", False),
     }
-    if request.method == "POST":
-        form = request.form
-        try:
-            data_text = _extract_named_text(
-                "fit_data_text",
-                "fit_data_file",
-                form,
-                request.files,
-                allow_file=use_file_checked,
-            )
-        except ValueError:
-            flash("i18n:errors.file_parse_failed", "error")
-            return render_template("fit.html", **context)
-        if not data_text:
-            flash("i18n:errors.missing_fit_data", "error")
-            return render_template("fit.html", **context)
-        try:
-            validate_web_form_limits(form, precision_field="fit_mp_precision")
-            result = _run_fit(data_text, form)
-            context.update(result=result, warnings=result.warnings)
-        except Exception as exc:  # pragma: no cover
-            if isinstance(exc, ComputeBudgetError):
-                flash(str(exc), "error")
-            else:
-                flash(f"i18n:{_error_key_for_exception(exc)}", "error")
-    return render_template("fit.html", **context)
+    return context
 
 
-@bp.route("/stats", methods=["GET", "POST"])
+@bp.route("/fit", methods=["GET", "POST"])
 @csrf_protect
-def stats():
-    use_file_checked = _is_checked(request.form, "stats_use_file", False)
+def fit():
+    return serve_page("fit")
+
+
+def stats_context(form):
+    use_file_checked = _is_checked(form, "stats_use_file", False)
     context: dict[str, object] = {
         "sample_data": SAMPLE_STATS_DATA.strip(),
         "result": None,
         "warnings": [],
         "active_page": "stats",
-        "use_dcolumn_checked": _is_checked(request.form, "stats_use_dcolumn", True),
-        "use_caption_checked": _is_checked(request.form, "stats_use_caption", False),
-        "compile_pdf_checked": _is_checked(request.form, "stats_compile_pdf", False),
-        "generate_plots_checked": _is_checked(request.form, "stats_generate_plots", False),
-        "latex_engine_value": request.form.get("stats_latex_engine", ""),
+        "use_dcolumn_checked": _is_checked(form, "stats_use_dcolumn", True),
+        "use_caption_checked": _is_checked(form, "stats_use_caption", False),
+        "compile_pdf_checked": _is_checked(form, "stats_compile_pdf", False),
+        "generate_plots_checked": _is_checked(form, "stats_generate_plots", False),
+        "latex_engine_value": form.get("stats_latex_engine", ""),
         "use_file_checked": use_file_checked,
-        "stats_use_sample": _is_checked(request.form, "stats_use_sample", False),
-        "stats_use_weighted_variance": _is_checked(request.form, "stats_use_weighted_variance", False),
+        "stats_use_sample": _is_checked(form, "stats_use_sample", False),
+        "stats_use_weighted_variance": _is_checked(form, "stats_use_weighted_variance", False),
         "stats_workflow_choices": STATISTICS_WORKFLOW_CHOICES,
         "stats_mode_choices": STATISTICS_MODE_CHOICES,
         "stats_bootstrap_target_choices": BOOTSTRAP_TARGET_CHOICES,
@@ -341,68 +258,32 @@ def stats():
         "stats_time_series_window_default": TIME_SERIES_WINDOW_DEFAULT,
         "stats_time_series_min_periods_default": TIME_SERIES_MIN_PERIODS_DEFAULT,
         "stats_time_series_ewma_parameter_default": TIME_SERIES_EWMA_PARAMETER_DEFAULT,
-        "stats_time_series_ewma_value_default": time_series_ewma_value_default(request.form.get("stats_time_series_ewma_parameter") or TIME_SERIES_EWMA_PARAMETER_DEFAULT),
+        "stats_time_series_ewma_value_default": time_series_ewma_value_default(form.get("stats_time_series_ewma_parameter") or TIME_SERIES_EWMA_PARAMETER_DEFAULT),
         "stats_time_series_ewma_defaults": {value: time_series_ewma_value_default(value) for _, _, value in TIME_SERIES_EWMA_PARAMETER_CHOICES},
     }
-    if request.method == "POST":
-        form = request.form
-        try:
-            data_text = _extract_named_text(
-                "stats_data_text",
-                "stats_data_file",
-                form,
-                request.files,
-                allow_file=use_file_checked,
-            )
-        except ValueError:
-            flash("i18n:errors.file_parse_failed", "error")
-            return render_template("stats.html", **context)
-        if not data_text:
-            flash("i18n:errors.missing_data", "error")
-            return render_template("stats.html", **context)
-        try:
-            validate_web_form_limits(form, precision_field="stats_mp_precision")
-            form = _validate_statistics_advanced_limits(data_text, form)
-            lang = get_lang()
-            result = _run_statistics(data_text, form, lang=lang)
-            context.update(result=result, warnings=result.warnings)
-        except Exception as exc:  # pragma: no cover
-            if is_user_facing_value_error(exc):
-                flash(str(exc)[:500], "error")
-            else:
-                _logger.exception("Statistics request failed")
-                flash(f"i18n:{_error_key_for_exception(exc)}", "error")
-    return render_template("stats.html", **context)
+    return context
 
 
-@bp.route("/roots", methods=["GET", "POST"])
+@bp.route("/stats", methods=["GET", "POST"])
 @csrf_protect
-def root_solving():
+def stats():
+    return serve_page("stats")
+
+
+def root_solving_context(form):
     context: dict[str, object] = {
         "sample_equations": SAMPLE_ROOT_EQUATIONS,
         "sample_unknowns": SAMPLE_ROOT_UNKNOWNS,
         "result": None,
         "warnings": [],
         "active_page": "root_solving",
-        "root_mode": request.form.get("root_mode", "scalar"),
-        "root_uncertainty_method": request.form.get("root_uncertainty_method", "off"),
+        "root_mode": form.get("root_mode", "scalar"),
+        "root_uncertainty_method": form.get("root_uncertainty_method", "off"),
     }
-    if request.method == "POST":
-        form = request.form
-        if not (form.get("root_equations") or "").strip():
-            flash("i18n:errors.missing_equations", "error")
-            return render_template("roots.html", **context)
-        if not (form.get("root_unknowns") or "").strip():
-            flash("i18n:errors.missing_unknowns", "error")
-            return render_template("roots.html", **context)
-        try:
-            validate_web_form_limits(form, precision_field="root_mp_precision")
-            lang = get_lang()
-            result = _run_root_solving(form, lang=lang)
-            context.update(result=result, warnings=result.warnings)
-        except Exception as exc:  # pragma: no cover
-            if isinstance(exc, ComputeBudgetError):
-                flash(str(exc), "error")
-            else:
-                flash(f"i18n:{_error_key_for_exception(exc)}", "error")
-    return render_template("roots.html", **context)
+    return context
+
+
+@bp.route("/roots", methods=["GET", "POST"])
+@csrf_protect
+def root_solving():
+    return serve_page("roots")

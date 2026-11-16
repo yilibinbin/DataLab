@@ -17,6 +17,7 @@ import logging
 from functools import wraps
 from flask import request, session, abort, current_app, has_app_context, has_request_context, render_template
 
+from app_web.progress import report_stage
 from shared.bilingual import _dual_msg
 from shared.latex_escaping import latex_escape as _canonical_latex_escape
 
@@ -207,6 +208,7 @@ def mpmath_synchronized(f):
     @wraps(f)
     def decorated(*args, **kwargs):
         with _mpmath_lock:
+            report_stage("computing")
             return f(*args, **kwargs)
     return decorated
 

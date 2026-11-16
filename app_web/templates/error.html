@@ -14,7 +14,7 @@
   </div>
 </section>
 
-<form class="panel" method="post" enctype="multipart/form-data" novalidate>
+<form class="panel" method="post" data-stream-endpoint="/api/run/error" enctype="multipart/form-data" novalidate>
   <!-- CSRF Protection -->
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <!-- 第一行：数据输入 -->
