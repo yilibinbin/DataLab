@@ -299,3 +299,4 @@ L6a-2…5 ✅。
 - 席位：Codex（second-opinion 参照文件：gpt-6-astra max，只读 ephemeral，输出 schema）与 Antigravity（gemini-4-hydrogen-xhigh）。开审前两席一行探活均回复 OK。
 - CodeRabbit：CLI（无 PR）`--agent --deep --fresh --committed --base main`；额度 4/5。
 - 定向检查（不依赖被审代码的参照）：绝对 σ 参数误差对手推闭式解（`tests/test_fd_l2_absolute_sigma.py`）；Mathematica 参照（误差传递一阶/二阶、统计、外推、特殊函数）；SciPy 拟合参照；L8a 迁移前桌面实现冻结副本（`tests/frozen_l8a_statistics_requests.py`，AST 与 dccdf44 一致）。
+- 全量 pytest（84066d6，-n 2，--timeout=600）：**5203 passed / 9 skipped / 0 failed**（7 分 24 秒）。
