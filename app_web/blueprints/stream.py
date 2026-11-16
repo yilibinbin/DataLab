@@ -8,7 +8,7 @@ from flask import Blueprint, Response, abort, stream_with_context
 
 from app_web._security_shim import csrf_protect
 from app_web.progress import stage_reporting
-from shared.cancellation import CoreJobCancelled, check_cancelled, external_cancellation_scope
+from shared.cancellation import check_cancelled, external_cancellation_scope
 from .page_execution import PAGE_VIEWS, compute_page, prepare_page, render_page
 
 bp = Blueprint('stream', __name__)
@@ -30,6 +30,7 @@ def run_page(page):
     events = queue.Queue()
 
     def compute():
+        outcome = (None, None)
         with external_cancellation_scope(cancelled.is_set), stage_reporting(
             lambda name: events.put(('stage', {'stage': name}))
         ):
@@ -37,11 +38,12 @@ def run_page(page):
                 check_cancelled()
                 result = compute_page(job)
                 check_cancelled()
-                events.put(('complete', (result, None)))
-            except CoreJobCancelled:
-                pass
-            except Exception as exc:
-                events.put(('complete', (None, exc)))
+                outcome = (result, None)
+            except BaseException as exc:  # noqa: BLE001 - every exit must end the stream
+                outcome = (None, exc)
+            finally:
+                # A disconnected client never reads this; a connected one must not wait forever.
+                events.put(('complete', outcome))
 
     @stream_with_context
     def generate():

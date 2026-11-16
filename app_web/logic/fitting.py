@@ -670,7 +670,7 @@ def _generate_fitting_latex(
 
 def _parse_comparison_candidates(raw_candidates: object) -> list[dict[str, Any]]:
     if raw_candidates is None or not str(raw_candidates).strip():
-        raise ValueError("comparison candidates must be provided.")
+        raise ValueError(_dual_msg("必须提供比较候选模型配置。", "comparison candidates must be provided."))
     try:
         decoded = json.loads(str(raw_candidates))
     except ValueError as exc:
@@ -680,14 +680,19 @@ def _parse_comparison_candidates(raw_candidates: object) -> list[dict[str, Any]]
 
     candidates = decoded.get("candidates") if isinstance(decoded, Mapping) else decoded
     if isinstance(candidates, (str, bytes, bytearray, memoryview)) or not isinstance(candidates, Sequence):
-        raise ValueError("comparison candidates must be a JSON list or an object with a candidates list.")
+        raise ValueError(_dual_msg(
+            "比较候选模型配置必须是 JSON 列表，或包含 candidates 列表的对象。",
+            "comparison candidates must be a JSON list or an object with a candidates list.",
+        ))
     normalized: list[dict[str, Any]] = []
     for index, candidate in enumerate(candidates, start=1):
         if not isinstance(candidate, Mapping):
-            raise ValueError(f"comparison candidates[{index}] must be an object.")
+            raise ValueError(_dual_msg(
+                f"比较候选模型 candidates[{index}] 必须是对象。", f"comparison candidates[{index}] must be an object."
+            ))
         normalized.append({str(key): value for key, value in candidate.items()})
     if not normalized:
-        raise ValueError("comparison candidates must contain at least one candidate.")
+        raise ValueError(_dual_msg("比较候选模型配置至少需要一个候选。", "comparison candidates must contain at least one candidate."))
     return normalized
 
 

@@ -165,6 +165,12 @@ def _extract_data_text(form, files, allow_file: bool = True) -> str:
             try:
                 content = file.read().decode("utf-8")
                 return validate_text_size(content, "上传文件")
+            except OSError as exc:
+                _logger.warning("Uploaded file could not be read", exc_info=True)
+                raise ValueError(_dual_msg(
+                    f"上传文件无法读取: {file.filename}",
+                    f"Uploaded file could not be read: {file.filename}",
+                )) from exc
             except ValueError as exc:
                 raise _input_error_with_context(
                     exc,
@@ -183,6 +189,12 @@ def _extract_named_text(text_field: str, file_field: str, form, files, allow_fil
             try:
                 content = file.read().decode("utf-8")
                 return validate_text_size(content, f"上传文件 ({file_field})")
+            except OSError as exc:
+                _logger.warning("Uploaded file could not be read", exc_info=True)
+                raise ValueError(_dual_msg(
+                    f"上传文件无法读取: {file.filename}",
+                    f"Uploaded file could not be read: {file.filename}",
+                )) from exc
             except ValueError as exc:
                 raise _input_error_with_context(
                     exc,
