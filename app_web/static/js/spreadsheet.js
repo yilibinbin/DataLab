@@ -361,6 +361,7 @@
     for (var rr = 0; rr < this._rows.length; rr++) {
       while (this._rows[rr].length < this._headers.length) this._rows[rr].push('');
     }
+    if (!this._modalEl || !this._modalEl.classList.contains('open')) this._ensureMinSize();
     this._render();
     return true;
   };

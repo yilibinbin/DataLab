@@ -190,8 +190,10 @@
       } finally { applying = false; }
     }
     var panel = document.getElementById('dynamic-params-container');
+    var mutationObserver = null;
     if (panel && typeof MutationObserver === 'function') {
-      new MutationObserver(applyPending).observe(panel, {childList: true, subtree: true});
+      mutationObserver = new MutationObserver(applyPending);
+      mutationObserver.observe(panel, {childList: true, subtree: true});
     }
     function receive(patch) {
       if (dirty || !patch || !patch[page]) return;
@@ -258,29 +260,49 @@
       try { await navigator.clipboard.writeText(link.value); notice('copied'); }
       catch (error) { notice('copyFailed'); link.focus(); link.select(); }
     });
-    window.addEventListener('collab:session_state', function (event) {
+    var onSessionState = function (event) {
       var snapshot = event.detail;
       participantRequest++; active = true; buttons(); renderParticipants(snapshot.participants);
       receive(snapshot.shared_state);
       if (dirty) schedule();
       else if (!Object.prototype.hasOwnProperty.call(snapshot.shared_state, page)) send();
-    });
-    ['joined', 'left'].forEach(function (event) {
-      window.addEventListener('collab:' + event, function (e) {
-        notice(event, e.detail.participant); refreshParticipants();
-      });
-    });
-    window.addEventListener('collab:error', function (event) {
-      notice(['patch_too_large', 'unauthorized_or_state_too_large'].includes(event.detail.code) ? 'tooLarge' : 'error');
-    });
-    window.addEventListener('collab:disconnect', function () {
+    };
+    var onJoined = function (event) { notice('joined', event.detail.participant); refreshParticipants(); };
+    var onLeft = function (event) { notice('left', event.detail.participant); refreshParticipants(); };
+    var onError = function (event) {
+      notice(event.detail.code === 'patch_too_large' ? 'tooLarge' :
+        event.detail.code === 'unauthorized_or_state_too_large' ? 'stateError' : 'error');
+    };
+    var onDisconnect = function () {
       active = false; schedule.cancel(); buttons(); notice('disconnected');
-    });
-    window.addEventListener('pagehide', function () {
+    };
+    function teardown() {
       operation++; busy = false; pendingValues = {}; dirty = false;
       schedule.cancel(); active = false; participantRequest++;
-      api.leaveSession(); renderParticipants([]); buttons(); notice('disconnected');
-    });
+      if (mutationObserver && typeof mutationObserver.disconnect === 'function') mutationObserver.disconnect();
+      if (window.removeEventListener) {
+        window.removeEventListener('collab:session_state', onSessionState);
+        window.removeEventListener('collab:joined', onJoined);
+        window.removeEventListener('collab:left', onLeft);
+        window.removeEventListener('collab:error', onError);
+        window.removeEventListener('collab:disconnect', onDisconnect);
+        window.removeEventListener('pagehide', teardown);
+      }
+      var callbacks = window.DATALAB_PAGE_TEARDOWN || [];
+      var index = callbacks.indexOf(teardown);
+      if (index !== -1) callbacks.splice(index, 1);
+      if (api.teardown) api.teardown();
+      else api.leaveSession();
+      renderParticipants([]); buttons(); notice('disconnected');
+    }
+    window.addEventListener('collab:session_state', onSessionState);
+    window.addEventListener('collab:joined', onJoined);
+    window.addEventListener('collab:left', onLeft);
+    window.addEventListener('collab:error', onError);
+    window.addEventListener('collab:disconnect', onDisconnect);
+    window.addEventListener('pagehide', teardown);
+    window.DATALAB_PAGE_TEARDOWN = window.DATALAB_PAGE_TEARDOWN || [];
+    window.DATALAB_PAGE_TEARDOWN.push(teardown);
     buttons();
     if (window.location.hash.startsWith('#collab=')) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);

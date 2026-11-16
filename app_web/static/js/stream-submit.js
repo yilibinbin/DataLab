@@ -46,7 +46,8 @@
     var stage = document.getElementById("stream-stage");
     var elapsed = document.getElementById("stream-elapsed");
     var cancelButton = document.getElementById("stream-cancel");
-    var controller, timer, finished = false, reader;
+    var resubmitButton = document.getElementById("stream-resubmit");
+    var controller, timer, finished = false, reader, accepted = false;
     function label(key) {
       stage.setAttribute("data-i18n", key);
       stage.textContent = window.i18nModule ? window.i18nModule.t(key) : key;
@@ -57,7 +58,24 @@
       tasks.delete(form);
       cancelButton.hidden = true;
       cancelButton.onclick = null;
+      if (resubmitButton) {
+        resubmitButton.hidden = true;
+        resubmitButton.onclick = null;
+      }
       restore();
+    }
+    function interrupted() {
+      if (finished) return;
+      finish();
+      panel.hidden = false;
+      label("stream.connectionLost");
+      if (!resubmitButton) return;
+      resubmitButton.hidden = false;
+      resubmitButton.onclick = function () {
+        panel.hidden = true;
+        if (typeof form.requestSubmit === "function") form.requestSubmit(submitter || undefined);
+        else form.submit();
+      };
     }
     function fallback() {
       if (finished) return;
@@ -96,6 +114,7 @@
         else panel.hidden = true;
       }});
       cancelButton.onclick = function () { cancel(form, true); };
+      if (resubmitButton) resubmitButton.hidden = true;
       panel.hidden = false;
       cancelButton.hidden = false;
       label("stream.stage.queued");
@@ -116,14 +135,19 @@
       var parser = createParser(function (event, data) {
         if (finished) return;
         var payload = JSON.parse(data);
-        if (event === "error") throw new Error("Stream failed");
-        if (event === "queued") label("stream.stage.queued");
+        if (event === "error") { fallback(); return; }
+        if (event === "queued") { accepted = true; label("stream.stage.queued"); }
         if (event === "stage" && ["computing", "latex", "plots", "pdf", "rendering"].indexOf(payload.stage) !== -1) {
           label("stream.stage." + payload.stage);
         }
         if (event === "result") {
           if (typeof payload.html !== "string") throw new Error("Missing result");
           finish();
+          var teardown = window.DATALAB_PAGE_TEARDOWN || [];
+          window.DATALAB_PAGE_TEARDOWN = [];
+          teardown.forEach(function (cleanup) {
+            try { cleanup(); } catch (error) { /* Keep replacement progressing. */ }
+          });
           document.open();
           document.write(payload.html);
           document.close();
@@ -135,9 +159,9 @@
         parser.feed(decoder.decode(chunk.value, {stream: !chunk.done}));
         if (chunk.done) break;
       }
-      if (!finished) fallback();
+      if (!finished) (accepted ? interrupted : fallback)();
     } catch (error) {
-      if (!finished) fallback();
+      if (!finished) (accepted ? interrupted : fallback)();
     } finally {
       if (reader) {
         try { await reader.cancel(); } catch (error) { /* Already aborted/disconnected. */ }

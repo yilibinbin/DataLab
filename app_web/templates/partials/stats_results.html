@@ -1,8 +1,12 @@
 {% if result %}
+{% if result.result.advanced %}
+  {% set workflow_display = namespace(label=result.result.workflow_mode) %}
+  {% for zh, en, value in stats_workflow_choices %}{% if value == result.result.workflow_mode %}{% set workflow_display.label = zh ~ ' / ' ~ en %}{% endif %}{% endfor %}
+{% endif %}
 <section class="results">
   <div class="results-header">
     <div>
-      <h2><span data-i18n="stats.resultsTitlePrefix">统计结果 · 模式：</span>{{ result.result.method_label }}</h2>
+      <h2><span data-i18n="stats.resultsTitlePrefix">统计结果 · 模式：</span>{% if result.result.advanced %}<span data-dual-text="{{ workflow_display.label }}">{{ workflow_display.label.split(' / ')[0] }}</span>{% else %}{{ result.result.method_label }}{% endif %}</h2>
       <p class="muted">
         mp.dps: {% if result.mp_precision %}{{ result.mp_precision }}{% else %}<span data-i18n="label.default">默认</span>{% endif %}
         · <span data-i18n="label.rows">行数</span>: {{ result.rows|length }}
