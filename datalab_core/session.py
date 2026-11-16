@@ -92,10 +92,19 @@ class SessionService:
                 extra={"active_request_id": self._active_request_id},
             )
 
+        outer_token = _CURRENT_CANCELLATION_TOKEN.get()
+        own_checker = self.cancellation_checker
+
+        def is_cancelled() -> bool:
+            return bool(
+                (own_checker is not None and own_checker())
+                or (outer_token is not None and outer_token.is_cancelled())
+            )
+
         self._active_request_id = request.request_id
         self._cancel_token = _CancellationToken(
             request_id=request.request_id,
-            external_checker=self.cancellation_checker,
+            external_checker=is_cancelled,
         )
         context_token = _CURRENT_CANCELLATION_TOKEN.set(self._cancel_token)
         primary_exception: BaseException | None = None
