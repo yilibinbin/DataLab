@@ -314,3 +314,9 @@ L6a-2…5 ✅。
   - desktop d7f2a8b：验收 2402 passed / 0 failed。
   - 依次合并到集成分支（无冲突）：a881dbf、2c93149、fb3e1a3、d6ac7a2、686112f、cc07d4f。
 - **复审 r1**（覆盖 `e628846..cc07d4f`，修复 diff 63 文件 +2869/−351）：两席探活均 OK；Codex 与 Antigravity 同一提示（附分诊清单，逐条核对 B1–B34 是否关闭 + 新缺陷）；CodeRabbit CLI `--base-commit e628846`。
+- **复审 r1 结果**（`e628846..cc07d4f`）：
+  - 合并后全量 pytest（cc07d4f）：**5324 passed / 9 skipped / 0 failed**；ruff、mypy 97、wheel 冒烟通过。
+  - Codex（second-opinion 参照模型）完成：B1、B2、B4–B10、B12–B20 等已关闭；**B3 未关闭**（queued 后收到 error 仍自动重提）；B11 部分（种子已校验；MCMC 运行异常降级为 LSQ + 警告属原有设计 → 台账 M）；B21 部分（Windows 不回收、无标记兼容分支可能误删用户目录）；B32 部分（超长单行、成功渲染无截断提示）；新风险：隐式重加权在斜率依赖参数时。
+  - CodeRabbit（`--base-commit e628846`，71 文件，17 条）：有效运行。成立：隐式重加权反例（a=4/21 vs 显式最优 3/17）、求根判据两处回归（附反例）、bfcache 恢复后协作失效、暂存清理异常阻断启动（惰性 iterdir、非法 UTF-8）、Bootstrap 19 位种子被拒（第 1 轮 `_parse_int` 防护的副作用）、语言切换与流式结果、表格列显示、工作流 `inputs.version` 内插、默认次数绕过上限、双语警告重复、取消时先放锁后删 .part；驳回：`decimal_rows` 缺失（存在）、corefit 测试参数无效（测试通过）、求根未读 MC 样本数（`root_solving.py:121–123` 读取）；台账：triage 文档表格竖线（文档）。
+  - **Antigravity 缺席**：探活通过后正式腿以 `RESOURCE_EXHAUSTED (429) / AI credits balance is too low` 失败（rc=3，0 字节）。按规则额度错误不重试，判缺席；仅一席 → 本复审**待定**，已询问用户。
+- **修复第 2 轮**（审查步骤 3 的第 2 轮）：4 个 Codex 任务（gpt-6.1-sol high），基于 a823e4c：webfront `task-mwjtefci-j8vfjh`、desktop `task-mwjtefnd-959zhm`、corefit `task-mwjteg0d-yosk5u`、corestat `task-mwjtegch-0nwppc`。
