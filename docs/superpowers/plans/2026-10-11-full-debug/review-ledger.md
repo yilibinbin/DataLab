@@ -286,3 +286,6 @@ L6a-2…5 ✅。
 - 审查 r1：task-mwjcxmuo-958j6s（只读；按更新后的规则使用 Codex 默认模型与 effort）。
 - L8b 审查 r1：首次 task-mwjcxmuo-958j6s 因 Codex `Quota exceeded` 失败（9 s）；一行 `codex exec` 探测返回 OK → 重派 task-mwjd1nje-ixqun1 完成。结论：协议/CSRF/路由 ✅、锁与取消检查 ✅、断连取消与锁释放（真实探针）✅、SessionService 外层取消/嵌套/并发/error_category ✅、共享页面函数 ✅、前端解析/取消/回退/a11y/i18n ✅、行数基线 ✅、TeX 临时配置未入库 ✅。Important：worker 以 CoreJobCancelled/BaseException 结束时流只发保活（探针复现）；Minor：上传 OSError 退化为通用键、比较候选结构错误纯英文。
 - 协调者修复 r1（改动仅数行）：RED 14 failed（含测试夹具问题两次修正：multipart 编码在客户端读文件 → 先用 EnvironBuilder 编码再补丁）→ GREEN 12 passed；验收 249 文件 3984 passed / 0 failed；守卫 201 passed → e136075、88f1538 → 复审 r1 task-mwjf6gkc-dga5ge。
+- L8b 复审 r1（task-mwjf6gkc-dga5ge）✅：三项已修复；以 00db1d2 载入内存时新增 12 个用例全红、当前全绿；KeyboardInterrupt/SystemExit 探针均收到终态、无线程异常钩子触发。→ 合并 eda8867；删除 fd-l8b。**Wave 2 三个 lane 全部合并。**
+- 集成测试 2991 passed / 1 failed：`test_fd_l7b_cancellation::test_real_sse_deadline_interrupts_point_loop[polynomial]` 在 `-n 2` 下 0.05 s 截止时间先于首个 `mp.power` 触发（单独 3/3 通过；L8b 未改 sse/auto_models/cancellation）→ 截止时间放宽到 0.3 s，`calls < 100` 与 `elapsed < 1.0` 仍检验中断（0081897）。
+- CHANGELOG 与能力矩阵补 L8b（流式进度与取消、五页双语输入错误）。
