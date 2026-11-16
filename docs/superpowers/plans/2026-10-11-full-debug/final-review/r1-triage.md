@@ -50,7 +50,7 @@
 | B25 | CR app_web/logic | 各页 `latex_precision`/`result_digits`/`stats_digits`/`root_display_digits` 等 | 无上限；零值单元格按位数补零，10^9 位约 1 GB | 源码：`validate_web_form_limits` 不检查这些字段 |
 | B26 | CR extrapolation_methods | `extrapolation_methods/power_law.py:18`、`shared/extrapolation_engine.py:275` | L3 新的 `PowerLawDomainError`（ValueError）不在逐行跳过的捕获列表 → 一行出错整批中止 | 源码 |
 | B27 | CR datalab_core | `datalab_core/extrapolation.py:114` | 嵌套 `power_law_config.precision` 不受核心 1 000 000 位上限约束 | 待实现者测试复现 |
-| B28 | CR root_solving | `root_solving/bounds.py:67` | 越界容差 `eps·1024·max(1,|bound|)`：精度 16 时 `[0,1e-20]` 接受 `-1e-15`（L3 新文件） | 源码与数值推算 |
+| B28 | CR root_solving | `root_solving/bounds.py:67` | 越界容差 `eps·1024·max(1, abs(bound))`：精度 16 时 `[0,1e-20]` 接受 `-1e-15`（L3 新文件） | 源码与数值推算 |
 | B29 | CR datalab_core | `datalab_core/statistics_compute.py:224` | 权重悬殊时 `W − W2/W` 灾难性抵消 → 样本方差退化为总体方差，标签仍为样本（L3 让小 σ 走正权重路径） | 待实现者测试复现 |
 | B30 | CR fitting | `fitting/implicit_model.py:775` | 观测隐式残差 `a*x − u/2` 直接用目标 σ；绝对 σ 下参数方差偏 4 倍（等价显式模型 `u=2ax` 为 1/56，现为 1/14） | 待实现者以显式模型为参照复现 |
 | B31 | codex C P1 | `app_desktop/update_controller.py:475` | 用户主动取消下载被报为“更新失败” | 源码 |
