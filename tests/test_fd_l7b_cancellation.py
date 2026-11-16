@@ -25,7 +25,8 @@ def test_real_sse_deadline_interrupts_point_loop(monkeypatch, model):
         return original_power(*args, **kwargs)
 
     monkeypatch.setattr(auto_models.mp, "power", slow_power)
-    monkeypatch.setattr(sse, "MAX_SSE_WALLCLOCK_SECONDS", 0.05)
+    # Long enough to reach the first basis evaluation under parallel load; 0.3 s / 10 ms per call stays far below 100 rows.
+    monkeypatch.setattr(sse, "MAX_SSE_WALLCLOCK_SECONDS", 0.3)
     app = server.create_app()
     app.config["TESTING"] = True
     values = ",".join(str(i) for i in range(1, 101))
