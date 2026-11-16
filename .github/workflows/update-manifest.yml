@@ -60,6 +60,11 @@ jobs:
           $signature = Get-AuthenticodeSignature -FilePath (Join-Path $env:RUNNER_TEMP $env:ASSET_PATTERN)
           if ($signature.Status -ne 'Valid') { throw "Authenticode signature status is $($signature.Status)" }
 
+      - name: Set up Python for hashing
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.13"
+
       - name: Record verified SHA-256
         shell: bash
         env:
@@ -68,7 +73,7 @@ jobs:
           set -euo pipefail
           # Record "<hash>  <bare file name>" so the generate job can check its own copy.
           # Python's hashlib works on both the macOS and Windows runners.
-          python3 -c 'import hashlib, pathlib, sys; p = pathlib.Path(sys.argv[1]); print(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}")' \
+          python -c 'import hashlib, pathlib, sys; p = pathlib.Path(sys.argv[1]); print(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}")' \
             "$RUNNER_TEMP/$ASSET_PATTERN" > "$RUNNER_TEMP/$ASSET_PATTERN.sha256"
 
       - name: Upload verified SHA-256

@@ -74,7 +74,7 @@
       resubmitButton.onclick = function () {
         panel.hidden = true;
         if (typeof form.requestSubmit === "function") form.requestSubmit(submitter || undefined);
-        else form.submit();
+        else HTMLFormElement.prototype.submit.call(form);
       };
     }
     function fallback() {

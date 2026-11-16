@@ -29,6 +29,24 @@ _WEB_LATEX_GROUP_FIELDS = frozenset({
     "latex_group_size", "error_latex_group_size", "fit_latex_group_size",
     "stats_latex_group_size",
 })
+# Same range as the form inputs (max="12") and the desktop spin boxes.
+WEB_LATEX_GROUP_SIZE_MAX = 12
+_WEB_LIMIT_FIELD_LABELS = {
+    "latex_precision": ("LaTeX 输入小数位数", "LaTeX input decimals"),
+    "error_latex_precision": ("LaTeX 输入小数位数", "LaTeX input decimals"),
+    "fit_latex_precision": ("LaTeX 输入小数位数", "LaTeX input decimals"),
+    "stats_digits": ("LaTeX 显示位数", "LaTeX display digits"),
+    "result_digits": ("不确定度有效位数", "Uncertainty significant digits"),
+    "error_result_digits": ("不确定度有效位数", "Uncertainty significant digits"),
+    "fit_result_digits": ("不确定度有效位数", "Uncertainty significant digits"),
+    "stats_uncertainty_digits": ("不确定度有效位数", "Uncertainty significant digits"),
+    "root_uncertainty_digits": ("不确定度有效位数", "Uncertainty significant digits"),
+    "root_display_digits": ("显示位数", "Display digits"),
+    "latex_group_size": ("LaTeX 数字分组大小", "LaTeX digit group size"),
+    "error_latex_group_size": ("LaTeX 数字分组大小", "LaTeX digit group size"),
+    "fit_latex_group_size": ("LaTeX 数字分组大小", "LaTeX digit group size"),
+    "stats_latex_group_size": ("LaTeX 数字分组大小", "LaTeX digit group size"),
+}
 
 
 def is_user_facing_value_error(exc: Exception) -> bool:
@@ -135,9 +153,10 @@ def validate_web_form_limits(
     _max_dps, max_samples, max_work = web_limits()
     parse_web_precision(form.get(precision_field))
     for name in _WEB_DIGIT_FIELDS & form.keys():
-        _validate_display_limit(form.get(name), name, _max_dps)
+        # 0 keeps its existing meaning (the page default) for these fields.
+        _validate_display_limit(form.get(name), name, _max_dps, minimum=0)
     for name in _WEB_LATEX_GROUP_FIELDS & form.keys():
-        _validate_display_limit(form.get(name), name, 6, minimum=0)
+        _validate_display_limit(form.get(name), name, WEB_LATEX_GROUP_SIZE_MAX, minimum=0)
     if mc_field is not None:
         sample_limit = min(max_samples, mc_sample_limit) if mc_sample_limit is not None else max_samples
         raw_samples = form.get(mc_field)
@@ -214,9 +233,10 @@ def _validate_display_limit(raw: object, field: str, maximum: int, *, minimum: i
         return
     if value < minimum or value > maximum:
         shown = str(value)
+        label_zh, label_en = _WEB_LIMIT_FIELD_LABELS.get(field, ("显示位数", "Display digits"))
         raise ComputeBudgetError(_dual_msg(
-            f"显示位数或分组大小 {field} 必须在 {minimum} 到 {maximum} 之间（实际 {shown}）。",
-            f"Display digits or group size {field} must be between {minimum} and {maximum} (got {shown}).",
+            f"{label_zh}必须在 {minimum} 到 {maximum} 之间（实际 {shown}）。",
+            f"{label_en} must be between {minimum} and {maximum} (got {shown}).",
         ))
 
 if TYPE_CHECKING:
