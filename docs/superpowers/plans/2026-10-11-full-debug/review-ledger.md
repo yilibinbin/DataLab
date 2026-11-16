@@ -293,3 +293,9 @@ L6a-2…5 ✅。
 ## 第十一批：Phase 5 集成验证
 - ruff 全仓 ✅；mypy 97 文件 ✅；wheel 隔离安装冒烟 ✅（core、5 页 + /docs/、CLI 批处理、桌面导入）。
 - 全量 pytest（d8b64a1，-n 2，--timeout=600）：5201 passed / 2 failed（`test_fd_l3_error_symbol_table` 两项，单独 23/23 通过）。根因：`test_expression_compile_cache` 与 `test_hp_fitter_seed_parallel` 直接设置 `mp.dps`（40/50）不恢复，L3 测试在 `workdps(30)` 外比较，结果只精确到约 32 位。dpsprobe 插件全量确认只有这两个测试泄漏，无产品代码泄漏。修复：conftest 自动恢复 `mp.prec`；L3 断言移入 `workdps(30)` 内（每层单独即可消除失败）。
+
+## 终审 r1（高风险：数值结果、安全、并发、Web 契约）
+- 覆盖：`git diff main...84066d6`（产品代码与已全量测试的 d8b64a1 相同；之后只改测试/台账），按领域切分为 A 数值核心 / B1 Web 后端安全 LaTeX 归档 / B2 Web 前端 / B3 打包发布更新器 / C 桌面 UI，`uncovered.txt` 为空。切分原因：整体约 830 KB，超出单次提示的稳妥上限。
+- 席位：Codex（second-opinion 参照文件：gpt-6-astra max，只读 ephemeral，输出 schema）与 Antigravity（gemini-4-hydrogen-xhigh）。开审前两席一行探活均回复 OK。
+- CodeRabbit：CLI（无 PR）`--agent --deep --fresh --committed --base main`；额度 4/5。
+- 定向检查（不依赖被审代码的参照）：绝对 σ 参数误差对手推闭式解（`tests/test_fd_l2_absolute_sigma.py`）；Mathematica 参照（误差传递一阶/二阶、统计、外推、特殊函数）；SciPy 拟合参照；L8a 迁移前桌面实现冻结副本（`tests/frozen_l8a_statistics_requests.py`，AST 与 dccdf44 一致）。
