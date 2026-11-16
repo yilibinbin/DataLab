@@ -123,6 +123,8 @@ def create_app() -> Flask:
     # SSE streaming endpoints are registered after the regular API
     # blueprint so POST-form alternatives continue to work; SSE callers use GET.
     app.register_blueprint(sse_bp)
+    from app_web.blueprints.stream import bp as stream_bp
+    app.register_blueprint(stream_bp)
 
     return app
 

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Iterable
 from .._security_shim import validate_text_size
 
 from shared.compute_budget import ComputeBudgetError
-from shared.bilingual import _dual_msg
+from shared.bilingual import _dual_msg, split_dual
 
 _logger = logging.getLogger(__name__)
 WEB_DEFAULT_MAX_DPS = 2000
@@ -29,6 +29,14 @@ def is_user_facing_value_error(exc: Exception) -> bool:
     left, separator, right = str(exc).partition(" / ")
     return bool(separator and left.strip() and right.strip()
                 and re.search(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af]", left))
+
+
+def _input_error_with_context(exc: ValueError, zh: str, en: str) -> ValueError:
+    """Attach input context without turning internal text into a user message."""
+    if is_user_facing_value_error(exc):
+        inner_zh, inner_en = split_dual(str(exc))
+        zh, en = f"{zh}: {inner_zh}", f"{en}: {inner_en}"
+    return ValueError(_dual_msg(zh, en))
 
 
 def is_monte_carlo_method(method: str | None) -> bool:
@@ -157,12 +165,11 @@ def _extract_data_text(form, files, allow_file: bool = True) -> str:
             try:
                 content = file.read().decode("utf-8")
                 return validate_text_size(content, "上传文件")
-            except Exception as exc:
-                raise ValueError(
-                    _dual_msg(
-                        f"上传文件无法读取为 UTF-8 文本: {exc}",
-                        f"Uploaded file could not be decoded as UTF-8 text: {exc}",
-                    )
+            except ValueError as exc:
+                raise _input_error_with_context(
+                    exc,
+                    f"上传文件无法读取为 UTF-8 文本: {file.filename}",
+                    f"Uploaded file could not be decoded as UTF-8 text: {file.filename}",
                 ) from exc
     text = (form.get("data_text") or "").strip()
     return validate_text_size(text, "数据文本")
@@ -176,12 +183,11 @@ def _extract_named_text(text_field: str, file_field: str, form, files, allow_fil
             try:
                 content = file.read().decode("utf-8")
                 return validate_text_size(content, f"上传文件 ({file_field})")
-            except Exception as exc:
-                raise ValueError(
-                    _dual_msg(
-                        f"上传文件无法读取为 UTF-8 文本: {exc}",
-                        f"Uploaded file could not be decoded as UTF-8 text: {exc}",
-                    )
+            except ValueError as exc:
+                raise _input_error_with_context(
+                    exc,
+                    f"上传文件无法读取为 UTF-8 文本: {file.filename}",
+                    f"Uploaded file could not be decoded as UTF-8 text: {file.filename}",
                 ) from exc
     text = (form.get(text_field) or "").strip()
     return validate_text_size(text, text_field)

@@ -1,6 +1,8 @@
 """Web orchestration for the shared advanced statistics workflows."""
 from __future__ import annotations
 
+from app_web.progress import report_stage
+
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -285,14 +287,18 @@ def _run_advanced_statistics_impl(data_text: str, form, *, lang: str = "zh", pre
         raise ValueError("无法渲染统计结果。 / Could not render statistics result.")
     text, csv_rows, csv_headers = rendered
     csv_data = _generate_csv_from_rows(csv_rows, headers=csv_headers)
+    report_stage("latex")
     with tempfile.TemporaryDirectory() as temp_dir:
         latex_text = _latex_for(workflow, snapshot, payload, form, Path(temp_dir))
     pdf_b64 = None
     if _is_checked(form, "stats_compile_pdf", False):
+        report_stage("pdf")
         engine = validate_latex_engine(_text(form, "stats_latex_engine", "xelatex"))
         pdf_bytes = compile_latex_safe(latex_text, engine, warnings, "stats")
         if pdf_bytes:
             pdf_b64 = _encode_b64(pdf_bytes)
+    if _is_checked(form, "stats_generate_plots", False):
+        report_stage("plots")
     plot_b64_list = _render_advanced_plots(workflow, payload, snapshot, lang=lang) if _is_checked(form, "stats_generate_plots", False) else []
     return AdvancedStatsResultBundle(
         headers=list(headers), rows=[tuple(row) for row in raw_rows], result=_display_result(snapshot, mode=workflow, precision=precision, fallback_rows=csv_rows, table_headers=csv_headers),

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app_web.progress import report_stage
+
 from dataclasses import dataclass
 
 from .._security_shim import mpmath_synchronized
@@ -153,32 +155,27 @@ def _run_root_solving(form, lang: str = "zh") -> RootSolvingResultBundle:
     constants_text = (form.get("root_constants_text") or "").strip()
 
     with _precision_guard(mp_precision) as applied_precision:
-        try:
-            request = build_root_solving_request(
-                equations=equations,
-                unknown_rows=unknown_rows,
-                constants_enabled=bool(constants_text),
-                constants_view="text",
-                constants_text=constants_text,
-                mode=mode,
-                uncertainty_options=uncertainty_options,
-                precision_digits=applied_precision,
-                display_digits=display_digits,
-                uncertainty_digits=uncertainty_digits,
-                request_id="web-root-solving",
-            )
-        except Exception as exc:  # noqa: BLE001 - preserve the web form error boundary.
-            raise ValueError(str(exc)) from exc
-        try:
-            core_result = create_core_session_service().submit(request)
-        except Exception as exc:  # noqa: BLE001 - preserve the web form error boundary.
-            raise ValueError(str(exc)) from exc
+        request = build_root_solving_request(
+            equations=equations,
+            unknown_rows=unknown_rows,
+            constants_enabled=bool(constants_text),
+            constants_view="text",
+            constants_text=constants_text,
+            mode=mode,
+            uncertainty_options=uncertainty_options,
+            precision_digits=applied_precision,
+            display_digits=display_digits,
+            uncertainty_digits=uncertainty_digits,
+            request_id="web-root-solving",
+        )
+        core_result = create_core_session_service().submit(request)
         if core_result.status is not ResultStatus.SUCCEEDED:
             raise ValueError(_core_failure_message(core_result.payload, "Root solving failed."))
 
         batch = root_batch_payload_to_result(core_result.payload["batch"])
         warnings = [str(value) for value in core_result.warnings]
 
+        report_stage("latex")
         roots: list[RootRow] = []
         backend = ""
         failure: str | None = None

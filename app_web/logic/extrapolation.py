@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app_web.progress import report_stage
+
 import re
 import tempfile
 from dataclasses import dataclass
@@ -226,6 +228,7 @@ def _run_extrapolation(data_text: str, form, lang: str = "zh") -> ExtrapolationR
         data_rows = extrapolation_payload_to_rows(core_result.payload)
         raw_results = extrapolation_payload_to_results(core_result.payload)
         warnings = [*options.warnings, *core_result.warnings]
+    report_stage("latex")
     latex_text = _render_latex(
         headers,
         data_rows,
@@ -244,6 +247,7 @@ def _run_extrapolation(data_text: str, form, lang: str = "zh") -> ExtrapolationR
     generate_plots = _is_checked(form, "generate_plots", default=False)
     plot_b64_list = None
     if generate_plots and data_rows and raw_results:
+        report_stage("plots")
         plot_b64_list = []
         for idx, (row, result) in enumerate(zip(data_rows, raw_results), 1):
             try:
@@ -259,6 +263,7 @@ def _run_extrapolation(data_text: str, form, lang: str = "zh") -> ExtrapolationR
 
     pdf_b64 = None
     if compile_pdf:
+        report_stage("pdf")
         validated_engine = validate_latex_engine(latex_engine)
         pdf_bytes = compile_latex_safe(latex_text, validated_engine, warnings, "extrapolation")
         if pdf_bytes:
