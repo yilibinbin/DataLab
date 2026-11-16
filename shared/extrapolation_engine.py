@@ -11,6 +11,7 @@ from mpmath import mp
 from extrapolation_methods import (
     PowerLawComputationError,
     PowerLawConfig,
+    PowerLawDomainError,
     SequenceAcceleratorConfig,
     SequenceAccelerationError,
     apply_sequence_accelerator,
@@ -272,7 +273,7 @@ def process_extrapolation_rows(
                     levin_variant=levin_variant,
                     verbose=verbose,
                 )
-            except (PowerLawComputationError, SequenceAccelerationError) as exc:
+            except (PowerLawComputationError, PowerLawDomainError, SequenceAccelerationError) as exc:
                 _append_option_warning(
                     opts,
                     _dual_msg(

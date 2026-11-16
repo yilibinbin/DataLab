@@ -78,6 +78,7 @@ def statistics_column_values(
     normalized_headers = [str(item) for item in headers]
     if column not in normalized_headers:
         raise ValueError(_dual_msg(f"找不到统计列: {column}", f"Statistics column not found: {column}"))
+    validate_selected_statistics_columns(normalized_headers, (column,))
     index = normalized_headers.index(column)
     values: list[str] = []
     row_ids: list[str] = []
@@ -90,7 +91,7 @@ def statistics_column_values(
 
 
 def statistics_mpf_text(value: object, precision: int) -> str:
-    return mp.nstr(mp.mpf(value), max(16, int(precision)))
+    return str(mp.nstr(mp.mpf(value), max(16, int(precision))))
 
 
 def statistics_time_series_parse_numeric_token(token: str, *, lang: str = "zh", precision: int = 16, line_num: int = 1) -> str:
@@ -128,4 +129,18 @@ def validate_statistics_columns(value_columns: Sequence[str] | str, headers: Seq
     missing = [column for column in columns if column not in headers]
     if missing:
         raise ValueError(_dual_msg(f"找不到统计列：{missing[0]}。", f"Statistics column not found: {missing[0]}."))
+    validate_selected_statistics_columns(headers, columns)
     return columns
+
+
+def validate_selected_statistics_columns(headers: Sequence[str], columns: Sequence[str]) -> None:
+    """Reject selected names that resolve to more than one table column."""
+    normalized_headers = [str(header) for header in headers]
+    for column in columns:
+        if normalized_headers.count(column) > 1:
+            raise ValueError(
+                _dual_msg(
+                    f"所选统计列名“{column}”在表头中重复。",
+                    f"Selected statistics column {column!r} appears more than once in the header.",
+                )
+            )

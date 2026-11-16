@@ -13,7 +13,12 @@ from shared.error_propagation_engine import (
 from shared.uncertainty import UncertainValue, parse_uncertainty_format
 
 from .expression_engine import format_latex_formula
-from .latex_formatting import _format_value_for_latex_file, _siunitx_column_spec, calculate_dcolumn_format_for_column
+from .latex_formatting import (
+    _format_value_for_latex_file,
+    _siunitx_column_spec,
+    _split_mantissa_exponent,
+    calculate_dcolumn_format_for_column,
+)
 from .latex_tables_common import (
     _build_standalone_preamble,
     _estimate_page_geometry,
@@ -216,6 +221,19 @@ def _uncertain_value_cell(
         uncertainty_digits=uncertainty_digits,
     )
     if sigma_math is not None:
+        if use_dcolumn:
+            mantissa, exponent = _split_mantissa_exponent(mp.mpf(value))
+            formatted = _format_value_for_latex_file(
+                value=mantissa,
+                sigma=None,
+                use_dcolumn=False,
+                latex_input_decimals=None,
+                is_input=is_input,
+                latex_group_size=latex_group_size,
+                uncertainty_digits=uncertainty_digits,
+            )
+            if exponent:
+                formatted += rf" \times 10^{{{exponent}}}"
         return f"\\multicolumn{{1}}{{c}}{{${formatted} \\pm {sigma_math}$}}"
     return formatted
 

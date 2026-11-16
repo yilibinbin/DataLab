@@ -43,6 +43,7 @@ from .statistics_bootstrap import (
     validate_statistics_bootstrap_payload,
 )
 from .statistics_compute import compute_statistics
+from .statistics_table_input import validate_selected_statistics_columns
 from .statistics_hypothesis import (
     HYPOTHESIS_RESULT_CACHE_KIND,
     HYPOTHESIS_WORKFLOW_MODE,
@@ -421,19 +422,18 @@ def build_statistics_requests(
     """Build string-only statistics core requests from normalized tabular data."""
 
     normalized_headers = tuple(str(header) for header in headers)
+    validate_selected_statistics_columns(normalized_headers, (value_col, (sigma_col or "").strip()))
     if not value_col:
         raise ValueError("value_col must be provided.")
     if value_col not in normalized_headers:
         raise ValueError(f"Column not found: {value_col}.")
     value_index = normalized_headers.index(value_col)
-
     sigma_index: int | None = None
     normalized_sigma_col = (sigma_col or "").strip()
     if normalized_sigma_col:
         if normalized_sigma_col not in normalized_headers:
             raise ValueError(f"Column not found: {normalized_sigma_col}.")
         sigma_index = normalized_headers.index(normalized_sigma_col)
-
     normalized_segments = normalize_segments(segments, row_count=len(rows))
     all_source_row_ids = (
         statistics_source_row_ids(len(rows))

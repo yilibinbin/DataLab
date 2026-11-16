@@ -23,6 +23,7 @@ from root_solving.models import (
     RootValue,
     immutable_mapping,
 )
+from root_solving.residuals import scan_candidate_is_valid, solve_normalized_anderson
 from root_solving.uncertainty_policy import attach_root_uncertainty
 from shared.bilingual import _dual_msg
 from shared.precision import MAX_MPMATH_DPS, MIN_MPMATH_DPS, precision_guard
@@ -368,9 +369,15 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                 evidence_left = left_x
                 evidence_right = right_x
                 candidate = _refine_abs_minimum(system, unknown.name, left_x, right_x, problem.precision)
-                if _scan_candidate_is_valid(system, unknown.name, candidate, problem.precision, scan_config):
+                residual = abs(_evaluate_scan_point(system, unknown.name, candidate))
+                if scan_candidate_is_valid(
+                    residual,
+                    _scan_residual_tolerance(system, problem.precision, scan_config),
+                    (left_y, center_y, right_y),
+                    system.nominal_inputs,
+                    configured_tolerance=bool(scan_config.residual_tolerance),
+                ):
                     minimum_tags: set[str] = set()
-                    residual = abs(_evaluate_scan_point(system, unknown.name, candidate))
                     tangent_points = _scan_candidate_finite_difference(
                         system,
                         unknown.name,
@@ -475,7 +482,8 @@ def _refine_scalar_bracket(
     def function(value: mp.mpf) -> mp.mpf:
         return system.evaluate({unknown_name: value})
 
-    return _finite_mpf(mp.findroot(function, (lower, upper), solver="anderson"), "mpmath scan root")
+    guesses = (lower, upper)
+    return _finite_mpf(solve_normalized_anderson(function, guesses), "mpmath scan root")
 
 
 def _refine_abs_minimum(
@@ -530,17 +538,6 @@ def _golden_section_abs_minimum(
                 c_value = d_value
                 d_value = left + ratio * (right - left)
         return _finite_mpf((left + right) / 2, "mpmath scan minimum")
-
-
-def _scan_candidate_is_valid(
-    system: RootExpressionSystem,
-    unknown_name: str,
-    value: mp.mpf,
-    precision: int,
-    scan_config: RootScanConfig,
-) -> bool:
-    residual = abs(_evaluate_scan_point(system, unknown_name, value))
-    return bool(mp.isfinite(residual) and residual <= _scan_residual_tolerance(system, precision, scan_config))
 
 
 def _scan_sample_is_exact_root(residual: mp.mpf) -> bool:
@@ -825,7 +822,7 @@ def _solve_mpmath(problem: RootProblem, system: RootExpressionSystem, mode: Root
 
             try:
                 if len(guesses) == 2 and brackets_sign_change(function, guesses[0], guesses[1]):
-                    root = mp.findroot(function, guesses, solver="anderson")
+                    root = solve_normalized_anderson(function, guesses)
                 else:
                     root = mp.findroot(function, guesses if len(guesses) > 1 else guesses[0])
             except Exception as exc:  # noqa: BLE001
