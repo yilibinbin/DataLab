@@ -228,19 +228,19 @@ def _run_extrapolation(data_text: str, form, lang: str = "zh") -> ExtrapolationR
         data_rows = extrapolation_payload_to_rows(core_result.payload)
         raw_results = extrapolation_payload_to_results(core_result.payload)
         warnings = [*options.warnings, *core_result.warnings]
-    report_stage("latex")
-    latex_text = _render_latex(
-        headers,
-        data_rows,
-        raw_results,
-        caption=caption,
-        latex_precision=latex_precision,
-        latex_group_size=latex_group_size,
-        use_dcolumn=use_dcolumn,
-        result_digits=result_digits,
-        formula_summary=custom_formula if method == "custom" else None,
-    )
     with _precision_guard(applied_precision):
+        report_stage("latex")
+        latex_text = _render_latex(
+            headers,
+            data_rows,
+            raw_results,
+            caption=caption,
+            latex_precision=latex_precision,
+            latex_group_size=latex_group_size,
+            use_dcolumn=use_dcolumn,
+            result_digits=result_digits,
+            formula_summary=custom_formula if method == "custom" else None,
+        )
         formatted_rows = _format_rows(headers, data_rows, raw_results, digits=12, uncertainty_digits=result_digits, mp_precision=applied_precision)
 
     # Generate plots if requested

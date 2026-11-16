@@ -4,6 +4,7 @@ from __future__ import annotations
 from app_web.progress import report_stage
 
 import tempfile
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,8 +35,11 @@ from .common import (
     parse_web_precision,
 )
 from shared import statistics_workflow_specs as specs
+from shared.bilingual import _dual_msg
 from .statistics_advanced_limits import prepare_advanced_statistics_form
 from shared.precision import MAX_MPMATH_DPS, MIN_MPMATH_DPS, precision_guard
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -172,7 +176,7 @@ def _display_result(snapshot: Mapping[str, object], *, mode: str, precision: int
     return values
 
 
-def _render_advanced_plots(workflow: str, payload: Mapping[str, object], snapshot: Mapping[str, object], *, lang: str) -> list[str]:
+def _render_advanced_plots(workflow: str, payload: Mapping[str, object], snapshot: Mapping[str, object], *, lang: str, warnings: list[str] | None = None) -> list[str]:
     """Render optional workflow plots without importing plotting at Web startup."""
     try:
         if workflow == "covariance_correlation":
@@ -212,6 +216,12 @@ def _render_advanced_plots(workflow: str, payload: Mapping[str, object], snapsho
                     output.append(_encode_b64(image))
             return output
     except Exception:
+        _logger.exception("Advanced statistics plot rendering failed: workflow=%s", workflow)
+        if warnings is not None:
+            warnings.append(_dual_msg(
+                "高级统计绘图失败，结果数据仍可用。",
+                "Advanced statistics plot rendering failed; result data is still available.",
+            ))
         return []
     return []
 
@@ -299,7 +309,7 @@ def _run_advanced_statistics_impl(data_text: str, form, *, lang: str = "zh", pre
             pdf_b64 = _encode_b64(pdf_bytes)
     if _is_checked(form, "stats_generate_plots", False):
         report_stage("plots")
-    plot_b64_list = _render_advanced_plots(workflow, payload, snapshot, lang=lang) if _is_checked(form, "stats_generate_plots", False) else []
+    plot_b64_list = _render_advanced_plots(workflow, payload, snapshot, lang=lang, warnings=warnings) if _is_checked(form, "stats_generate_plots", False) else []
     return AdvancedStatsResultBundle(
         headers=list(headers), rows=[tuple(row) for row in raw_rows], result=_display_result(snapshot, mode=workflow, precision=precision, fallback_rows=csv_rows, table_headers=csv_headers),
         latex_text=latex_text, pdf_b64=pdf_b64, plot_b64=(plot_b64_list[0] if plot_b64_list else None), plot_b64_list=plot_b64_list or None,
