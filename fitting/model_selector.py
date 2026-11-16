@@ -13,6 +13,7 @@ from extrapolation_methods import (
     apply_sequence_accelerator,
 )
 from shared.bilingual import _dual_msg
+from shared.cancellation import CoreJobCancelled
 from shared.fitting_uncertainty import ERROR_SCALING_UNWEIGHTED, error_scaling_mode, uses_known_sigma
 from shared.numerics import noise_floor
 
@@ -245,6 +246,8 @@ def auto_fit_dataset(
                 )
             fit = _linear_fit()
             results.append(AutoModelResult(definition.identifier, definition.label, True, fit))
+        except CoreJobCancelled:
+            raise
         except Exception as exc:
             results.append(
                 AutoModelResult(definition.identifier, definition.label, False, None, str(exc))
@@ -277,6 +280,8 @@ def auto_fit_dataset(
                 )
             fit = _custom_fit()
             results.append(AutoModelResult(identifier, display_label, True, fit))
+        except CoreJobCancelled:
+            raise
         except Exception as exc:
             results.append(AutoModelResult(identifier, display_label, False, None, str(exc)))
 

@@ -5,6 +5,8 @@ from typing import Any, cast
 
 import mpmath as mp
 
+from shared.bilingual import _dual_msg
+
 from .jobs import ComputeJobRequest, JobMode, JobOptions
 from .numeric_payload import numeric_payload_tree, numeric_to_payload_string, request_digit_hint
 from .parallel_options import normalize_parallel_options
@@ -153,7 +155,7 @@ def build_fitting_request(
             scale_errors_by_reduced_chi2,
             field_name="scale_errors_by_reduced_chi2",
         ),
-        "mcmc_seed": _validate_optional_int(mcmc_seed, field_name="mcmc_seed"),
+        "mcmc_seed": _validate_mcmc_seed(mcmc_seed),
         "label": _text_value(label, field_name="label"),
         "is_multidim": bool(len(normalized_variable_map) > 1) if is_multidim is None else _validate_bool(is_multidim, field_name="is_multidim"),
         "implicit_definition": normalized_implicit_definition,
@@ -429,7 +431,7 @@ def _direct_fit_input_from_request(
             inputs.get("scale_errors_by_reduced_chi2", False),
             field_name="scale_errors_by_reduced_chi2",
         ),
-        mcmc_seed=_validate_optional_int(inputs.get("mcmc_seed"), field_name="mcmc_seed"),
+        mcmc_seed=_validate_mcmc_seed(inputs.get("mcmc_seed")),
     )
 
 
@@ -817,3 +819,16 @@ def _validate_optional_int(value: int | None, *, field_name: str) -> int | None:
     if value is None:
         return None
     return _validate_int(value, field_name=field_name)
+
+
+def _validate_mcmc_seed(value: object) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 2**32 - 1:
+        raise ValueError(
+            _dual_msg(
+                "MCMC 随机种子必须是 0 到 2^32−1 之间的整数。",
+                "MCMC seed must be an integer between 0 and 2^32−1.",
+            )
+        )
+    return value

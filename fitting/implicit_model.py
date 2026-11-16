@@ -283,15 +283,36 @@ def fit_observed_implicit_variable_linear_model(
             basis_rows.append(row)
 
         _assert_linear_in_free_params(definition, parameter_state, variable_data, targets, offsets, basis_rows)
+        if weight_vec is None:
+            return _solve_observed_linear_least_squares(
+                definition=definition, parameter_state=parameter_state, targets=targets,
+                offsets=offsets, basis_rows=basis_rows, weights=None, data_sigmas=data_sigmas,
+                scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
+            )
+        implicit_name = definition.implicit_variable
+        effective_weights = weight_vec
+        for _ in range(8):
+            result = _solve_observed_linear_least_squares(
+                definition=definition, parameter_state=parameter_state, targets=targets,
+                offsets=offsets, basis_rows=basis_rows, weights=effective_weights,
+                data_sigmas=data_sigmas, scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
+            )
+            transformed: list[mp.mpf] = []
+            for row_index, target in enumerate(targets):
+                scope = _observed_scope_for(definition, variable_data, targets, row_index)
+                slope = mp.diff(lambda u: _eval_equation_with_params(
+                    definition, {**scope, implicit_name: u}, result.params
+                ), target) - 1
+                if slope == 0:
+                    raise ValueError(_dual_msg("隐式残差无法传播目标不确定度。", "Cannot propagate target uncertainty through the implicit residual."))
+                transformed.append(weight_vec[row_index] / (slope * slope))
+            if all(mp.almosteq(old, new, rel_eps=mp.sqrt(mp.eps)) for old, new in zip(effective_weights, transformed)):
+                return result
+            effective_weights = transformed
         return _solve_observed_linear_least_squares(
-            definition=definition,
-            parameter_state=parameter_state,
-            targets=targets,
-            offsets=offsets,
-            basis_rows=basis_rows,
-            weights=weight_vec,
-            data_sigmas=data_sigmas,
-            scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
+            definition=definition, parameter_state=parameter_state, targets=targets,
+            offsets=offsets, basis_rows=basis_rows, weights=effective_weights,
+            data_sigmas=data_sigmas, scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
         )
 
 

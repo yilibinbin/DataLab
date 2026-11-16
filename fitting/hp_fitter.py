@@ -8,7 +8,7 @@ from typing import Callable, Sequence
 from mpmath import mp
 
 from shared.bilingual import _dual_msg
-from shared.cancellation import check_cancelled
+from shared.cancellation import CoreJobCancelled, check_cancelled
 from shared.fitting_uncertainty import covariance_scale_factor, error_scaling_mode, uses_known_sigma
 from shared.parallel_backend import ParallelMapExecutor
 from shared.parallel_config import ParallelWorkload
@@ -233,6 +233,7 @@ class _SeedSolveResult:
     variant_index: int
     solution: tuple[mp.mpf, ...] | None
     error: str | None = None
+    cancelled: bool = False
 
 
 def _solve_seed_variant_task(task: _SeedSolveTask) -> _SeedSolveResult:
@@ -258,6 +259,8 @@ def _solve_seed_variant_task(task: _SeedSolveTask) -> _SeedSolveResult:
             )
             solution = _solve_seed_from_gradients(gradient_funcs, task.seed_variant)
         return _SeedSolveResult(variant_index=task.variant_index, solution=solution)
+    except CoreJobCancelled as exc:
+        return _SeedSolveResult(variant_index=task.variant_index, solution=None, error=str(exc), cancelled=True)
     except Exception as exc:  # noqa: BLE001 - mirror the serial retry path
         return _SeedSolveResult(variant_index=task.variant_index, solution=None, error=str(exc))
 
@@ -497,6 +500,8 @@ def _estimate_systematic_uncertainty(
     for direction, perturbed in (("plus", plus_targets), ("minus", minus_targets)):
         try:
             refits.append(solver(perturbed, base_seed))
+        except CoreJobCancelled:
+            raise
         except Exception as exc:
             notes.append(f"Systematic {direction} refit failed: {exc}")
             refits.append(None)
@@ -712,7 +717,7 @@ def fit_custom_model(
                         current_targets,
                         parameter_state.free_params,
                         chi2,
-                        dof if dof > 0 else 1,
+                        dof,
                         applied_weights,
                         error_scaling,
                     )
@@ -759,22 +764,13 @@ def fit_custom_model(
                             free_solution=solution,
                         )
                     )
+                except CoreJobCancelled:
+                    raise
                 except Exception as exc:  # pragma: no cover - retry path
                     last_exc = exc
 
-            # Seed variants solve independently, so the expensive findroot step
-            # can run across a process pool (P1-6). Only the rebuildable-model
-            # case is safe to parallelize: model_factory closures and non-
-            # picklable dependent-parameter definitions can't cross a process
-            # boundary, so those fall back to the in-process solve. The executor
-            # itself also degrades to serial for small variant counts / few
-            # cores, so tiny fits pay no pool overhead.
-            #
-            # Implicit specs are also excluded: the worker rebuilds the model
-            # from a text recipe via build_model_specification(), which produces
-            # a generic evaluator with no per-point closure to solve the implicit
-            # variable (u/delta), so the output expression would raise "Unknown
-            # variable". The serial branch keeps the real implicit closure.
+            # Only rebuildable, picklable non-implicit models cross the worker
+            # boundary. Implicit models need their per-point evaluation closure.
             can_parallelize = (
                 model_factory is None
                 and _dependent_defs_are_picklable(parameter_state)
@@ -792,6 +788,8 @@ def fit_custom_model(
                         variants_tried += 1
                         try:
                             solutions.append(_solve_seed(variant))
+                        except CoreJobCancelled:
+                            raise
                         except Exception as exc:  # noqa: BLE001 - retry path
                             last_exc = exc
                             solutions.append(None)
@@ -824,6 +822,8 @@ def fit_custom_model(
                 for index in range(len(variants)):
                     check_cancelled()
                     res = ordered.get(index)
+                    if res is not None and res.cancelled:
+                        raise CoreJobCancelled(res.error or "Core job was cancelled.")
                     if res is None or res.solution is None:
                         if res is not None and res.error:
                             last_exc = ValueError(res.error)
