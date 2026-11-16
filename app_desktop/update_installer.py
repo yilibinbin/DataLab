@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import platform
+import logging
 import os
+import re
+import secrets
 import shutil
 import stat
 import subprocess
@@ -17,7 +20,9 @@ from shared.bilingual import _dual_msg
 from shared.update_payload import sha256_file
 
 _STAGING_MARKER = ".datalab-update-stage"
-_STAGING_MARKER_CONTENT = "DataLab installer stage v1\n"
+_STAGING_MARKER_PREFIX = b"DataLab installer stage v1\n"
+_STAGING_MARKER_RE = re.compile(rb"DataLab installer stage v1\n[0-9a-f]{32}\n")
+logger = logging.getLogger(__name__)
 
 
 class InstallerLaunchError(RuntimeError):
@@ -33,54 +38,38 @@ class InstallerLaunchResult:
 def cleanup_stale_staging_dirs(
     root: Path | None = None, *, max_age_seconds: float = 7 * 24 * 60 * 60,
 ) -> None:
-    """Remove old updater staging directories owned by this user."""
+    """Best-effort removal of old, marked updater staging directories."""
     root = root or Path(tempfile.gettempdir())
-    current_uid = getattr(os, "getuid", lambda: None)()
-    cutoff = time.time() - max(max_age_seconds, 0)
+    is_windows = getattr(os, "name", "") == "nt"
     try:
-        entries = root.iterdir()
-    except OSError:
-        return
-    for entry in entries:
-        if not entry.name.startswith("datalab-update-") or entry.is_symlink():
-            continue
-        try:
-            info = entry.stat(follow_symlinks=False)
-            if (
-                not stat.S_ISDIR(info.st_mode)
-                or stat.S_IMODE(info.st_mode) != 0o700
-                or info.st_mtime >= cutoff
-            ):
+        current_uid = None if is_windows else getattr(os, "getuid", lambda: None)()
+        cutoff = time.time() - max(max_age_seconds, 0)
+        for entry in root.iterdir():
+            if not entry.name.startswith("datalab-update-") or entry.is_symlink():
                 continue
-            if current_uid is None or info.st_uid != current_uid:
-                continue
-            marker = entry / _STAGING_MARKER
             try:
-                marker_info = marker.lstat()
-            except FileNotFoundError:
-                staged_files = list(entry.iterdir())
-                if len(staged_files) != 1:
+                info = entry.stat(follow_symlinks=False)
+                if not stat.S_ISDIR(info.st_mode) or info.st_mtime >= cutoff:
                     continue
-                staged = staged_files[0]
-                staged_info = staged.stat(follow_symlinks=False)
-                if (
-                    staged.is_symlink()
-                    or not stat.S_ISREG(staged_info.st_mode)
-                    or staged_info.st_uid != current_uid
-                    or not staged.name.startswith("DataLab")
-                    or staged.suffix.lower() not in {".exe", ".pkg"}
+                if not is_windows and (
+                    stat.S_IMODE(info.st_mode) != 0o700
+                    or current_uid is None
+                    or info.st_uid != current_uid
                 ):
                     continue
-            else:
-                if not stat.S_ISREG(marker_info.st_mode) or marker_info.st_uid != current_uid:
+                marker = entry / _STAGING_MARKER
+                marker_info = marker.lstat()
+                if not stat.S_ISREG(marker_info.st_mode):
                     continue
-                if marker_info.st_size != len(_STAGING_MARKER_CONTENT):
+                if not is_windows and marker_info.st_uid != current_uid:
                     continue
-                if marker.read_text(encoding="utf-8") != _STAGING_MARKER_CONTENT:
+                if not _STAGING_MARKER_RE.fullmatch(marker.read_bytes()):
                     continue
-            shutil.rmtree(entry)
-        except OSError:
-            continue
+                shutil.rmtree(entry)
+            except (OSError, UnicodeError, ValueError):
+                logger.warning("Unable to inspect updater staging directory %s", entry, exc_info=True)
+    except (OSError, UnicodeError, ValueError):
+        logger.warning("Unable to enumerate updater staging directories in %s", root, exc_info=True)
 
 
 def _verify(path: Path, expected_sha256: str, expected_size: int) -> None:
@@ -107,7 +96,7 @@ def _stage_verified(path: Path, expected_sha256: str, expected_size: int) -> Pat
     try:
         stage_dir.chmod(0o700)
         marker = stage_dir / _STAGING_MARKER
-        marker.write_text(_STAGING_MARKER_CONTENT, encoding="utf-8")
+        marker.write_bytes(_STAGING_MARKER_PREFIX + secrets.token_hex(16).encode("ascii") + b"\n")
         marker.chmod(0o600)
         with path.open("rb") as source, staged.open("wb") as target:
             while chunk := source.read(1024 * 1024):
