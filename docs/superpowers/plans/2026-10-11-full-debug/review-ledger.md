@@ -300,3 +300,8 @@ L6a-2…5 ✅。
 - CodeRabbit：CLI（无 PR）`--agent --deep --fresh --committed --base main`；额度 4/5。
 - 定向检查（不依赖被审代码的参照）：绝对 σ 参数误差对手推闭式解（`tests/test_fd_l2_absolute_sigma.py`）；Mathematica 参照（误差传递一阶/二阶、统计、外推、特殊函数）；SciPy 拟合参照；L8a 迁移前桌面实现冻结副本（`tests/frozen_l8a_statistics_requests.py`，AST 与 dccdf44 一致）。
 - 全量 pytest（84066d6，-n 2，--timeout=600）：**5203 passed / 9 skipped / 0 failed**（7 分 24 秒）。
+- **终审 r1 结果**（覆盖 84066d6）：
+  - Codex（second-opinion 参照文件模型）5 腿全部完成：A 6 条、B1 6、B2 6、B3 6、C 4；结论均为 “patch is incorrect”。Antigravity（gemini-4-hydrogen-xhigh）5 腿全部完成，A 7、B1 9、B2 13、B3 13、C 7。
+  - CodeRabbit：整分支一次运行退出 0、`review_completed`，但 0 条发现、无 `unreviewedFileCount`、本地无存储结果、用量未变 → **判为无效覆盖**；单目录诊断（app_web/blueprints）即有 6 条。改为 14 个目录逐个审查（全部 `review_completed`，共 76 条）。按目录审查的副作用：大量“接口缺定义/导入失败”类条目系只见本目录所致，逐条驳回（全量 5203 测试通过，定义存在）。
+  - 分诊（`final-review/r1-triage.md`）：34 个阻断项（B1–B34，均对照源码核实，其中 Chromium 实测 `document.write` 重复声明、端到端复现 Web 拟合 LaTeX 截断、实测 `int(Decimal('1e1000000'))` 超时、实测 `security -p installer` rc=2、实测 CLI 读成 `1000e-400`），记入台账若干 Minor，驳回 12 条。
+  - 修复第 1 轮（审查步骤 3 的第 1 轮）：6 个并行 Codex 任务，独立 worktree，均基于 e628846：webfront `task-mwjm1e43-phqrgo`、webback `task-mwjm1edo-u62l1y`、corefit `task-mwjm1enc-si54ye`、corestat `task-mwjm1exc-pc1seq`、desktop `task-mwjm1fa6-coy0vu`（gpt-6.1-sol high）、pkg `task-mwjm1g1g-h4ffyo`（gpt-6.1-sol medium；标准档 gpt-6.1-terra 两次 503 不可用）。
