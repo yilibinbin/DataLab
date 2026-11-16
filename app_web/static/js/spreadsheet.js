@@ -358,6 +358,16 @@
       for (var ec = 0; ec < this._headers.length; ec++) extra.push('');
       this._rows.push(extra);
     }
+    var dataCols = this._headers.length;
+    for (var dr = 0; dr < this._rows.length; dr++) {
+      dataCols = Math.max(dataCols, this._rows[dr].length);
+    }
+    while (this._headers.length < dataCols) {
+      var labelIndex = this._headers.length;
+      var label = String.fromCharCode(65 + labelIndex % 26);
+      if (labelIndex >= 26) label = String.fromCharCode(64 + Math.floor(labelIndex / 26)) + label;
+      this._headers.push(label);
+    }
     for (var rr = 0; rr < this._rows.length; rr++) {
       while (this._rows[rr].length < this._headers.length) this._rows[rr].push('');
     }

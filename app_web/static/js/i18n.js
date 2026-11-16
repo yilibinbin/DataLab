@@ -1061,6 +1061,11 @@
         currentLang = lang;
         localStorage.setItem('datalab_lang', lang);
         document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set('lang', lang);
+          window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+        } catch (e) {}
       }
     },
 

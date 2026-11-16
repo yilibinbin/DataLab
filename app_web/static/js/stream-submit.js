@@ -135,7 +135,7 @@
       var parser = createParser(function (event, data) {
         if (finished) return;
         var payload = JSON.parse(data);
-        if (event === "error") { fallback(); return; }
+        if (event === "error") { (accepted ? interrupted : fallback)(); return; }
         if (event === "queued") { accepted = true; label("stream.stage.queued"); }
         if (event === "stage" && ["computing", "latex", "plots", "pdf", "rendering"].indexOf(payload.stage) !== -1) {
           label("stream.stage." + payload.stage);

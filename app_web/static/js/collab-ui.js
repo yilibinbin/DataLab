@@ -125,6 +125,7 @@
     var leave = document.getElementById('collab-leave');
     var invitation = parseFragment(window.location.hash);
     var opener = null, applying = false, active = false, busy = false, dirty = false;
+    var suspended = false, resumeActive = false;
     var backgrounds = Array.from(document.querySelectorAll('body > header, body > main, body > footer'));
     var oldInert = [], participantRequest = 0, operation = 0, pendingValues = {};
     function t(key) { var fullKey = 'collab.' + key; return window.i18nModule.t(fullKey); }
@@ -193,7 +194,6 @@
     var mutationObserver = null;
     if (panel && typeof MutationObserver === 'function') {
       mutationObserver = new MutationObserver(applyPending);
-      mutationObserver.observe(panel, {childList: true, subtree: true});
     }
     function receive(patch) {
       if (dirty || !patch || !patch[page]) return;
@@ -232,12 +232,13 @@
         }
       });
     });
-    async function enter(makeSession) {
+    async function enter(makeSession, preserveDraft) {
       if (!name.value.trim()) { notice('nameRequired'); name.focus(); return; }
       var entering = ++operation;
       busy = true; buttons();
       try {
-        schedule.cancel(); dirty = false;
+        schedule.cancel();
+        if (!preserveDraft) dirty = false;
         if (makeSession) {
           var created = await api.createSession();
           if (entering !== operation) return;
@@ -276,17 +277,48 @@
     var onDisconnect = function () {
       active = false; schedule.cancel(); buttons(); notice('disconnected');
     };
-    function teardown() {
-      operation++; busy = false; pendingValues = {}; dirty = false;
-      schedule.cancel(); active = false; participantRequest++;
-      if (mutationObserver && typeof mutationObserver.disconnect === 'function') mutationObserver.disconnect();
+    function attach() {
+      window.addEventListener('collab:session_state', onSessionState);
+      window.addEventListener('collab:joined', onJoined);
+      window.addEventListener('collab:left', onLeft);
+      window.addEventListener('collab:error', onError);
+      window.addEventListener('collab:disconnect', onDisconnect);
+      if (mutationObserver) mutationObserver.observe(panel, {childList: true, subtree: true});
+    }
+    function detach() {
       if (window.removeEventListener) {
         window.removeEventListener('collab:session_state', onSessionState);
         window.removeEventListener('collab:joined', onJoined);
         window.removeEventListener('collab:left', onLeft);
         window.removeEventListener('collab:error', onError);
         window.removeEventListener('collab:disconnect', onDisconnect);
-        window.removeEventListener('pagehide', teardown);
+      }
+      if (mutationObserver && typeof mutationObserver.disconnect === 'function') mutationObserver.disconnect();
+    }
+    function suspend(event) {
+      if (!event.persisted || suspended) return teardown();
+      suspended = true;
+      resumeActive = active;
+      operation++; busy = false; schedule.cancel(); active = false; participantRequest++;
+      detach();
+      if (api.teardown) api.teardown();
+      else api.leaveSession();
+      buttons();
+    }
+    function resume(event) {
+      if (!event.persisted || !suspended) return;
+      suspended = false;
+      attach();
+      if (resumeActive && invitation) enter(false, true);
+      resumeActive = false;
+    }
+    function teardown() {
+      operation++; busy = false; pendingValues = {}; dirty = false;
+      schedule.cancel(); active = false; participantRequest++;
+      detach();
+      if (window.removeEventListener) {
+        window.removeEventListener('pagehide', suspend);
+        window.removeEventListener('pageshow', resume);
       }
       var callbacks = window.DATALAB_PAGE_TEARDOWN || [];
       var index = callbacks.indexOf(teardown);
@@ -295,12 +327,9 @@
       else api.leaveSession();
       renderParticipants([]); buttons(); notice('disconnected');
     }
-    window.addEventListener('collab:session_state', onSessionState);
-    window.addEventListener('collab:joined', onJoined);
-    window.addEventListener('collab:left', onLeft);
-    window.addEventListener('collab:error', onError);
-    window.addEventListener('collab:disconnect', onDisconnect);
-    window.addEventListener('pagehide', teardown);
+    attach();
+    window.addEventListener('pagehide', suspend);
+    window.addEventListener('pageshow', resume);
     window.DATALAB_PAGE_TEARDOWN = window.DATALAB_PAGE_TEARDOWN || [];
     window.DATALAB_PAGE_TEARDOWN.push(teardown);
     buttons();
