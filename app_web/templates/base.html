@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="datalab-language" content="{{ request.args.get('lang', request.cookies.get('datalab_lang', '')) }}">
   <title>DataLab Web</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='ui_specs.css') }}">
@@ -106,6 +107,7 @@
       <span id="stream-stage" data-i18n="stream.stage.queued">排队等待计算</span>
       <span data-i18n="stream.elapsed">已用时间</span> <span id="stream-elapsed">00:00</span>
       <button id="stream-cancel" type="button" data-i18n="stream.cancel">取消</button>
+      <button id="stream-resubmit" type="button" data-i18n="stream.resubmit" hidden>重新提交</button>
     </div>
     {% block content %}{% endblock %}
   </main>
@@ -170,7 +172,7 @@
 
       const langToggle = document.getElementById('lang-toggle');
       if (langToggle) {
-        const saved = localStorage.getItem('datalab_lang') || 'zh';
+        const saved = window.i18nModule ? window.i18nModule.getLang() : (localStorage.getItem('datalab_lang') || 'zh');
         langToggle.value = saved;
         setLangCookie(saved);
         updateDocsLinks(saved);

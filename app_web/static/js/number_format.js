@@ -200,7 +200,8 @@
   }
 
   function tableToCsv(table, sci, digits, displayed) {
-    const headers = Array.from(table.querySelectorAll('thead th')).map((th) => th.textContent.trim());
+    const escapeCsv = (value) => `"${String(value).replace(/"/g, '""')}"`;
+    const headers = Array.from(table.querySelectorAll('thead th')).map((th) => escapeCsv(th.textContent.trim()));
     const lines = [headers.join(',')];
     table.querySelectorAll('tbody tr').forEach((tr) => {
       const cells = Array.from(tr.querySelectorAll('td')).map((td) => {
@@ -209,7 +210,7 @@
           const raw = td.dataset.raw ?? value;
           value = displayed ? formatNumber(raw, digits, sci) : String(raw);
         }
-        return `"${String(value).replace(/"/g, '""')}"`;
+        return escapeCsv(value);
       });
       lines.push(cells.join(','));
     });

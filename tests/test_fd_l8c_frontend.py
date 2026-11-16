@@ -230,6 +230,22 @@ def test_dialog_invitation_sync_focus_and_leave():
 ''')
 
 
+def test_page_teardown_hook_cancels_collaboration_debounce():
+    node(DIALOG_HARNESS + r'''
+(async()=>{
+ const pending=new Map(); let next=0;
+ context.setTimeout=(callback,delay)=>{const id=++next;pending.set(id,{callback,delay});return id;};
+ context.clearTimeout=id=>pending.delete(id);
+ ids['collab-name'].value='alice';ids['collab-join'].click();await wait(0);
+ data.value='edited';background.dispatchEvent({type:'input',target:data});
+ assert([...pending.values()].some(timer=>timer.delay===300));
+ const teardown=window.DATALAB_PAGE_TEARDOWN[0];assert.equal(typeof teardown,'function');teardown();
+ assert.equal(pending.size,0);assert.equal(leaves,1);
+ assert.equal(window.DATALAB_PAGE_TEARDOWN.length,0);
+})();
+''')
+
+
 def test_csp_does_not_interpolate_host_directives(monkeypatch):
     monkeypatch.setenv("DATALAB_WEB_SECRET", "l8c-secret")
     monkeypatch.setenv("DATALAB_ENABLE_COLLAB", "1")

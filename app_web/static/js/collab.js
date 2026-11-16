@@ -34,6 +34,17 @@
     });
   }
 
+  function teardown() {
+    var callbacks = window.DATALAB_PAGE_TEARDOWN || [];
+    var index = callbacks.indexOf(teardown);
+    if (index !== -1) callbacks.splice(index, 1);
+    var previous = session;
+    session = null;
+    if (!previous) return;
+    if (previous.cancel) previous.cancel();
+    previous.socket.disconnect();
+  }
+
   function joinSession(sessionId, joinToken, participant, onUpdate) {
     if (!sessionId || !joinToken || typeof window.io !== 'function') {
       return Promise.reject(new Error('协作连接不可用 / Collaboration unavailable'));
@@ -130,8 +141,10 @@
     });
   }
 
+  window.DATALAB_PAGE_TEARDOWN = window.DATALAB_PAGE_TEARDOWN || [];
+  window.DATALAB_PAGE_TEARDOWN.push(teardown);
   window.DATALAB_COLLAB = {
-    createSession: createSession, joinSession: joinSession, leaveSession: leaveSession,
+    createSession: createSession, joinSession: joinSession, leaveSession: leaveSession, teardown: teardown,
     sendStateUpdate: sendStateUpdate,
     currentSessionId: function () { return session ? session.sessionId : null; }
   };

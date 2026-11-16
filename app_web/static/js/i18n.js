@@ -19,6 +19,8 @@
       'stream.elapsed': '已用时间',
       'stream.cancel': '取消',
       'stream.cancelled': '已取消',
+      'stream.connectionLost': '进度连接中断，计算状态未知。',
+      'stream.resubmit': '重新提交',
 
       // Collaboration
       'collab.open': '协作',
@@ -41,6 +43,7 @@
       'collab.invited': '收到协作邀请，请输入显示名后加入。',
       'collab.invalidLink': '协作链接无效。',
       'collab.tooLarge': '同步数据过大（补丁上限 64 KiB，共享状态上限 512 KiB）。',
+      'collab.stateError': '协作操作失败（授权失效或数据过大）。',
 
       // Navigation
       'nav.extrapolation': '序列外推',
@@ -528,6 +531,8 @@
       'stream.elapsed': 'Elapsed',
       'stream.cancel': 'Cancel',
       'stream.cancelled': 'Cancelled',
+      'stream.connectionLost': 'Progress connection lost; computation status is unknown.',
+      'stream.resubmit': 'Resubmit',
 
       // Collaboration
       'collab.open': 'Collaborate',
@@ -550,6 +555,7 @@
       'collab.invited': 'Invitation received. Enter a display name to join.',
       'collab.invalidLink': 'Invalid collaboration link.',
       'collab.tooLarge': 'Data too large (64 KiB patch, 512 KiB shared state limit).',
+      'collab.stateError': 'Collaboration operation failed (authorization expired or data too large).',
 
       // Navigation
       'nav.extrapolation': 'Extrapolation',
@@ -1022,7 +1028,11 @@
   };
 
   // Current language
-  let currentLang = localStorage.getItem('datalab_lang') || 'zh';
+  const serverLang = document.querySelector('meta[name="datalab-language"]')?.content;
+  const initialLang = serverLang && /^(zh|zh-cn|zh_cn|cn|en|en-us|en_us)$/i.test(serverLang)
+    ? serverLang.toLowerCase().startsWith('en') ? 'en' : 'zh'
+    : localStorage.getItem('datalab_lang');
+  let currentLang = initialLang || 'zh';
 
   // i18n module
   const i18nModule = {

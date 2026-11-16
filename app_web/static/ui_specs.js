@@ -13,20 +13,20 @@
  */
 
 // Global state
-let uiSpecs = null;
-let uiSpecsCache = null;    // { lang, data } in-memory cache
-let helpSpecsCache = null;  // Cache help specs to avoid repeated fetching
-let isInitialized = false;  // Prevent duplicate initialization
+var uiSpecs = null;
+var uiSpecsCache = null;    // { lang, data } in-memory cache
+var helpSpecsCache = null;  // Cache help specs to avoid repeated fetching
+var isInitialized = false;  // Prevent duplicate initialization
 
 // Cache versions (bump to invalidate localStorage)
-const UI_SPECS_CACHE_VERSION = '2025-12-13.1';
-const HELP_SPECS_CACHE_VERSION = '2025-12-15.1';
+var UI_SPECS_CACHE_VERSION = '2025-12-13.1';
+var HELP_SPECS_CACHE_VERSION = '2025-12-15.1';
 
 // Methods whose parameter panels are server-rendered in the template.
-const TEMPLATE_PANEL_METHODS = new Set(['power_law', 'custom']);
+var TEMPLATE_PANEL_METHODS = new Set(['power_law', 'custom']);
 
-const UI_SPECS_ERROR_KEY = 'errors.ui_specs_load_failed';
-const UI_SPECS_ERROR_FALLBACK = '界面参数加载失败：方法参数与帮助可能不可用，请刷新页面重试。 / '
+var UI_SPECS_ERROR_KEY = 'errors.ui_specs_load_failed';
+var UI_SPECS_ERROR_FALLBACK = '界面参数加载失败：方法参数与帮助可能不可用，请刷新页面重试。 / '
     + 'Failed to load UI parameters: method options and help may be unavailable. Please reload the page.';
 
 function _debugPerfEnabled() {

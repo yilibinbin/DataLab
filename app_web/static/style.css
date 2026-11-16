@@ -2,6 +2,7 @@
   --accent: #45d3ff;
   --accent-2: #7cf2c3;
   --warn: #f7b267;
+  --topbar-offset: 5rem;
 }
 
 .theme-dark {
@@ -920,6 +921,7 @@ tbody tr:hover td {
 .formula-preview .katex-error { color: #ff7b72; font-size: 13px; }
 
 @media (max-width: 720px) {
+  :root { --topbar-offset: 13rem; }
   .hero h1 { font-size: 24px; }
   .actions { flex-direction: column; align-items: flex-start; }
   .topbar { flex-direction: column; align-items: flex-start; gap: 8px; }
@@ -942,7 +944,7 @@ tbody tr:hover td {
   position: fixed; inset: 10% auto auto 50%; transform: translateX(-50%);
   width: min(32rem, 90vw); max-height: 80vh; overflow: auto; z-index: 1200;
   padding: 1.5rem; border: 1px solid var(--border); border-radius: 12px;
-  background: var(--panel, #20252e); color: var(--text, #eee);
+  background: var(--card); color: var(--text);
   box-shadow: 0 0 0 100vmax #0008;
 }
 .collab-dialog label, .collab-dialog input { display: block; width: 100%; margin: .5rem 0; }
@@ -954,7 +956,7 @@ tbody tr:hover td {
 /* Computation progress stays visible while the form is busy. */
 .stream-progress {
   position: sticky;
-  top: 0;
+  top: var(--topbar-offset);
   z-index: 20;
   padding: 0.75rem 1rem;
   margin-bottom: 1rem;
