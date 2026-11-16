@@ -289,3 +289,7 @@ L6a-2…5 ✅。
 - L8b 复审 r1（task-mwjf6gkc-dga5ge）✅：三项已修复；以 00db1d2 载入内存时新增 12 个用例全红、当前全绿；KeyboardInterrupt/SystemExit 探针均收到终态、无线程异常钩子触发。→ 合并 eda8867；删除 fd-l8b。**Wave 2 三个 lane 全部合并。**
 - 集成测试 2991 passed / 1 failed：`test_fd_l7b_cancellation::test_real_sse_deadline_interrupts_point_loop[polynomial]` 在 `-n 2` 下 0.05 s 截止时间先于首个 `mp.power` 触发（单独 3/3 通过；L8b 未改 sse/auto_models/cancellation）→ 截止时间放宽到 0.3 s，`calls < 100` 与 `elapsed < 1.0` 仍检验中断（0081897）。
 - CHANGELOG 与能力矩阵补 L8b（流式进度与取消、五页双语输入错误）。
+
+## 第十一批：Phase 5 集成验证
+- ruff 全仓 ✅；mypy 97 文件 ✅；wheel 隔离安装冒烟 ✅（core、5 页 + /docs/、CLI 批处理、桌面导入）。
+- 全量 pytest（d8b64a1，-n 2，--timeout=600）：5201 passed / 2 failed（`test_fd_l3_error_symbol_table` 两项，单独 23/23 通过）。根因：`test_expression_compile_cache` 与 `test_hp_fitter_seed_parallel` 直接设置 `mp.dps`（40/50）不恢复，L3 测试在 `workdps(30)` 外比较，结果只精确到约 32 位。dpsprobe 插件全量确认只有这两个测试泄漏，无产品代码泄漏。修复：conftest 自动恢复 `mp.prec`；L3 断言移入 `workdps(30)` 内（每层单独即可消除失败）。
