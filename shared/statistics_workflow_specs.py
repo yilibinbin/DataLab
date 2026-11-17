@@ -84,6 +84,8 @@ def parse_bootstrap_resample_count(raw: object, *, default: int = BOOTSTRAP_RESA
             raise ValueError(_dual_msg("Bootstrap 重采样次数必须是整数。", "Bootstrap resample count must be an integer.")) from exc
     # Compare as Decimal: int() of a compact huge value (1e1000000000) would expand it first.
     shown = str(value)
+    if len(shown) > 32:
+        shown = shown[:32] + "…"
     if value < BOOTSTRAP_RESAMPLE_MIN:
         raise ValueError(_dual_msg(
             f"Bootstrap 重采样次数至少为 {BOOTSTRAP_RESAMPLE_MIN}（实际 {shown}）。",

@@ -334,17 +334,18 @@ def _parse_bootstrap_seed(text: str | None) -> int | None:
     if text is None or not text.strip():
         return None
     value = text.strip()
-    if not value.isdecimal():
+    digits = value[1:] if value[:1] in {"+", "-"} else value
+    if not digits or not digits.isdecimal():
         raise ValueError(_dual_msg(
-            "Bootstrap 种子必须是非负整数。",
-            "Bootstrap seed must be a non-negative integer.",
+            "Bootstrap 种子必须是整数。",
+            "Bootstrap seed must be an integer.",
         ))
     try:
         return int(value)
     except ValueError as exc:
         raise ValueError(_dual_msg(
-            "Bootstrap 种子必须是非负整数。",
-            "Bootstrap seed must be a non-negative integer.",
+            "Bootstrap 种子必须是整数。",
+            "Bootstrap seed must be an integer.",
         )) from exc
 
 
