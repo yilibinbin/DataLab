@@ -23,7 +23,14 @@ from root_solving.models import (
     RootValue,
     immutable_mapping,
 )
-from root_solving.residuals import scan_candidate_is_valid, scan_candidate_tolerance, scan_candidates_are_valid, solve_normalized_anderson
+from root_solving.residuals import (
+    golden_section_iteration_count,
+    scan_candidate_is_valid,
+    scan_candidate_tolerance,
+    validate_scan_residuals,
+    scan_evidence_priority,
+    solve_normalized_anderson,
+)
 from root_solving.uncertainty_policy import attach_root_uncertainty
 from shared.bilingual import _dual_msg
 from shared.precision import MAX_MPMATH_DPS, MIN_MPMATH_DPS, precision_guard
@@ -445,7 +452,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
             "scipy" if problem.precision <= 16 else "mpmath",
             details=details,
         )
-        _validate_candidate(system, candidate.values, "scan_multiple", problem.precision, scan_config, unknowns=problem.unknowns, residual_tolerances=tuple(c.residual_tolerance or residual_tolerance for c in unique_candidates))
+        _validate_candidate(system, candidate.values, "scan_multiple", problem.precision, scan_config, unknowns=problem.unknowns, residual_tolerances=tuple(residual_tolerance if c.residual_tolerance is None else c.residual_tolerance for c in unique_candidates))
         return candidate
 
 
@@ -522,7 +529,11 @@ def _golden_section_abs_minimum(
         right = upper
         c_value = right - ratio * (right - left)
         d_value = left + ratio * (right - left)
-        for _ in range(max(80, precision * 2)):
+        scale = max(abs(lower), abs(upper), abs(right - left))
+        iteration_count = golden_section_iteration_count(abs(right - left), scale)
+        if iteration_count is None:
+            return mp.nan  # Reject this minimum without discarding other scan roots.
+        for _ in range(iteration_count):
             scale = max(abs(lower), abs(upper), abs(right - left))
             if abs(right - left) <= mp.eps * scale:
                 break
@@ -536,6 +547,8 @@ def _golden_section_abs_minimum(
                 left = c_value
                 c_value = d_value
                 d_value = left + ratio * (right - left)
+        if abs(right - left) > mp.eps * max(abs(lower), abs(upper), abs(right - left)):
+            return mp.nan
         return _finite_mpf((left + right) / 2, "mpmath scan minimum")
 
 
@@ -565,13 +578,14 @@ def _deduplicate_scan_root_candidates(
         if not roots or abs(candidate.value - roots[-1].value) > tolerance:
             roots.append(candidate)
             continue
-        merged_tags = roots[-1].tags | candidate.tags
+        current = roots[-1]
+        preferred = candidate if scan_evidence_priority(candidate.evidence) > scan_evidence_priority(current.evidence) else current
         roots[-1] = _ScanRootCandidate(
-            roots[-1].value,
-            frozenset(merged_tags),
-            _preferred_scan_evidence(roots[-1].evidence, candidate.evidence),
-            roots[-1].merged_candidates + candidate.merged_candidates,
-            roots[-1].residual_tolerance or candidate.residual_tolerance,
+            preferred.value,
+            current.tags | candidate.tags,
+            preferred.evidence,
+            current.merged_candidates + candidate.merged_candidates,
+            preferred.residual_tolerance,
         )
     return tuple(roots)
 
@@ -604,28 +618,6 @@ def _scan_classification_details(candidates: Sequence[_ScanRootCandidate], *, pr
     if evidence:
         details["scan_root_evidence"] = evidence
     return details
-
-
-def _preferred_scan_evidence(
-    current: Mapping[str, object],
-    candidate: Mapping[str, object],
-) -> Mapping[str, object]:
-    current_priority = _scan_evidence_priority(current)
-    candidate_priority = _scan_evidence_priority(candidate)
-    if candidate_priority > current_priority:
-        return candidate
-    return current
-
-
-def _scan_evidence_priority(evidence: Mapping[str, object]) -> int:
-    kind = evidence.get("kind")
-    if kind == "bracketed_sign_change":
-        return 3
-    if kind == "local_minimum":
-        return 2
-    if kind == "exact_sample":
-        return 1
-    return 0
 
 
 def _scan_root_evidence_payload(candidate: _ScanRootCandidate, *, precision: int) -> dict[str, object]:
@@ -874,10 +866,8 @@ def _validate_candidate(
     )
     if residual_tolerances:
         name = system.unknown_names[0]
-        valid = scan_candidates_are_valid(tuple(abs(system.evaluate({name: value})) for value in values), residual_tolerances)
-    else:
-        valid = residual_norm <= tolerance
-    if not valid:
+        validate_scan_residuals(tuple(abs(system.evaluate({name: value})) for value in values), residual_tolerances)
+    elif not residual_norm <= tolerance:
         raise ValueError(
             _solver_error(
                 "求解器残差超过容差。",
@@ -885,6 +875,7 @@ def _validate_candidate(
                 f"residual={residual_norm}; tolerance={tolerance}",
             )
         )
+
 
 
 def _residual_tolerance(system: RootExpressionSystem, precision: int) -> mp.mpf:

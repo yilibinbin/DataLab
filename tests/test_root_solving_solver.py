@@ -336,7 +336,7 @@ def test_scan_multiple_duplicate_candidates_record_merge_count_without_changing_
 
     assert len(result.roots) == 1
     evidence = cast(Mapping[str, Mapping[str, Any]], result.details["scan_root_evidence"])
-    assert evidence["0"]["kind"] == "local_minimum"
+    assert evidence["0"]["kind"] == "exact_sample"
     assert evidence["0"]["merged_candidates"] == 2
 
 
@@ -361,7 +361,7 @@ def test_scan_multiple_dedup_preserves_representative_value_and_order() -> None:
 
     assert [candidate.value for candidate in deduped] == [mp.mpf("0.1"), mp.mpf("0.5")]
     assert deduped[0].merged_candidates == 2
-    assert deduped[0].evidence["kind"] == "bracketed_sign_change"
+    assert deduped[0].evidence["kind"] == "exact_sample"
 
 
 def test_scan_multiple_rejects_system_shape() -> None:

@@ -4,6 +4,26 @@ from collections.abc import Callable, Mapping, Sequence
 
 from mpmath import mp
 
+from shared.bilingual import _dual_msg
+
+
+def golden_section_iteration_count(
+    width: mp.mpf,
+    scale: mp.mpf,
+    *,
+    maximum: int = 10_000,
+) -> int | None:
+    """Budget geometric contraction, with a bounded cost for extreme precision."""
+    target_width = mp.eps * scale
+    if width <= target_width:
+        return 0
+    required = int(mp.ceil(mp.log(width / target_width) / mp.log(1 / ((mp.sqrt(5) - 1) / 2)))) + 2
+    return required if required <= maximum else None
+
+
+def scan_evidence_priority(evidence: Mapping[str, object]) -> int:
+    return {"exact_sample": 3, "bracketed_sign_change": 2, "local_minimum": 1}.get(str(evidence.get("kind")), 0)
+
 
 def solve_normalized_anderson(
     function: Callable[[mp.mpf], mp.mpf], guesses: Sequence[mp.mpf]
@@ -36,8 +56,12 @@ def scan_candidate_is_valid(
     return bool(mp.isfinite(residual) and residual <= tolerance)
 
 
-def scan_candidates_are_valid(residuals: Sequence[mp.mpf], tolerances: Sequence[mp.mpf]) -> bool:
-    return len(residuals) == len(tolerances) and all(
-        scan_candidate_is_valid(residual, tolerance)
-        for residual, tolerance in zip(residuals, tolerances, strict=True)
-    )
+def validate_scan_residuals(residuals: Sequence[mp.mpf], tolerances: Sequence[mp.mpf]) -> None:
+    if len(residuals) != len(tolerances):
+        raise ValueError(_dual_msg("扫描候选残差与容差数量不一致。", "Scan residual and tolerance counts differ."))
+    for index, (residual, tolerance) in enumerate(zip(residuals, tolerances, strict=True)):
+        if not scan_candidate_is_valid(residual, tolerance):
+            raise ValueError(_dual_msg(
+                f"扫描候选 {index} 的残差超过容差：残差={residual}；容差={tolerance}。",
+                f"Scan candidate {index} residual exceeded tolerance. residual={residual}; tolerance={tolerance}",
+            ))
