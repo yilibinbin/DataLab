@@ -362,7 +362,7 @@
     for (var dr = 0; dr < this._rows.length; dr++) {
       dataCols = Math.max(dataCols, this._rows[dr].length);
     }
-    while (this._headers.length < dataCols) {
+    while (!this.fixedHeaders && this._headers.length < dataCols) {
       var labelIndex = this._headers.length;
       var label = String.fromCharCode(65 + labelIndex % 26);
       if (labelIndex >= 26) label = String.fromCharCode(64 + Math.floor(labelIndex / 26)) + label;

@@ -9,6 +9,7 @@ from flask import Blueprint, Response, abort, stream_with_context
 from app_web._security_shim import csrf_protect
 from app_web.progress import stage_reporting
 from shared.cancellation import check_cancelled, external_cancellation_scope
+from shared.bilingual import _dual_msg
 from .page_execution import PAGE_VIEWS, compute_page, prepare_page, render_page
 
 bp = Blueprint('stream', __name__)
@@ -70,7 +71,7 @@ def run_page(page):
             raise
         except Exception:
             _logger.exception('Web form stream failed')
-            yield _frame('error', {'message': '进度连接失败，正在重新提交。 / Progress connection failed; resubmitting.'})
+            yield _frame('error', {'message': _dual_msg('进度连接失败。', 'Progress connection failed.')})
         finally:
             cancelled.set()
 
