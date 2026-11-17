@@ -328,3 +328,9 @@ L6a-2…5 ✅。
   - corestat e737cc5：协调者验收发现**本轮引入的回归**——重写 `parse_bootstrap_resample_count` 时把 `int()` 移到上限比较之前，B24 复发；表现为验收卡死（`sample` 栈 `mpd_qexport_u`），第 1 轮回归测试正是卡住项 → 改为 Decimal 比较后再转换；验收 1274 passed。另结束第 1 轮遗留孤儿 pytest 5 个（2 个满 CPU 约 5 小时）。
   - 合并（无冲突）：c7c91b2 webfront、7aca39f desktop、aded263 extras、6c400d3 corefit、f882cf1 corestat。全量 pytest（f882cf1）**5366 passed / 9 skipped / 0 failed**；ruff、mypy 97、wheel 冒烟通过。
 - **复审 r2**（`cc07d4f..f882cf1`，29 文件 +945/−135，含 44124d1）：探活 Codex OK；Antigravity 仍 429 额度不足 → 按用户决定由会话内审查代替（ses_e19353247ffeeH3AIz8Ysm56U7）；CodeRabbit `--base-commit cc07d4f`（额度 5/5）。
+- **复审 r2 结果**（`cc07d4f..f882cf1`）：
+  - Codex（4145 s）：R1–R10、R12–R15 等关闭；R11 驳回证据“归因成立”；新发现 P2×2（重加权未收敛诊断在桌面路径被 `attach_fit_diagnostics` 抹掉；黄金分割迭代上限不足以达到新停止条件）、P1×2（标记文件无界读取；单行截断提示措辞）。
+  - 会话内替代（ses_e19353247ffeeH3AIz8Ysm56U7）：R1–R23 中 21 关闭、R9/R11 部分；R11 驳回证据成立（main、cc07d4f、f882cf1 均 4/21）；**Critical C1**：scan_multiple 在精度约 20–35 位丢失 10–15 位（协调者以解析解复现：p=20/25/30 由 6e-22/1e-26/7e-32 退化为 1.46e-19；p=35 在第 2 轮前已是 1.46e-19）；Important I1（同 Codex P2）、I2（预览不规范化 U+2028/NBSP，预览与计算不一致）；Minor 7。
+  - CodeRabbit（`--base-commit cc07d4f`，有效运行）：3 条 minor（单公式截断信息、固定表头被扩列、合并根继承他者容差）。
+  - 三方都确认：暂存清理不会删除无标记目录；Bootstrap 次数解析先比较后转换；bfcache 逻辑正确。
+- **修复第 3 轮（审查步骤 3 的最后一轮）**：基于 100b03e，3 个并行任务——root `task-mwjztcmt-oss3tr`（gpt-6-astra high：该区域连续两轮修复后又出回归）、desktop `task-mwjztcxj-kg6mc6`（gpt-6.1-sol high）、web `task-mwjztd81-cl4ddb`（gpt-6.1-sol medium）。清单见 `final-review/r2-items.md` 与各简报。
