@@ -45,8 +45,19 @@ def attach_fit_diagnostics(
         weights=weights,
         precision=precision,
     )
+    previous = fit_result.details.get(_DIAGNOSTICS_KEY)
+    previous_warnings = (
+        _diagnostic_warning_texts(previous)
+        if isinstance(previous, Mapping)
+        else ()
+    )
+    existing_warnings = _diagnostic_warning_texts(fit_result.details)
+    upstream_warnings = tuple(
+        warning for warning in existing_warnings if warning not in previous_warnings
+    )
+    diagnostics["diagnostic_warnings"] = list(warnings)
     fit_result.details[_DIAGNOSTICS_KEY] = diagnostics
-    deduped_warnings = tuple(dict.fromkeys(warnings))
+    deduped_warnings = tuple(dict.fromkeys((*upstream_warnings, *warnings)))
     if deduped_warnings:
         fit_result.details["diagnostic_warnings"] = list(deduped_warnings)
     else:

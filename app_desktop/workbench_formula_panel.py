@@ -739,6 +739,11 @@ def _formula_editor_candidate(editor: QWidget | None) -> bool:
 
 def _localize_preview_label(owner: Any, label: QWidget) -> None:
     text = owner._tr("点击放大公式", "Click to enlarge formula")
+    notice = label.property("datalab_preview_limit_message")
+    if notice:
+        from shared.bilingual import _split_dual
+
+        text = owner._tr(*_split_dual(str(notice))) + "\n" + text
     label.setToolTip(text)
     label.setAccessibleDescription(text)
 
