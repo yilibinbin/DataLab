@@ -58,12 +58,21 @@ def cleanup_stale_staging_dirs(
                 ):
                     continue
                 marker = entry / _STAGING_MARKER
-                marker_info = marker.lstat()
+                try:
+                    marker_info = marker.lstat()
+                except FileNotFoundError:
+                    logger.debug("Skipping updater staging directory without marker: %s", entry)
+                    continue
                 if not stat.S_ISREG(marker_info.st_mode):
                     continue
                 if not is_windows and marker_info.st_uid != current_uid:
                     continue
-                if not _STAGING_MARKER_RE.fullmatch(marker.read_bytes()):
+                marker_size = len(_STAGING_MARKER_PREFIX) + 32 + 1
+                if marker_info.st_size != marker_size:
+                    continue
+                with marker.open("rb") as stream:
+                    marker_bytes = stream.read(marker_size + 1)
+                if not _STAGING_MARKER_RE.fullmatch(marker_bytes):
                     continue
                 shutil.rmtree(entry)
             except (OSError, UnicodeError, ValueError):

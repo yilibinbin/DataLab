@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from io import StringIO
 from typing import Final, cast
@@ -44,12 +44,34 @@ _PREVIEW_MAX_ROWS: Final = 20
 _PREVIEW_MAX_EXPRESSION_CHARS: Final = 1000
 
 
-class _FormulaRows(tuple[tuple[str, str], ...]):
+class _PreviewText(str):
+    """A bounded source prefix with its truncation state and deferred copy source."""
+
     def __new__(
-        cls, rows: Sequence[tuple[str, str]], *, truncated: bool = False,
+        cls, text: str, *, truncated_chars: bool = False,
+        copy_source: Callable[[], str] | None = None,
+    ) -> _PreviewText:
+        instance = super().__new__(cls, text)
+        instance.truncated_chars = truncated_chars
+        instance.copy_source = copy_source
+        return instance
+
+    def strip(self, chars: str | None = None) -> _PreviewText:
+        return _PreviewText(super().strip(chars), truncated_chars=self.truncated_chars,
+                            copy_source=self.copy_source)
+
+
+class _FormulaRows(tuple[tuple[str, str | None], ...]):
+    def __new__(
+        cls, rows: Sequence[tuple[str, str | None]], *,
+        truncated_rows: bool = False, truncated_chars: bool = False,
+        copy_source: Callable[[], str] | None = None,
     ) -> _FormulaRows:
         instance = super().__new__(cls, rows)
-        instance.truncated = truncated
+        instance.truncated_rows = truncated_rows
+        instance.truncated_chars = truncated_chars
+        instance.truncated = truncated_rows or truncated_chars
+        instance.copy_source = copy_source
         return instance
 
 
@@ -91,13 +113,21 @@ class FormulaPreviewDialog(QDialog):
         formulas: Sequence[tuple[str, str | None]] | None = None,
     ) -> None:
         super().__init__(parent)
-        self.formulas, self._preview_truncated = (
-            _bounded_formula_rows(formulas) if formulas is not None else (None, False)
+        source = formulas if formulas is not None else expression
+        self._copy_source = getattr(source, "copy_source", None)
+        if self._copy_source is None:
+            self._copy_source = (
+                (lambda: "\n".join(row[0] for row in formulas))
+                if formulas is not None else lambda: str(expression)
+            )
+        self.formulas = _bounded_formula_rows(formulas) if formulas is not None else None
+        bounded_expression = _bounded_expression(expression or "")
+        self.expression = "\n".join(row[0] for row in self.formulas) if self.formulas is not None else bounded_expression
+        limited = self.formulas if self.formulas is not None else bounded_expression
+        self._preview_notice = _preview_limit_message(
+            bool(getattr(limited, "truncated_rows", False)),
+            bool(getattr(limited, "truncated_chars", False)),
         )
-        self._preview_truncated = self._preview_truncated or bool(
-            getattr(formulas, "truncated", False)
-        )
-        self.expression = "\n".join(row[0] for row in self.formulas) if self.formulas is not None else expression or ""
         self.lhs = lhs
         self.render_result: RenderResult | None = None
         self.setWindowTitle(self._tr("公式预览", "Formula Preview"))
@@ -163,9 +193,7 @@ class FormulaPreviewDialog(QDialog):
         if pixmap is not None and not pixmap.isNull():
             self.formula_surface.setPixmap(pixmap)
             self.formula_surface.setText("")
-            if self._preview_truncated:
-                self.error_label.setText(self._tr(*_split_dual(_preview_limit_message(len(self.formulas or ())))))
-                self.error_label.show()
+            self._show_limit_notice()
             return
         self.formula_surface.setPixmap(QPixmap())
         self.formula_surface.setText(self.expression)
@@ -174,13 +202,17 @@ class FormulaPreviewDialog(QDialog):
                 self._tr("公式渲染不可用；显示源文本。", "Formula rendering unavailable; showing source text.")
             )
             self.error_label.show()
-        if self._preview_truncated:
-            self.error_label.setText(self._tr(*_split_dual(_preview_limit_message(len(self.formulas or ())))))
+        self._show_limit_notice()
+
+    def _show_limit_notice(self) -> None:
+        if self._preview_notice:
+            notice = self._tr(*_split_dual(self._preview_notice))
+            self.error_label.setText("\n".join(filter(None, (self.error_label.text(), notice))))
             self.error_label.show()
 
     def _copy_expression(self) -> None:
         clipboard = QApplication.clipboard()
-        clipboard.setText(self.expression)
+        clipboard.setText(self._copy_source())
 
 
 def open_formula_preview_dialog(
@@ -195,88 +227,105 @@ def open_formula_preview_dialog(
     return dialog
 
 
-def equation_preview_rows(expression: str) -> tuple[tuple[str, str], ...]:
+def equation_preview_rows(expression: str) -> tuple[tuple[str, str | None], ...]:
     lines: list[str] = []
-    total_chars = 0
     max_total_chars = _PREVIEW_MAX_ROWS * _PREVIEW_MAX_EXPRESSION_CHARS
     source = expression[:max_total_chars]
-    truncated = len(source) < len(expression)
+    truncated_rows = False
+    truncated_chars = bool(getattr(expression, "truncated_chars", False)) or len(source) < len(expression)
     for source_line in StringIO(source):
         line = source_line.strip()
         if not line:
             continue
         if len(lines) >= _PREVIEW_MAX_ROWS:
-            truncated = True
+            truncated_rows = True
             break
-        available = max_total_chars - total_chars
-        if available <= 0:
-            truncated = True
-            break
-        bounded = line[: min(_PREVIEW_MAX_EXPRESSION_CHARS, available)]
-        if len(bounded) < len(line):
-            truncated = True
+        bounded = line[:_PREVIEW_MAX_EXPRESSION_CHARS]
+        truncated_chars = truncated_chars or len(bounded) < len(line)
         lines.append(bounded)
-        total_chars += len(bounded)
-    multiple = len(lines) > 1 or truncated
+    multiple = len(lines) > 1 or truncated_rows
     rows = tuple(
         (line, f"F_{{{index}}}" if index >= 10 else f"F_{index}" if multiple else "F")
         for index, line in enumerate(lines, start=1)
     )
-    return _FormulaRows(rows, truncated=truncated)
+    annotated_rows = tuple(
+        (_PreviewText(line, truncated_chars=truncated_chars,
+                      copy_source=getattr(expression, "copy_source", None) or (lambda: str(expression))), lhs)
+        for line, lhs in rows
+    )
+    return _FormulaRows(
+        annotated_rows, truncated_rows=truncated_rows, truncated_chars=truncated_chars,
+        copy_source=getattr(expression, "copy_source", None) or (lambda: str(expression)),
+    )
 
 
 def preview_editor_text(editor: QWidget) -> str:
-    """Read only the bounded prefix needed by formula previews."""
+    """Read a bounded, toPlainText-compatible prefix and defer full reads to Copy."""
     max_chars = _PREVIEW_MAX_ROWS * _PREVIEW_MAX_EXPRESSION_CHARS + 1
+    to_plain_text = getattr(editor, "toPlainText", None)
     document_getter = getattr(editor, "document", None)
     if callable(document_getter):
-        cursor = QTextCursor(document_getter())
+        document = document_getter()
+        cursor = QTextCursor(document)
         cursor.setPosition(0)
         cursor.movePosition(
             QTextCursor.MoveOperation.NextCharacter,
             QTextCursor.MoveMode.KeepAnchor,
             max_chars,
         )
-        return cursor.selectedText().replace("\u2029", "\n")
-    to_plain_text = getattr(editor, "toPlainText", None)
-    if callable(to_plain_text):
-        return str(to_plain_text())[:max_chars]
-    text = getattr(editor, "text", None)
-    return str(text())[:max_chars] if callable(text) else ""
+        return _PreviewText(
+            cursor.selectedText().replace("\u2029", "\n").replace("\u2028", "\n").replace("\u00a0", " "),
+            truncated_chars=cursor.position() < document.characterCount() - 1,
+            copy_source=to_plain_text,
+        )
+    getter = to_plain_text if callable(to_plain_text) else getattr(editor, "text", None)
+    text = str(getter()) if callable(getter) else ""
+    return _PreviewText(text[:max_chars], truncated_chars=len(text) > max_chars,
+                        copy_source=getter if callable(getter) else None)
 
 
-def _bounded_formula_rows(
-    formulas: Sequence[tuple[str, str | None]],
-) -> tuple[tuple[tuple[str, str | None], ...], bool]:
-    bounded: list[tuple[str, str | None]] = []
-    truncated = len(formulas) > _PREVIEW_MAX_ROWS
-    total = 0
-    for expression, lhs in formulas[:_PREVIEW_MAX_ROWS]:
-        remaining = _PREVIEW_MAX_ROWS * _PREVIEW_MAX_EXPRESSION_CHARS - total
-        if remaining <= 0:
-            truncated = True
-            break
-        value = expression[: min(_PREVIEW_MAX_EXPRESSION_CHARS, remaining)]
-        if len(value) < len(expression):
-            truncated = True
-        bounded.append((value, lhs))
-        total += len(value)
-    return tuple(bounded), truncated
-
-
-def _preview_limit_message(count: int) -> str:
-    shown = min(count, _PREVIEW_MAX_ROWS)
-    return _dual_msg(
-        f"仅预览前 {shown} 个方程",
-        f"Previewing the first {shown} equations",
+def _bounded_expression(expression: str) -> _PreviewText:
+    return _PreviewText(
+        expression[:_PREVIEW_MAX_EXPRESSION_CHARS],
+        truncated_chars=bool(getattr(expression, "truncated_chars", False)) or len(expression) > _PREVIEW_MAX_EXPRESSION_CHARS,
+        copy_source=getattr(expression, "copy_source", None),
     )
+
+
+def _bounded_formula_rows(formulas: Sequence[tuple[str, str | None]]) -> _FormulaRows:
+    return _FormulaRows(
+        tuple((_bounded_expression(expression), lhs)
+              for expression, lhs in formulas[:_PREVIEW_MAX_ROWS]),
+        truncated_rows=bool(getattr(formulas, "truncated_rows", False)) or len(formulas) > _PREVIEW_MAX_ROWS,
+        truncated_chars=bool(getattr(formulas, "truncated_chars", False)) or any(
+            len(expression) > _PREVIEW_MAX_EXPRESSION_CHARS
+            for expression, _lhs in formulas[:_PREVIEW_MAX_ROWS]
+        ),
+        copy_source=getattr(formulas, "copy_source", None),
+    )
+
+
+def _preview_limit_message(truncated_rows: bool | int, truncated_chars: bool = False) -> str:
+    zh, en = [], []
+    if truncated_rows:
+        count = (
+            min(truncated_rows, _PREVIEW_MAX_ROWS)
+            if isinstance(truncated_rows, int) and not isinstance(truncated_rows, bool)
+            else _PREVIEW_MAX_ROWS
+        )
+        zh.append(f"仅预览前 {count} 个方程")
+        en.append(f"Previewing the first {count} equations")
+    if truncated_chars:
+        zh.append("公式预览已按字符上限截断")
+        en.append("Formula preview truncated by character limit")
+    return _dual_msg("；".join(zh), "; ".join(en)) if zh else ""
 
 
 def render_formula_rows(
     formulas: Sequence[tuple[str, str | None]], *, color: str,
 ) -> RenderResult:
     """Render each row separately, then compose PNGs without parsing a multiline mathtext."""
-    bounded, _truncated = _bounded_formula_rows(formulas)
+    bounded = _bounded_formula_rows(formulas)
     results = [render_desktop_preview(RenderRequest(source=expression, lhs=lhs, color=color))
                for expression, lhs in bounded]
     if not results:
@@ -423,18 +472,23 @@ def update_formula_preview_with_empty_text(
         label.set_preview_source(expression or "", lhs)
     if isinstance(label, FormulaPreviewLabel):
         label._preview_formulas = formulas
+    label.setProperty("datalab_preview_limit_message", "")
+    label.setToolTip("")
     if not (expression or "").strip():
         label.setPixmap(QPixmap())
         label.setText(empty_text or "")
         return None
-    bounded_formulas = None
-    preview_truncated = bool(getattr(formulas, "truncated", False))
-    if formulas is not None:
-        bounded_formulas, rows_truncated = _bounded_formula_rows(formulas)
-        preview_truncated = preview_truncated or rows_truncated
+    bounded_formulas = _bounded_formula_rows(formulas) if formulas is not None else None
+    bounded_expression = _bounded_expression(expression or "")
+    limited = bounded_formulas if bounded_formulas is not None else bounded_expression
+    preview_notice = _preview_limit_message(
+        bool(getattr(limited, "truncated_rows", False)),
+        bool(getattr(limited, "truncated_chars", False)),
+    )
+    label.setProperty("datalab_preview_limit_message", preview_notice)
     result = render_formula_rows(formulas, color=formula_preview_text_color()) if formulas is not None else render_desktop_preview(
         RenderRequest(
-            source=(expression or "").strip(),
+            source=bounded_expression.strip(),
             language=InputLanguage.DATALAB,
             lhs=lhs,
             color=formula_preview_text_color(),
@@ -454,20 +508,17 @@ def update_formula_preview_with_empty_text(
             )
         label.setPixmap(pixmap)
         label.setText("")
-        if preview_truncated:
-            tooltip_message = _preview_limit_message(len(bounded_formulas or ()))
-            label.setToolTip(_translate_for_widget(label, *_split_dual(tooltip_message)))
+        if preview_notice:
+            label.setToolTip(_translate_for_widget(label, *_split_dual(preview_notice)))
         else:
             label.setToolTip(_translate_for_widget(label, "点击放大公式", "Click to enlarge formula"))
         return result
 
     label.clear()
-    fallback = expression or ""
-    if bounded_formulas is not None:
-        fallback = "\n".join(row for row, _lhs in bounded_formulas)
-        if preview_truncated:
-            zh, en = _split_dual(_preview_limit_message(len(bounded_formulas)))
-            fallback += "\n" + _translate_for_widget(label, zh, en)
+    fallback = "\n".join(row for row, _lhs in bounded_formulas) if bounded_formulas is not None else str(bounded_expression)
+    if preview_notice:
+        fallback += "\n" + _translate_for_widget(label, *_split_dual(preview_notice))
+        label.setToolTip(_translate_for_widget(label, *_split_dual(preview_notice)))
     label.setText(fallback)
     return result
 
