@@ -816,7 +816,7 @@ def _solve_observed_linear_least_squares(
         design=design,
         free_params=free_params,
         chi2=statistics.chi2,
-        dof=statistics.dof if statistics.dof > 0 else 1,
+        dof=statistics.dof,
         error_scaling=error_scaling,
     )
     for name in definition.parameters:
