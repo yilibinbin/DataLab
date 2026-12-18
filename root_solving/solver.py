@@ -25,6 +25,7 @@ from root_solving.models import (
 )
 from root_solving.residuals import (
     ScanRootCandidate as _ScanRootCandidate,
+    bisect_scan_bracket,
     deduplicate_scan_root_candidates as _deduplicate_scan_root_candidates,
     golden_section_iteration_count,
     join_scan_diagnostics,
@@ -317,7 +318,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
         residual_tolerance = _scan_residual_tolerance(system, problem.precision, scan_config)
         configured_scan_step = (upper - lower) / sample_count
         root_candidates: list[_ScanRootCandidate] = []
-        incomplete_minima: list[tuple[_ScanRootCandidate, bool]] = []
+        incomplete: list[tuple[_ScanRootCandidate, bool]] = []
 
         for index, (x_value, y_value) in enumerate(samples):
             if _scan_sample_is_exact_root(y_value):
@@ -344,23 +345,16 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                     )
                 )
 
-        for (left_x, left_y), (right_x, right_y) in zip(samples, samples[1:], strict=False):
+        for index, ((left_x, left_y), (right_x, right_y)) in enumerate(zip(samples, samples[1:]), start=1):
             if not (mp.isfinite(left_y) and mp.isfinite(right_y)):
                 continue
             if left_y * right_y < 0:
-                root_candidates.append(
-                    _ScanRootCandidate(
-                        _refine_scalar_bracket(system, unknown.name, left_x, right_x, problem.precision),
-                        frozenset({"bracketed_sign_change"}),
-                        {
-                            "kind": "bracketed_sign_change",
-                            "left": left_x,
-                            "right": right_x,
-                            "left_value": left_y,
-                            "right_value": right_y,
-                        },
-                    )
-                )
+                evidence = {
+                    "kind": "bracketed_sign_change", "left": left_x, "right": right_x,
+                    "left_value": left_y, "right_value": right_y, "sample_index": index,
+                }
+                value = _refine_scalar_bracket(system, unknown.name, left_x, right_x, problem.precision, evidence)
+                root_candidates.append(_ScanRootCandidate(value, frozenset({"bracketed_sign_change"}), evidence))
 
         triples = zip(samples, samples[1:], samples[2:], strict=False)
         for index, (left, center, right) in enumerate(triples, start=2):
@@ -377,7 +371,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                 valid = scan_candidate_is_valid(residual, candidate_tolerance)
                 minimum = _ScanRootCandidate(candidate, evidence=evidence, residual_tolerance=candidate_tolerance)
                 if evidence.get("refinement_incomplete"):
-                    incomplete_minima.append((minimum, valid))
+                    incomplete.append((minimum, valid))
                 if valid:
                     minimum_tags: set[str] = set()
                     tangent_points = _scan_candidate_finite_difference(
@@ -408,6 +402,8 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
             return scan_candidate_is_valid(residual, candidate.tolerance(residual_tolerance))
 
         valid_candidates = {id(c): c for c in root_candidates if is_valid(c)}
+        incomplete.extend((c, id(c) in valid_candidates) for c in root_candidates
+                          if c.evidence["kind"] == "bracketed_sign_change" and c.evidence.get("refinement_incomplete"))
         unique_candidates = _deduplicate_scan_root_candidates(
             root_candidates,
             tolerance=cluster_tolerance,
@@ -424,9 +420,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
         )
         max_roots = _scan_max_roots(scan_config)
         unique_candidates = unique_candidates[:max_roots]
-        warnings = scan_refinement_warnings(
-            unique_candidates, incomplete_minima, valid_candidates.values(), cluster_tolerance,
-        )
+        warnings = scan_refinement_warnings(unique_candidates, incomplete, valid_candidates.values(), cluster_tolerance)
         if not unique_candidates:
             if warnings:
                 raise ValueError(join_scan_diagnostics(warnings))
@@ -483,23 +477,27 @@ def _refine_scalar_bracket(
     lower: mp.mpf,
     upper: mp.mpf,
     precision: int,
+    evidence: dict[str, object],
 ) -> mp.mpf:
-    if precision <= 16:
-        scipy_optimize = importlib.import_module("scipy.optimize")
-
-        def scalar_float(value: float) -> float:
-            return float(system.evaluate({unknown_name: mp.mpf(str(value))}))
-
-        result = scipy_optimize.root_scalar(scalar_float, bracket=(float(lower), float(upper)), method="brentq")
-        if not result.converged:
-            raise ValueError("SciPy scan bracket solve did not converge.")
-        return _finite_mpf(str(result.root), "SciPy scan root")
-
     def function(value: mp.mpf) -> mp.mpf:
         return system.evaluate({unknown_name: value})
 
-    guesses = (lower, upper)
-    return _finite_mpf(solve_normalized_anderson(function, guesses), "mpmath scan root")
+    try:
+        if precision <= 16:
+            optimize = importlib.import_module("scipy.optimize")
+            result = optimize.root_scalar(lambda x: float(function(mp.mpf(str(x)))),
+                                          bracket=(float(lower), float(upper)), method="brentq")
+            root = _finite_mpf(str(result.root), "SciPy scan root") if result.converged else mp.nan
+        else:
+            root = _finite_mpf(solve_normalized_anderson(function, (lower, upper)), "mpmath scan root")
+        if lower <= root <= upper:
+            return root
+    except Exception:  # The sampled sign change still gives a bisection bracket.
+        pass
+    with precision_guard(max(16, precision), clamp_max=MAX_MPMATH_DPS):
+        if precision < 16:
+            system = replace(system, precision=16)
+        return bisect_scan_bracket(function, lower, upper, evidence)
 
 
 def _refine_abs_minimum(
@@ -520,14 +518,15 @@ def _refine_abs_minimum(
                 return float("inf")
             return float(abs(residual))
 
-        xatol = 1e-5
+        width = upper - lower
+        xatol = min(1e-5, 1e-5 * float(width))
         result = scipy_optimize.minimize_scalar(
             objective, bounds=(float(lower), float(upper)), method="bounded", options={"xatol": xatol},
         )
         if not bool(getattr(result, "success", False)):
             raise ValueError("SciPy scan minimum refinement did not converge.")
         minimum = _finite_mpf(str(result.x), "SciPy scan minimum")
-        evidence["final_width"] = 2 * (math.sqrt(math.ulp(1.0)) * abs(minimum) + xatol)
+        evidence["final_width"] = min(width, 2 * (math.sqrt(math.ulp(1.0)) * abs(minimum) + xatol))
         return minimum
 
     return _golden_section_abs_minimum(system, unknown_name, lower, upper, precision, evidence)

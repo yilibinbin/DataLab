@@ -145,14 +145,22 @@ def test_incomplete_minima_beside_exact_or_bracketed_roots_do_not_warn(monkeypat
 @pytest.mark.parametrize("size", [16, 128, 1024])
 def test_warning_filter_does_not_rescan_roots_for_each_minimum(monkeypatch, size):
     original = residuals.ScanRootCandidate.same_root
+    original_absolute = residuals._within_absolute_tolerance
     comparisons = 0
+    absolute_comparisons = 0
 
     def counted(self, other, tolerance):
         nonlocal comparisons
         comparisons += 1
         return original(self, other, tolerance)
 
+    def counted_absolute(a, b, tolerance):
+        nonlocal absolute_comparisons
+        absolute_comparisons += 1
+        return original_absolute(a, b, tolerance)
+
     monkeypatch.setattr(residuals.ScanRootCandidate, "same_root", counted)
+    monkeypatch.setattr(residuals, "_within_absolute_tolerance", counted_absolute)
     with precision_guard(40):
         # Every rejected minimum sits between two unrelated exact samples.
         roots = [solver._ScanRootCandidate(mp.mpf(i), evidence={"kind": "exact_sample", "sample": i})
@@ -163,6 +171,7 @@ def test_warning_filter_does_not_rescan_roots_for_each_minimum(monkeypatch, size
         }), False) for i in range(0, 4 * size, 4)]
         assert len(residuals.scan_refinement_warnings(roots, rejected, roots, mp.eps)) == size
         assert 0 < comparisons <= 4 * (len(roots) + len(rejected))
+        assert 0 < absolute_comparisons <= 4 * (len(roots) + len(rejected))
 
 
 def _polynomials():
@@ -185,9 +194,9 @@ def _polynomials():
                     root = mp.mpf(base) + mp.mpf(4 * (cell + 3 * k) + offset) / 16
                     reference.append((root, power))
                 equation = factor + "".join(f"*(x-{mp.nstr(r, p + 40)})**{m}" for r, m in reference)
-            # Reproduced on main at this seed and grid (see final-r6-root.md).
+            # Remaining baseline failures after retrying stalled brackets (see final-r7-root.md).
             # Filter after drawing offsets so no later polynomial changes.
-            if (p, case) in {(16, 2), (16, 3), (16, 5), (16, 9), (20, 7)}:
+            if (p, case) in {(16, 2), (16, 5), (16, 9)}:
                 continue
             yield pytest.param(p, base, equation, reference, id=f"p{p}-case{case}")
 
