@@ -215,7 +215,14 @@ def test_qt_check_uses_events_for_completion_and_timeout(
         qtbot.waitUntil(lambda: controller.state is UpdateState.IDLE, timeout=5000)
         assert bool(created) is manual
         assert bool(window.warnings) is (manual and timeout)
-        assert handled == ([] if timeout else ["up-to-date"])
+        if timeout:
+            # Either the Qt timer fires first (no result handled) or the worker notices the
+            # expired deadline itself and reports it as an unavailable result; both are timeouts.
+            assert handled in ([], ["unavailable"])
+            if manual:
+                assert "Update check timed out" in window.warnings[0][1]
+        else:
+            assert handled == ["up-to-date"]
         if not manual:
             assert len(marked) == 1
         else:
