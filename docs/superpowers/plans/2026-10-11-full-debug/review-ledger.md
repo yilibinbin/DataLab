@@ -377,3 +377,5 @@ L6a-2…5 ✅。
 - **补修第 6 轮验收与合并**（基于 cbb9284）：
   - misc（协调者，Y5）614bc6b：插桩确认工作线程自行发现超期时报 `unavailable`（含超时文字），旧断言误判；超时分支接受两条路径并检查用户可见文字，新测试强制该路径；合并 7ede273。
   - root（Codex gpt-6.3-astra xhigh；首个任务停下提问后按协调者决定续跑）Y1/Y2/Y4/Y6/Y7：协调者复验 `rr5/probe_r5.py` 全部为期望值、2.6e39 例三根（修复前一根）、r3/r4 探针结果不变、精度 13/13、病态缩放 1.19e-81。Y7 排除 5 个随机样本（p16 四例、p20 一例），报告逐例给出 main 上同样失败的证据（SciPy 括号不收敛、强缩放残差超限、Anderson 验证失败）。验收 841 passed；a2f1011，合并 5ff3e59。fr6-* 已删。
+- **第 6 轮合并后全量**（5ff3e59 + 台账）：**5589 passed / 9 skipped / 0 failed**；ruff、mypy 97、wheel 冒烟通过。
+- **复审 r6 启动**：范围 `cbb9284..810c215`；Codex gpt-6.3-astra max、Antigravity gemini-4-hydrogen-xhigh、CodeRabbit CLI（committed，base cbb9284）。
