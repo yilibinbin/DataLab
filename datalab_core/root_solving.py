@@ -774,7 +774,10 @@ def _root_scan_evidence_analysis_rows(
         kind_value = _root_scan_evidence_value("kind", raw_evidence.get("kind"))
         if kind_value not in {"exact_sample", "bracketed_sign_change", "local_minimum"}:
             continue
-        for field_name in ("kind", "left", "right", "left_value", "right_value", "sample", "merged_candidates"):
+        for field_name in (
+            "kind", "left", "right", "left_value", "right_value", "sample", "merged_candidates",
+            "refinement_incomplete",
+        ):
             row_value = _root_scan_evidence_value(field_name, raw_evidence.get(field_name))
             if row_value is None:
                 continue
@@ -804,6 +807,8 @@ def _root_scan_evidence_index(value: object) -> int | None:
 
 
 def _root_scan_evidence_value(field_name: str, value: object) -> str | int | None:
+    if field_name == "refinement_incomplete":
+        return "true" if value is True else None
     if value is None or isinstance(value, (bool, float)):
         return None
     if field_name == "merged_candidates":

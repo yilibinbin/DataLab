@@ -76,6 +76,8 @@ def statistics_column_values(
     headers: Sequence[str], rows: Sequence[Sequence[object]], column: str,
 ) -> tuple[list[str], list[str]]:
     normalized_headers = [str(item) for item in headers]
+    if not str(column or "").strip():
+        raise ValueError(_dual_msg("必须指定统计列名。", "A statistics column name is required."))
     if column not in normalized_headers:
         raise ValueError(_dual_msg(f"找不到统计列: {column}", f"Statistics column not found: {column}"))
     validate_selected_statistics_columns(normalized_headers, (column,))
