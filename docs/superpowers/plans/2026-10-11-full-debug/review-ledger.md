@@ -366,3 +366,9 @@ L6a-2…5 ✅。
   - root（Codex gpt-6.3-astra xhigh；首次任务因代理 504 中断，`--resume-last` 续跑）X1/X2/X3/X5/X8/X7：协调者用 `rr4/probe_r4.py`、`rr3/probe_codex.py`、`rr3/probe_cr1.py`、`probe_root_accuracy.py` 复验全部正确（13/13 档，病态缩放 1.19e-81）；核对两确定根之间只用绝对容差、内部字段不进 details。新增固定种子随机解析根测试 42 例（修复前 8 例少报根）。验收 815 passed；e91d127，合并 430f77e。fr5-* 已删。
 - **第 5 轮合并后全量**：首次（ea1314f）5560 passed / 1 failed：`test_mypy_strict_clean_modules` 报 `root_solving/residuals.py` 两处严格类型错误（r5 root 引入；验收脚本只在四个 strict 包改动时跑 mypy，漏检）→ b91dc2e 修复（`cast(int, sample_index)`、`same_root` 返回 `bool`，无行为变化），验收脚本改为任何 .py 改动都跑 mypy 与类型/行数守卫测试。重跑（b91dc2e）**5561 passed / 9 skipped / 0 failed**；ruff、mypy 97、wheel 冒烟通过。
 - **复审 r5 启动**：范围 `0c4fe85..b91dc2e`；Codex gpt-6.3-astra max、Antigravity gemini-4-hydrogen-xhigh、CodeRabbit CLI（committed，base 0c4fe85）。
+- **复审 r5 结果**（范围 0c4fe85..b91dc2e；证据 `_fd-tools/final/rr5/findings_r5.md`，探针 `rr5/probe_r5.py`，在 HEAD、0c4fe85、9866c88、main 上对照）：
+  - 审查方：Codex gpt-6.3-astra max（patch is incorrect 0.99；270 组精度与历史反例通过，自造随机 149 例中 137 例通过，其余与基线相同）；Antigravity gemini-4-hydrogen-xhigh（patch is incorrect 0.95）；CodeRabbit CLI（committed，base 0c4fe85，`review_completed`，1 条 major）。X3、X4、X5、X7、X8、A1、A2 两席均判关闭。
+  - **阻断 2 项**：Y1（三方一致）极小值作簇锚点时，凭其半径把两个确定根间接合并（r5 引入；`(Abs(x)-1)/1e20` 丢 +1）；Y4 预算用尽时的 `(lower+upper)/2` 回退点落在最终区间外却按最终宽度给半径，重复报根（r4 引入）。
+  - 既有、影响常见用法：Y2 p≤16 极小值用 SciPy 默认 xatol=1e-5 精化，半径却取 4·eps·|x|，默认精度下二重根常被报两次（main 同）。
+  - 测试缺陷 Y5（超时分支未容许线程自行超时的合法路径）、Y6（性能测试测不出二次回退）、Y7（随机测试避开 p=16 重根）；台账 Y3（求值消去产生的伪零点，main 同）、Y8（文字）。
+  - 用户授权的第 5 轮已用完 → 交用户决定。
