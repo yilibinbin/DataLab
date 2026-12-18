@@ -392,3 +392,5 @@ L6a-2…5 ✅。
   - misc（协调者，Z5、Z7）ffaf6f1：线程自报超时路径测试固定（停 GUI 定时器、断言恰一次 `unavailable` 含超时文字；关掉线程超时判断即失败）；超时文字断言接受任一语言。合并 653878c。
   - root（Codex gpt-6.3-astra xhigh）Z1/Z2/Z3/Z4/Z6/Z9：协调者独立重跑差分模糊闸门（1000 例）**G1=0、G2=0**，报错 283→64，改善 297 例，完全正确 344→474；`rr3`–`rr6` 探针与上一版相同或更好；精度 13/13；R5 随机测试恢复 2 个原排除样本。验收 864 passed；c14c4ea，合并 7cc1db6。fr7-* 已删。
 - **第 7 轮合并后全量的间歇失败（main 既有，已修）**：`test_pdf_preview_raster_backend.py::test_raster_backend_ui_updates_on_main_thread` 在三次全量中都失败于同一工作进程。根因：pytest-qt 测试结束时对窗口 `close()`、`deleteLater()` 后只调 `processEvents()`（不处理延迟删除），一个工作进程里积压约 300 个隐藏主窗口、约 35 万控件，后续第一次转事件循环耗时 7–8 s，超过该测试 5 s 的等待。main 506b9c3 按同一顺序复现。修复：`tests/conftest.py` 自动 fixture 在每个测试后处理延迟删除（新增回归测试先红后绿）；该顺序回放 2/2 通过。另：单进程回放脚本早期缺 `__main__` 保护，曾造成误导性的 output_inversion 失败与错误的二分结论，已更正并在进度中记录。
+- **第 7 轮合并后全量**（091abba + 台账）：**5614 passed / 9 skipped / 0 failed**；ruff、mypy 97、wheel 冒烟通过（4 进程 279 s，较修复前快约 50 s）。
+- **复审 r7 启动**：范围 `0649159..027b980`（含 conftest 延迟删除修复 Q1）；Codex gpt-6.3-astra max、Antigravity gemini-4-hydrogen-xhigh、CodeRabbit CLI（committed，base 0649159）。
