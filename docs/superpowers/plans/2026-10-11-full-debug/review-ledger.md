@@ -364,3 +364,5 @@ L6a-2…5 ✅。
 - **补修第 5 轮验收与合并**（基于 0c4fe85）：
   - misc（协调者 TDD，X4/A1/X6/A3/A2）0bc6d7c：11 个新测试，修复前 6 红；两项计时测试在产品代码上已绿，反向确认（deadline 移回旧位置、或期限缩回 0.2 s 即失败）；验收 1877 passed；合并 d2daa4d。
   - root（Codex gpt-6.3-astra xhigh；首次任务因代理 504 中断，`--resume-last` 续跑）X1/X2/X3/X5/X8/X7：协调者用 `rr4/probe_r4.py`、`rr3/probe_codex.py`、`rr3/probe_cr1.py`、`probe_root_accuracy.py` 复验全部正确（13/13 档，病态缩放 1.19e-81）；核对两确定根之间只用绝对容差、内部字段不进 details。新增固定种子随机解析根测试 42 例（修复前 8 例少报根）。验收 815 passed；e91d127，合并 430f77e。fr5-* 已删。
+- **第 5 轮合并后全量**：首次（ea1314f）5560 passed / 1 failed：`test_mypy_strict_clean_modules` 报 `root_solving/residuals.py` 两处严格类型错误（r5 root 引入；验收脚本只在四个 strict 包改动时跑 mypy，漏检）→ b91dc2e 修复（`cast(int, sample_index)`、`same_root` 返回 `bool`，无行为变化），验收脚本改为任何 .py 改动都跑 mypy 与类型/行数守卫测试。重跑（b91dc2e）**5561 passed / 9 skipped / 0 failed**；ruff、mypy 97、wheel 冒烟通过。
+- **复审 r5 启动**：范围 `0c4fe85..b91dc2e`；Codex gpt-6.3-astra max、Antigravity gemini-4-hydrogen-xhigh、CodeRabbit CLI（committed，base 0c4fe85）。
