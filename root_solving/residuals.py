@@ -1,7 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from bisect import bisect_left
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
+from itertools import accumulate
+from operator import attrgetter
 
 from mpmath import mp
 
@@ -22,36 +26,61 @@ def golden_section_iteration_count(
     return min(required, maximum)
 
 
-def scan_refinement_warning(left: mp.mpf, right: mp.mpf, *, valid: bool) -> str:
-    interval = f"[{mp.nstr(left, 12)}, {mp.nstr(right, 12)}]"
-    if valid:
-        return _dual_msg(
-            f"区间 {interval} 的极小值精化预算已用尽。候选残差满足容差，但精化未完成。",
-            f"Minimum refinement budget exhausted in {interval}. The residual meets tolerance, "
-            "but refinement is incomplete.",
-        )
+def scan_refinement_warning(left: mp.mpf, right: mp.mpf, index: int, *, valid: bool) -> str:
+    scale, width = max(abs(left), abs(right)), right - left
+    digits = min(40, max(12, int(mp.ceil(mp.log10(scale / width))) + 3)) if scale and width else 12
+    interval = f"[{mp.nstr(left, digits)}, {mp.nstr(right, digits)}]"
+    zh = "残差满足容差" if valid else "残差超限，未能确认有根"
+    en = "The residual meets tolerance." if valid else "The residual exceeds tolerance. The root is unconfirmed."
+    warning = _dual_msg(
+        f"第 {index} 个采样区间 {interval} 的极小值精化预算已用尽，{zh}。",
+        f"The minimum refinement budget was exhausted in sample interval {index} {interval}. {en}",
+    )
+    if len(warning) <= 300:
+        return warning
+    # Keep both locales within 300 characters, even at the largest sample index.
+    zh = "残差合格" if valid else "未能确认有根"
+    en = "refinement budget exhausted. Residual OK" if valid else "minimum unconfirmed (budget exhausted)"
     return _dual_msg(
-        f"区间 {interval} 的极小值精化预算已用尽。候选残差未满足容差，未能确认该处有根。",
-        f"The minimum in {interval} could not be confirmed as a root. The refinement budget was exhausted "
-        "and the residual failed the tolerance check.",
+        f"第 {index} 个采样区间 {interval if len(interval) <= 200 else ''} 精化预算耗尽，{zh}。",
+        f"In sample interval {index} {interval if len(interval) <= 100 else ''} {en}.",
     )
 
 
 def scan_refinement_warnings(
     roots: Sequence[ScanRootCandidate],
-    incomplete: Sequence[tuple[Mapping[str, object], bool]],
-    is_valid: Callable[[ScanRootCandidate], bool],
+    incomplete: Sequence[tuple[ScanRootCandidate, bool]],
+    valid_candidates: Iterable[ScanRootCandidate],
+    tolerance: mp.mpf,
 ) -> list[str]:
-    """Warn only where an unfinished minimum is reported, or leaves its interval without a valid root."""
+    """Reported minima need a warning. Rejected minima need one only without corroboration."""
+    if not incomplete:
+        return []
+    reported = {root.evidence.get("sample_index") for root in roots}
+    if any(not valid for _, valid in incomplete):
+        ordered = sorted(valid_candidates, key=attrgetter("value"))
+        # The nearest coordinate on either side suffices for absolute tolerance. A
+        # farther candidate with a larger radius may reach past it, so keep the
+        # rightmost prefix and leftmost suffix witnesses for the radius check.
+        rightmost = partial(max, key=lambda c: c.value + c.radius)
+        leftmost = partial(min, key=lambda c: c.value - c.radius)
+        prefix = list(accumulate(ordered, rightmost))
+        suffix = list(accumulate(reversed(ordered), leftmost))[::-1]
+
     warnings: list[str] = []
-    for evidence, valid in incomplete:
-        left, right = mp.mpf(evidence["left"]), mp.mpf(evidence["right"])
+    for minimum, valid in incomplete:
+        evidence = minimum.evidence
+        index = evidence["sample_index"]
         if valid:
-            relevant = any(root.evidence is evidence for root in roots)
+            if index not in reported:
+                continue
         else:
-            relevant = not any(left <= root.value <= right and is_valid(root) for root in roots)
-        if relevant:
-            warnings.append(scan_refinement_warning(left, right, valid=valid))
+            i = bisect_left(ordered, minimum.value, key=attrgetter("value"))
+            if i and (minimum.same_root(ordered[i - 1], tolerance) or minimum.same_root(prefix[i - 1], tolerance)):
+                continue
+            if i < len(ordered) and (minimum.same_root(ordered[i], tolerance) or minimum.same_root(suffix[i], tolerance)):
+                continue
+        warnings.append(scan_refinement_warning(evidence["left"], evidence["right"], index, valid=valid))
     return warnings
 
 
@@ -76,24 +105,39 @@ class ScanRootCandidate:
     def tolerance(self, default: mp.mpf) -> mp.mpf:
         return default if self.residual_tolerance is None else self.residual_tolerance
 
+    @property
+    def radius(self) -> mp.mpf:
+        """Coordinate uncertainty at scan precision. SciPy does not supply a final width."""
+        if self.evidence.get("kind") == "exact_sample":
+            return mp.zero
+        resolution = 4 * mp.eps * abs(self.value)
+        width = self.evidence.get("final_width", mp.zero)
+        if self.evidence.get("refinement_incomplete"):
+            return width + resolution
+        return max(width, resolution)
+
+    def same_root(self, other: ScanRootCandidate, tolerance: mp.mpf) -> bool:
+        distance = abs(self.value - other.value)
+        if distance <= tolerance:
+            return True
+        if "local_minimum" not in (self.evidence.get("kind"), other.evidence.get("kind")):
+            return False
+        return distance <= self.radius + other.radius
+
 
 def deduplicate_scan_root_candidates(
     values: Sequence[ScanRootCandidate],
     *,
     tolerance: mp.mpf,
-    relative_tolerance: mp.mpf | None = None,
     is_valid: Callable[[ScanRootCandidate], bool] | None = None,
 ) -> tuple[ScanRootCandidate, ...]:
-    if relative_tolerance is None:
-        relative_tolerance = 64 * mp.eps
     roots: list[ScanRootCandidate] = []
     anchor = None
     for candidate in sorted(values, key=lambda item: item.value):
         # If the whole cluster fails, keep its strongest evidence for final diagnostics.
         rank = (is_valid is None or is_valid(candidate), scan_evidence_priority(candidate.evidence))
-        x = candidate.value
-        if anchor is None or abs(x - anchor) > max(tolerance, relative_tolerance * max(abs(anchor), abs(x))):
-            anchor = x
+        if anchor is None or not anchor.same_root(candidate, tolerance):
+            anchor = candidate
             roots.append(candidate)
             best_rank = rank
             continue

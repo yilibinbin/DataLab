@@ -62,13 +62,14 @@ def test_large_root_duplicate_does_not_use_up_max_roots():
 
 
 @pytest.mark.parametrize(("precision", "base", "gap"), [(16, 10**15, 10), (40, 10**21, 1)])
-def test_default_relative_merge_does_not_widen_explicit_tolerance_or_boundary(precision, base, gap):
+def test_default_and_explicit_tolerance_keep_distinct_exact_roots_off_boundary(precision, base, gap):
     args = (f"(x-{base})*(x-{base + gap})", str(base - 1), str(base + gap + 1), precision)
     default = _scan(*args, sample_count=gap + 2)
     explicit = _scan(*args, sample_count=gap + 2, cluster_tolerance="1e-25")
-    assert [root.value for root in default.roots] == [base]
-    assert "boundary" not in default.details["root_classification_tags"]["0"]
-    assert [root.value for root in explicit.roots] == [base, base + gap]
+    for result in (default, explicit):
+        assert [root.value for root in result.roots] == [base, base + gap]
+        for index in ("0", "1"):
+            assert "boundary" not in result.details["root_classification_tags"][index]
 
 
 def test_valid_minimum_beats_bracket_that_fails_its_residual_check():
