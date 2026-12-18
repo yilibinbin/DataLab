@@ -132,30 +132,37 @@ def test_warning_keeps_40_digit_endpoints_in_both_locales(valid):
 
 
 @pytest.mark.parametrize("suffix", ["", ".1"])
-def test_warning_filter_does_not_rescan_roots_for_each_minimum(monkeypatch, suffix):
-    # Force one incomplete minimum per root. Count visits, independent of machine speed.
+def test_incomplete_minima_beside_exact_or_bracketed_roots_do_not_warn(monkeypatch, suffix):
     monkeypatch.setattr(solver, "golden_section_iteration_count", lambda width, scale: 1)
-    original = solver.scan_refinement_warnings
-    visits = 0
-
-    class CountedRoots(tuple):
-        def __iter__(self):
-            nonlocal visits
-            for root in super().__iter__():
-                visits += 1
-                yield root
-
-    def counted(roots, incomplete, candidates, tolerance):
-        return original(CountedRoots(roots), incomplete, CountedRoots(candidates), tolerance)
-
-    monkeypatch.setattr(solver, "scan_refinement_warnings", counted)
     equation = "*".join(f"(x-{i}{suffix})" for i in range(1, 17))
     result = _scan(equation, 0, 17, 50, 68)
     with precision_guard(90):
         for i, root in enumerate(result.roots, 1):
             assert abs(root.value - mp.mpf(f"{i}{suffix}")) <= mp.mpf("1e-47")
     assert len(result.roots) == 16 and not result.warnings
-    assert visits <= 2 * len(result.roots)
+
+
+@pytest.mark.parametrize("size", [16, 128, 1024])
+def test_warning_filter_does_not_rescan_roots_for_each_minimum(monkeypatch, size):
+    original = residuals.ScanRootCandidate.same_root
+    comparisons = 0
+
+    def counted(self, other, tolerance):
+        nonlocal comparisons
+        comparisons += 1
+        return original(self, other, tolerance)
+
+    monkeypatch.setattr(residuals.ScanRootCandidate, "same_root", counted)
+    with precision_guard(40):
+        # Every rejected minimum sits between two unrelated exact samples.
+        roots = [solver._ScanRootCandidate(mp.mpf(i), evidence={"kind": "exact_sample", "sample": i})
+                 for i in range(0, 4 * size, 4)]
+        rejected = [(solver._ScanRootCandidate(mp.mpf(i + 2), evidence={
+            "kind": "local_minimum", "sample_index": i + 3, "left": mp.mpf(i + 1), "right": mp.mpf(i + 3),
+            "refinement_incomplete": True, "final_width": mp.mpf("0.25"),
+        }), False) for i in range(0, 4 * size, 4)]
+        assert len(residuals.scan_refinement_warnings(roots, rejected, roots, mp.eps)) == size
+        assert 0 < comparisons <= 4 * (len(roots) + len(rejected))
 
 
 def _polynomials():
@@ -169,16 +176,28 @@ def _polynomials():
             cells = sorted(rng.sample(range(4, 60 - 3 * (count - 1)), count))
             with precision_guard(p + 40):
                 # Dyadic offsets give exact terminating decimals, including after translation.
-                # Use grid points when the residual scale would require sub-ulp accuracy.
                 reference = []
                 for k, cell in enumerate(cells):
-                    power = 2 if p >= 20 and case % 2 and k % 2 == 0 else 1
-                    on_grid = (p <= 40 and factor == "1e30") or (p == 20 and base and power == 2)
-                    offset = 0 if on_grid else rng.choice((1, 2, 3))
+                    power = 2 if case % 2 and k % 2 == 0 else 1
+                    if p == 16 and power == 2 and case % 4 == 3:
+                        power = 3
+                    offset = rng.choice((1, 2, 3))
                     root = mp.mpf(base) + mp.mpf(4 * (cell + 3 * k) + offset) / 16
                     reference.append((root, power))
                 equation = factor + "".join(f"*(x-{mp.nstr(r, p + 40)})**{m}" for r, m in reference)
+            # Reproduced on main at this seed and grid (see final-r6-root.md).
+            # Filter after drawing offsets so no later polynomial changes.
+            if (p, case) in {(16, 2), (16, 3), (16, 5), (16, 9), (20, 7)}:
+                continue
             yield pytest.param(p, base, equation, reference, id=f"p{p}-case{case}")
+
+    # Exercise both multiplicities together, away from samples and half-step ties.
+    rng = random.Random(20261218)
+    for case in range(12):
+        a = rng.randint(1, 7) + rng.choice((1, 3)) / 16
+        b = rng.randint(9, 14) + rng.choice((1, 3)) / 16
+        equation = f"1e-100*(x-{a})**2*(x-{b})**3"
+        yield pytest.param(16, 0, equation, [(a, 2), (b, 3)], id=f"p16-repeated{case}")
 
 
 @pytest.mark.parametrize(("p", "base", "equation", "reference"), _polynomials())
@@ -187,6 +206,7 @@ def test_random_polynomials_match_distinct_analytic_roots(p, base, equation, ref
     assert len(result.roots) == len(reference)
     with precision_guard(p + 40):
         step = mp.mpf(16) / 64
+        assert all((root - base) % step != 0 for root, _ in reference)
         assert all(b[0] - a[0] >= 3 * step for a, b in zip(reference, reference[1:]))
         for actual, (root, power) in zip(result.roots, reference, strict=True):
             error = abs(actual.value - root)

@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import partial
-from itertools import accumulate
 from operator import attrgetter
 from typing import cast
 
@@ -59,14 +57,8 @@ def scan_refinement_warnings(
         return []
     reported = {root.evidence.get("sample_index") for root in roots}
     if any(not valid for _, valid in incomplete):
-        ordered = sorted(valid_candidates, key=attrgetter("value"))
-        # The nearest coordinate on either side suffices for absolute tolerance. A
-        # farther candidate with a larger radius may reach past it, so keep the
-        # rightmost prefix and leftmost suffix witnesses for the radius check.
-        rightmost = partial(max, key=lambda c: c.value + c.radius)
-        leftmost = partial(min, key=lambda c: c.value - c.radius)
-        prefix = list(accumulate(ordered, rightmost))
-        suffix = list(accumulate(reversed(ordered), leftmost))[::-1]
+        by_value = attrgetter("value")
+        ordered = sorted(valid_candidates, key=by_value)
 
     warnings: list[str] = []
     for minimum, valid in incomplete:
@@ -76,10 +68,16 @@ def scan_refinement_warnings(
             if index not in reported:
                 continue
         else:
-            i = bisect_left(ordered, minimum.value, key=attrgetter("value"))
-            if i and (minimum.same_root(ordered[i - 1], tolerance) or minimum.same_root(prefix[i - 1], tolerance)):
+            i = bisect_left(ordered, minimum.value, key=by_value)
+            if any(abs(c.value - minimum.value) <= tolerance for c in ordered[max(0, i - 1):i + 1]):
                 continue
-            if i < len(ordered) and (minimum.same_root(ordered[i], tolerance) or minimum.same_root(suffix[i], tolerance)):
+            # On the uniform grid, overlapping evidence spans at most another
+            # two sample steps on either side of the minimum's search interval.
+            left, right = minimum.interval
+            width = right - left
+            start = bisect_left(ordered, left - width, key=by_value)
+            stop = bisect_right(ordered, right + width, key=by_value)
+            if any(minimum.same_root(ordered[j], tolerance) for j in range(start, stop)):
                 continue
         warnings.append(scan_refinement_warning(evidence["left"], evidence["right"], index, valid=valid))
     return warnings
@@ -108,7 +106,7 @@ class ScanRootCandidate:
 
     @property
     def radius(self) -> mp.mpf:
-        """Coordinate uncertainty at scan precision. SciPy does not supply a final width."""
+        """Coordinate uncertainty at scan precision, including the refinement width."""
         if self.evidence.get("kind") == "exact_sample":
             return mp.zero
         resolution = 4 * mp.eps * abs(self.value)
@@ -117,13 +115,26 @@ class ScanRootCandidate:
             return width + resolution
         return max(width, resolution)
 
+    @property
+    def interval(self) -> tuple[mp.mpf, mp.mpf]:
+        """Closed evidence interval. Missing evidence imposes no restriction."""
+        if self.evidence.get("kind") == "exact_sample":
+            if "sample" in self.evidence:
+                sample = self.evidence["sample"]
+                return sample, sample
+        elif "left" in self.evidence and "right" in self.evidence:
+            return self.evidence["left"], self.evidence["right"]
+        return -mp.inf, mp.inf
+
     def same_root(self, other: ScanRootCandidate, tolerance: mp.mpf) -> bool:
         distance = abs(self.value - other.value)
         if distance <= tolerance:
             return True
         if "local_minimum" not in (self.evidence.get("kind"), other.evidence.get("kind")):
             return False
-        return bool(distance <= self.radius + other.radius)
+        left, right = self.interval
+        other_left, other_right = other.interval
+        return bool(left <= other_right and other_left <= right and distance <= self.radius + other.radius)
 
 
 def deduplicate_scan_root_candidates(
@@ -133,15 +144,42 @@ def deduplicate_scan_root_candidates(
     is_valid: Callable[[ScanRootCandidate], bool] | None = None,
 ) -> tuple[ScanRootCandidate, ...]:
     roots: list[ScanRootCandidate] = []
-    anchor = None
-    for candidate in sorted(values, key=lambda item: item.value):
+    # Equal coordinates need a deterministic anchor even when their radii differ.
+    def sort_key(index: int) -> tuple[mp.mpf, int, mp.mpf, tuple[mp.mpf, mp.mpf]]:
+        c = values[index]
+        return c.value, -scan_evidence_priority(c.evidence), c.radius, c.interval
+
+    order = sorted(range(len(values)), key=sort_key)
+    anchor = first_confirmed = None
+    pending, min_right = 0, mp.inf
+    for i, index in enumerate(order):
+        candidate = values[index]
+        # Only earlier members beyond absolute tolerance must overlap this interval.
+        # Their values lie to its left, so just the smallest right endpoint matters.
+        while pending < i and candidate.value - values[order[pending]].value > tolerance:
+            min_right = min(min_right, values[order[pending]].interval[1])
+            pending += 1
+        confirmed = candidate.evidence.get("kind") in ("exact_sample", "bracketed_sign_change")
+        # Each candidate belongs to exactly one cluster. Its first confirmed member
+        # bounds all pairwise distances between confirmed members by tolerance.
+        start_cluster = (
+            anchor is None or not anchor.same_root(candidate, tolerance)
+            or candidate.interval[0] > min_right
+            or (confirmed and first_confirmed is not None and candidate.value - first_confirmed.value > tolerance)
+        )
         # If the whole cluster fails, keep its strongest evidence for final diagnostics.
-        rank = (is_valid is None or is_valid(candidate), scan_evidence_priority(candidate.evidence))
-        if anchor is None or not anchor.same_root(candidate, tolerance):
+        # Preserve the original stable value order for representative ties.
+        rank = (is_valid is None or is_valid(candidate), scan_evidence_priority(candidate.evidence),
+                -candidate.value, -index)
+        if start_cluster:
             anchor = candidate
+            first_confirmed = candidate if confirmed else None
+            pending, min_right = i, mp.inf
             roots.append(candidate)
             best_rank = rank
             continue
+        if confirmed and first_confirmed is None:
+            first_confirmed = candidate
         current = roots[-1]
         roots[-1] = replace(
             candidate if rank > best_rank else current,

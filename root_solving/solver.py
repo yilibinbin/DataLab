@@ -520,10 +520,15 @@ def _refine_abs_minimum(
                 return float("inf")
             return float(abs(residual))
 
-        result = scipy_optimize.minimize_scalar(objective, bounds=(float(lower), float(upper)), method="bounded")
+        xatol = 1e-5
+        result = scipy_optimize.minimize_scalar(
+            objective, bounds=(float(lower), float(upper)), method="bounded", options={"xatol": xatol},
+        )
         if not bool(getattr(result, "success", False)):
             raise ValueError("SciPy scan minimum refinement did not converge.")
-        return _finite_mpf(str(result.x), "SciPy scan minimum")
+        minimum = _finite_mpf(str(result.x), "SciPy scan minimum")
+        evidence["final_width"] = 2 * (math.sqrt(math.ulp(1.0)) * abs(minimum) + xatol)
+        return minimum
 
     return _golden_section_abs_minimum(system, unknown_name, lower, upper, precision, evidence)
 
@@ -567,10 +572,13 @@ def _golden_section_abs_minimum(
         if evidence is not None:
             evidence["final_width"] = right - left
         if abs(right - left) > mp.eps * max(abs(lower), abs(upper), abs(right - left)):
+            # Each contraction retains the better interior point. Also check both midpoints.
+            best = min((c_value, d_value, midpoint, (lower + upper) / 2), key=score)
             if evidence is not None:
                 evidence["refinement_incomplete"] = True
-            # Each contraction retains the better interior point. Also check both midpoints.
-            return min((c_value, d_value, midpoint, (lower + upper) / 2), key=score)
+                if not left <= best <= right:
+                    evidence["final_width"] = upper - lower
+            return best
         return _finite_mpf(midpoint, "mpmath scan minimum")
 
 
