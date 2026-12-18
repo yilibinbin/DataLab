@@ -184,16 +184,38 @@ def test_qt_check_uses_events_for_completion_and_timeout(
         return UpdateCheckResult("up-to-date", "2.3.0")
 
     window = _Window()
-    check_timeout = 1.0 if timeout else 0.2
+    original_warning = window.warning
+
+    def warning(title: str, message: str) -> None:
+        release.set()
+        original_warning(title, message)
+
+    window.warning = warning  # type: ignore[method-assign]
+    # Success never races a short deadline; the timeout branch blocks until the deadline fires.
+    check_timeout = 0.3 if timeout else 30.0
     controller = UpdateController(window, check_for_updates=check, check_timeout=check_timeout)
     controller._qt_application_is_running = lambda: True  # type: ignore[method-assign]
+    handled: list[str] = []
+    original_handle = controller._handle_result
+
+    def handle(result, **kwargs):  # type: ignore[no-untyped-def]
+        handled.append(result.status)
+        return original_handle(result, **kwargs)
+
+    controller._handle_result = handle  # type: ignore[method-assign]
     marked: list[object] = []
-    controller._preferences.mark_checked = marked.append  # type: ignore[method-assign]
+
+    def mark_checked(value: object) -> None:
+        marked.append(value)
+        release.set()
+
+    controller._preferences.mark_checked = mark_checked  # type: ignore[method-assign]
     controller._run_check(manual=manual)
     try:
-        qtbot.waitUntil(lambda: controller.state is UpdateState.IDLE, timeout=1500)
+        qtbot.waitUntil(lambda: controller.state is UpdateState.IDLE, timeout=5000)
         assert bool(created) is manual
         assert bool(window.warnings) is (manual and timeout)
+        assert handled == ([] if timeout else ["up-to-date"])
         if not manual:
             assert len(marked) == 1
         else:
@@ -211,13 +233,10 @@ def test_qt_check_deadline_starts_after_progress_dialog_creation(
     from app_desktop.update_controller import UpdateController, UpdateState
     from shared.update_checker import UpdateCheckResult
 
-    original_monotonic = __import__("time").monotonic
     phase = {"dialog_done": False}
 
     def fake_monotonic() -> float:
-        if phase["dialog_done"]:
-            return 2.0 + (original_monotonic() % 0.01)
-        return 0.0
+        return 2.0 if phase["dialog_done"] else 0.0
 
     monkeypatch.setattr("app_desktop.update_controller.time.monotonic", fake_monotonic)
     original_dialog = QProgressDialog

@@ -107,14 +107,13 @@ class FormulaPreviewLabel(QLabel):
         self._pending_refresh = (timer, refresh)
 
     def mousePressEvent(self, event) -> None:  # type: ignore[no-untyped-def]
+        if event.button() == Qt.MouseButton.LeftButton and self._pending_refresh is not None:
+            timer, refresh = self._pending_refresh
+            if timer.isActive():
+                timer.stop()
+                refresh()
         if event.button() != Qt.MouseButton.LeftButton or not self._preview_expression.strip():
             super().mousePressEvent(event)
-            return
-        if self._pending_refresh is not None and self._pending_refresh[0].isActive():
-            timer, refresh = self._pending_refresh
-            timer.stop()
-            refresh()
-        if not self._preview_expression.strip():
             return
         kwargs = {"formulas": self._preview_formulas} if self._preview_formulas is not None else {}
         dialog = FormulaPreviewDialog(
