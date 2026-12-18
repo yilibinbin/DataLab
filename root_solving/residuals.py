@@ -25,25 +25,57 @@ def golden_section_iteration_count(
     return min(required, maximum)
 
 
-def scan_refinement_warning(left: mp.mpf, right: mp.mpf, index: int, *, valid: bool) -> str:
+def bisect_scan_bracket(
+    function: Callable[[mp.mpf], mp.mpf], left: mp.mpf, right: mp.mpf, evidence: dict[str, object],
+) -> mp.mpf:
+    """Bisect a sampled sign change, leaving its original evidence endpoints intact."""
+    width = right - left
+    scale = max(abs(left), abs(right), width)
+    budget = min(10_000, int(mp.ceil(mp.log(width / (mp.eps * scale), 2))) + 2)
+    negative_left = function(left) < 0
+    for _ in range(budget):
+        if right - left <= mp.eps * max(abs(left), abs(right), right - left):
+            break
+        midpoint = (left + right) / 2
+        value = function(midpoint)
+        if value == 0:
+            return midpoint
+        if (value < 0) == negative_left:
+            left = midpoint
+        else:
+            right = midpoint
+    if right - left > mp.eps * max(abs(left), abs(right), right - left):
+        evidence["refinement_incomplete"] = True
+        evidence["final_width"] = right - left
+    return (left + right) / 2
+
+
+def scan_refinement_warning(
+    left: mp.mpf, right: mp.mpf, index: int, *, valid: bool, bracket: bool = False,
+) -> str:
     scale, width = max(abs(left), abs(right)), right - left
     digits = min(40, max(12, int(mp.ceil(mp.log10(scale / width))) + 3)) if scale and width else 12
     interval = f"[{mp.nstr(left, digits)}, {mp.nstr(right, digits)}]"
     zh = "残差满足容差" if valid else "残差超限，未能确认有根"
     en = "The residual meets tolerance." if valid else "The residual exceeds tolerance. The root is unconfirmed."
+    method_zh, method_en = ("二分", "bisection") if bracket else ("极小值", "minimum")
     warning = _dual_msg(
-        f"第 {index} 个采样区间 {interval} 的极小值精化预算已用尽，{zh}。",
-        f"The minimum refinement budget was exhausted in sample interval {index} {interval}. {en}",
+        f"第 {index} 个采样区间 {interval} 的{method_zh}精化预算已用尽，{zh}。",
+        f"The {method_en} refinement budget was exhausted in sample interval {index} {interval}. {en}",
     )
     if len(warning) <= 300:
         return warning
     # Keep both locales within 300 characters, even at the largest sample index.
     zh = "残差合格" if valid else "未能确认有根"
-    en = "refinement budget exhausted. Residual OK" if valid else "minimum unconfirmed (budget exhausted)"
+    en = "refinement budget exhausted. Residual OK" if valid else f"{method_en} unconfirmed (budget exhausted)"
     return _dual_msg(
         f"第 {index} 个采样区间 {interval if len(interval) <= 200 else ''} 精化预算耗尽，{zh}。",
         f"In sample interval {index} {interval if len(interval) <= 100 else ''} {en}.",
     )
+
+
+def _within_absolute_tolerance(a: mp.mpf, b: mp.mpf, tolerance: mp.mpf) -> bool:
+    return bool(abs(a - b) <= tolerance)
 
 
 def scan_refinement_warnings(
@@ -52,34 +84,37 @@ def scan_refinement_warnings(
     valid_candidates: Iterable[ScanRootCandidate],
     tolerance: mp.mpf,
 ) -> list[str]:
-    """Reported minima need a warning. Rejected minima need one only without corroboration."""
+    """Warn for reported representatives and for uncorroborated rejected minima."""
     if not incomplete:
         return []
-    reported = {root.evidence.get("sample_index") for root in roots}
+    reported = {(root.evidence.get("kind"), root.evidence.get("sample_index")) for root in roots}
     if any(not valid for _, valid in incomplete):
         by_value = attrgetter("value")
         ordered = sorted(valid_candidates, key=by_value)
 
     warnings: list[str] = []
-    for minimum, valid in incomplete:
-        evidence = minimum.evidence
+    for candidate, valid in incomplete:
+        evidence = candidate.evidence
         index = cast(int, evidence["sample_index"])
-        if valid:
-            if index not in reported:
+        bracket = evidence.get("kind") == "bracketed_sign_change"
+        if valid or bracket:
+            if (evidence["kind"], index) not in reported:
                 continue
         else:
+            minimum = candidate
             i = bisect_left(ordered, minimum.value, key=by_value)
-            if any(abs(c.value - minimum.value) <= tolerance for c in ordered[max(0, i - 1):i + 1]):
+            if any(_within_absolute_tolerance(c.value, minimum.value, tolerance)
+                   for c in ordered[max(0, i - 1):i + 1]):
                 continue
-            # On the uniform grid, overlapping evidence spans at most another
-            # two sample steps on either side of the minimum's search interval.
+            # Rounded grid spacings can differ by an ulp at large offsets.
             left, right = minimum.interval
             width = right - left
-            start = bisect_left(ordered, left - width, key=by_value)
-            stop = bisect_right(ordered, right + width, key=by_value)
+            slack = 4 * mp.eps * max(abs(left), abs(right), 1)
+            start = bisect_left(ordered, left - 2 * width - slack, key=by_value)
+            stop = bisect_right(ordered, right + 2 * width + slack, key=by_value)
             if any(minimum.same_root(ordered[j], tolerance) for j in range(start, stop)):
                 continue
-        warnings.append(scan_refinement_warning(evidence["left"], evidence["right"], index, valid=valid))
+        warnings.append(scan_refinement_warning(evidence["left"], evidence["right"], index, valid=valid, bracket=bracket))
     return warnings
 
 
@@ -117,7 +152,7 @@ class ScanRootCandidate:
 
     @property
     def interval(self) -> tuple[mp.mpf, mp.mpf]:
-        """Closed evidence interval. Missing evidence imposes no restriction."""
+        """Open evidence span, or a singleton for an exact sample. Missing evidence is unrestricted."""
         if self.evidence.get("kind") == "exact_sample":
             if "sample" in self.evidence:
                 sample = self.evidence["sample"]
@@ -134,7 +169,7 @@ class ScanRootCandidate:
             return False
         left, right = self.interval
         other_left, other_right = other.interval
-        return bool(left <= other_right and other_left <= right and distance <= self.radius + other.radius)
+        return bool(left < other_right and other_left < right and distance <= self.radius + other.radius)
 
 
 def deduplicate_scan_root_candidates(
@@ -164,7 +199,7 @@ def deduplicate_scan_root_candidates(
         # bounds all pairwise distances between confirmed members by tolerance.
         start_cluster = (
             anchor is None or not anchor.same_root(candidate, tolerance)
-            or candidate.interval[0] > min_right
+            or candidate.interval[0] >= min_right
             or (confirmed and first_confirmed is not None and candidate.value - first_confirmed.value > tolerance)
         )
         # If the whole cluster fails, keep its strongest evidence for final diagnostics.

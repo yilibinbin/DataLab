@@ -87,13 +87,13 @@ def test_scipy_minimum_does_not_duplicate_or_displace_roots(equation, lo, hi, op
 
 
 @pytest.mark.parametrize("kind", ["exact_sample", "bracketed_sign_change", "local_minimum"])
-def test_radius_path_needs_closed_interval_overlap_but_absolute_tolerance_does_not(kind):
+def test_radius_path_needs_interior_overlap_but_absolute_tolerance_does_not(kind):
     minimum = ScanRootCandidate(mp.zero, evidence={"kind": "local_minimum", "left": -1, "right": 1, "final_width": 3})
-    for left in (1, 2):
+    for left in (0.5, 1, 2):
         evidence = {"sample": left} if kind == "exact_sample" else {"left": left, "right": left + 1}
         other = ScanRootCandidate(mp.mpf(left), evidence={"kind": kind, **evidence})
         for a, b in permutations((minimum, other)):
-            assert a.same_root(b, mp.zero) == (left == 1)
+            assert a.same_root(b, mp.zero) == (left < 1)
             assert a.same_root(b, mp.mpf(2))
 
 
@@ -126,7 +126,7 @@ def test_rejected_minimum_needs_overlapping_corroboration_beyond_nearest():
     })
     near = ScanRootCandidate(mp.mpf("0.5"), evidence={"kind": "exact_sample", "sample": mp.mpf("0.5")})
     match = ScanRootCandidate(mp.mpf("1.5"), evidence={
-        "kind": "local_minimum", "left": 1, "right": 3, "final_width": mp.mpf("1.5"),
+        "kind": "local_minimum", "left": 0, "right": 2, "final_width": mp.mpf("1.5"),
     })
     far = ScanRootCandidate(mp.mpf(2), evidence={
         "kind": "local_minimum", "left": 2, "right": 4, "final_width": mp.mpf(3),
@@ -174,14 +174,14 @@ def test_random_clusters_conserve_members_and_respect_pairwise_evidence():
                         a, b = candidates[i], candidates[j]
                         if b.value - a.value > tol:
                             assert "local_minimum" in (a.evidence["kind"], b.evidence["kind"]), case
-                            assert intervals[i][1] >= intervals[j][0], case
+                            assert intervals[i][1] > intervals[j][0], case
                     anchors = [i for i in members if candidates[i].value == candidates[members[0]].value]
                     for i in members:
                         a = candidates[i]
                         if a.evidence["kind"] == "local_minimum" and a.value - candidates[anchors[0]].value > tol:
                             assert any(
                                 abs(a.value - candidates[j].value) <= a.radius + candidates[j].radius
-                                and intervals[j][1] >= intervals[i][0] for j in anchors
+                                and intervals[j][1] > intervals[i][0] for j in anchors
                             ), case
                 values = [r.value for r in roots]
                 if expected is None:
