@@ -340,3 +340,9 @@ L6a-2…5 ✅。
   - web 1ad455e：验收 1304 passed。
   - 合并（无冲突）：13539fe、fe1eccf、e01a7c5。全量 pytest（e01a7c5）**5447 passed / 9 skipped / 0 failed**；ruff、mypy 97、wheel 冒烟通过；精度探针 13/13。
 - **复审 r3**（2026-12-17 恢复后）：Codex 与 CodeRabbit 复审第 3 轮（`fdc8c79..e01a7c5`，14 文件 +796/−132）；**Antigravity 额度恢复**（探活 OK）→ 按规则以恢复的席位替换会话内替代，复审全部三轮修复（`e628846..e01a7c5`，核对 B1–B34、R1–R23、S1–S11）。
+- **复审 r3 结果**（证据：`_fd-tools/final/rr3/findings_r3.md`，探针 `probe_cr1.py`、`probe_codex.py`）：
+  - 审查方：CodeRabbit CLI（committed，base fdc8c79，`review_completed`，2 条 major）；Antigravity gemini-4-hydrogen-xhigh（整体复审 e628846..e01a7c5：66/68 关闭，B9、B12 部分；R11 驳回证据成立）；Codex **gpt-6.3-astra max**（用户 2026-12-17 起的长期选择；gpt-6-astra 代理 404）：S1/S6/S8 部分，其余关闭；S1 精度 180 组达标。
+  - **阻断 6 项**（均已由协调者复现）：T1 去重锚点漂移（r3）、C1 大坐标重复计数挤掉真根（r3）、C2 不合格括号候选覆盖合格极小值→整次求解报错（r3）、C3 p>2000 黄金分割预算耗尽静默漏根（r3）、T2 隐式线性路径 dof 钳 1→误差 0 无警告（B9 残留，main 既有）、T3 空表头误判重名（r1 B12 引入）。
+  - 建议同批修：T4 高级统计 0→3、T5 超长回显截断破坏双语、T6 桌面测试 0.2 s 计时、C5 复制与显示不一致、C6 渲染缓存持有编辑器、C7 诊断合并 O(n²)。
+  - 台账：T7/C4 固定表头隐藏列与单行粘贴扩列（main 既有）、C8 测试缺口、C9 前导空白截断边界、Antigravity P0 信息项。
+  - 审查步骤 3 的 3 轮修复已用尽 → 交用户决定（缩小改动 / 换方案 / 放弃）。撤回 r3 求根改动不可行（会恢复 r2 Critical 精度回归）。
