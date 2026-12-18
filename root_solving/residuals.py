@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from itertools import accumulate
 from operator import attrgetter
+from typing import cast
 
 from mpmath import mp
 
@@ -70,7 +71,7 @@ def scan_refinement_warnings(
     warnings: list[str] = []
     for minimum, valid in incomplete:
         evidence = minimum.evidence
-        index = evidence["sample_index"]
+        index = cast(int, evidence["sample_index"])
         if valid:
             if index not in reported:
                 continue
@@ -122,7 +123,7 @@ class ScanRootCandidate:
             return True
         if "local_minimum" not in (self.evidence.get("kind"), other.evidence.get("kind")):
             return False
-        return distance <= self.radius + other.radius
+        return bool(distance <= self.radius + other.radius)
 
 
 def deduplicate_scan_root_candidates(
