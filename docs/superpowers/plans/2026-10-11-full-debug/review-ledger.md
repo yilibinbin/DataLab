@@ -379,3 +379,8 @@ L6a-2…5 ✅。
   - root（Codex gpt-6.3-astra xhigh；首个任务停下提问后按协调者决定续跑）Y1/Y2/Y4/Y6/Y7：协调者复验 `rr5/probe_r5.py` 全部为期望值、2.6e39 例三根（修复前一根）、r3/r4 探针结果不变、精度 13/13、病态缩放 1.19e-81。Y7 排除 5 个随机样本（p16 四例、p20 一例），报告逐例给出 main 上同样失败的证据（SciPy 括号不收敛、强缩放残差超限、Anderson 验证失败）。验收 841 passed；a2f1011，合并 5ff3e59。fr6-* 已删。
 - **第 6 轮合并后全量**（5ff3e59 + 台账）：**5589 passed / 9 skipped / 0 failed**；ruff、mypy 97、wheel 冒烟通过。
 - **复审 r6 启动**：范围 `cbb9284..810c215`；Codex gpt-6.3-astra max、Antigravity gemini-4-hydrogen-xhigh、CodeRabbit CLI（committed，base cbb9284）。
+- **复审 r6 结果**（范围 cbb9284..9f6dafa；证据 `_fd-tools/final/rr6/findings_r6.md`，探针 `rr6/probe_r6.py`，在 HEAD、cbb9284、main 上对照）：
+  - 审查方：Codex gpt-6.3-astra max（patch is incorrect 0.99；精度 135/135 与历史反例通过；Y1、Y7 关闭）；Antigravity gemini-4-hydrogen-xhigh（patch is incorrect 0.95；Y4、Y6、Y7 关闭，“极小值同时覆盖两个确定根”三类构型通过）；CodeRabbit CLI（committed，base cbb9284，`review_completed`，1 条 major，为测试语言断言）。
+  - **阻断**：Z1、Z2（r6 引入）：p=2500、仅 3–4 个采样点时，闭区间端点接触被当作相交，加上区间外回退点取整个初始宽度，宽极小值把相邻区间的二重根并掉且不警告。Z3：p=16 小尺度（区间 < 1e-5）上 SciPy 绝对 xatol=1e-5 几乎不精化，r6 的半径覆盖整个小区间；n=2 构造例相对 cbb9284 回归，默认采样下各版本都丢二重根（main 同）。
+  - 同批：Z4 告警窗口舍入少覆盖一步（单元级）、Z5/Z6 测试缺口、Z7 测试语言断言加固（CodeRabbit 关切按证据驳回：超时文字为中英双语）。台账：Z8。
+  - 用户授权的第 6 轮已用完 → 交用户决定。
