@@ -317,7 +317,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
         residual_tolerance = _scan_residual_tolerance(system, problem.precision, scan_config)
         configured_scan_step = (upper - lower) / sample_count
         root_candidates: list[_ScanRootCandidate] = []
-        incomplete_minima: list[tuple[dict[str, object], bool]] = []
+        incomplete_minima: list[tuple[_ScanRootCandidate, bool]] = []
 
         for index, (x_value, y_value) in enumerate(samples):
             if _scan_sample_is_exact_root(y_value):
@@ -362,20 +362,22 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                     )
                 )
 
-        for left, center, right in zip(samples, samples[1:], samples[2:], strict=False):
+        triples = zip(samples, samples[1:], samples[2:], strict=False)
+        for index, (left, center, right) in enumerate(triples, start=2):
             left_x, left_y = left
             _center_x, center_y = center
             right_x, right_y = right
             if not (mp.isfinite(left_y) and mp.isfinite(center_y) and mp.isfinite(right_y)):
                 continue
             if abs(center_y) < abs(left_y) and abs(center_y) < abs(right_y):
-                evidence = {"kind": "local_minimum", "left": left_x, "right": right_x}
+                evidence = {"kind": "local_minimum", "left": left_x, "right": right_x, "sample_index": index}
                 candidate = _refine_abs_minimum(system, unknown.name, left_x, right_x, problem.precision, evidence)
                 residual = abs(_evaluate_scan_point(system, unknown.name, candidate))
                 candidate_tolerance = scan_candidate_tolerance(residual_tolerance, (left_y, center_y, right_y), system.nominal_inputs, configured_tolerance=bool(scan_config.residual_tolerance))
                 valid = scan_candidate_is_valid(residual, candidate_tolerance)
+                minimum = _ScanRootCandidate(candidate, evidence=evidence, residual_tolerance=candidate_tolerance)
                 if evidence.get("refinement_incomplete"):
-                    incomplete_minima.append((evidence, valid))
+                    incomplete_minima.append((minimum, valid))
                 if valid:
                     minimum_tags: set[str] = set()
                     tangent_points = _scan_candidate_finite_difference(
@@ -399,24 +401,17 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                         residual_tolerance=residual_tolerance,
                     ):
                         minimum_tags.add("suspected_tangent_or_repeated")
-                    root_candidates.append(
-                        _ScanRootCandidate(
-                            candidate,
-                            frozenset(minimum_tags),
-                            evidence,
-                            residual_tolerance=candidate_tolerance,
-                        )
-                    )
+                    root_candidates.append(replace(minimum, tags=frozenset(minimum_tags)))
 
         def is_valid(candidate: _ScanRootCandidate) -> bool:
             residual = abs(_evaluate_scan_point(system, unknown.name, candidate.value))
             return scan_candidate_is_valid(residual, candidate.tolerance(residual_tolerance))
 
+        valid_candidates = {id(c): c for c in root_candidates if is_valid(c)}
         unique_candidates = _deduplicate_scan_root_candidates(
             root_candidates,
             tolerance=cluster_tolerance,
-            relative_tolerance=None if scan_config.cluster_tolerance else cluster_tolerance,
-            is_valid=is_valid,
+            is_valid=lambda c: id(c) in valid_candidates,
         )
         unique_candidates = tuple(
             _scan_candidate_with_boundary_tag(
@@ -427,8 +422,13 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
             )
             for candidate in unique_candidates
         )
+        max_roots = _scan_max_roots(scan_config)
+        unique_candidates = unique_candidates[:max_roots]
+        warnings = scan_refinement_warnings(
+            unique_candidates, incomplete_minima, valid_candidates.values(), cluster_tolerance,
+        )
         if not unique_candidates:
-            if warnings := scan_refinement_warnings((), incomplete_minima, is_valid):
+            if warnings:
                 raise ValueError(join_scan_diagnostics(warnings))
             raise ValueError(
                 _solver_error(
@@ -437,10 +437,6 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                     f"bounds=[{lower}, {upper}]",
                 )
             )
-        max_roots = _scan_max_roots(scan_config)
-        if len(unique_candidates) > max_roots:
-            unique_candidates = unique_candidates[:max_roots]
-        warnings = scan_refinement_warnings(unique_candidates, incomplete_minima, is_valid)
         unique_roots = tuple(candidate.value for candidate in unique_candidates)
         details = _scan_classification_details(unique_candidates, precision=problem.precision)
         if warnings:
@@ -568,6 +564,8 @@ def _golden_section_abs_minimum(
                 d_value = left + ratio * (right - left)
                 d_score = score(d_value)
         midpoint = (left + right) / 2
+        if evidence is not None:
+            evidence["final_width"] = right - left
         if abs(right - left) > mp.eps * max(abs(lower), abs(upper), abs(right - left)):
             if evidence is not None:
                 evidence["refinement_incomplete"] = True
