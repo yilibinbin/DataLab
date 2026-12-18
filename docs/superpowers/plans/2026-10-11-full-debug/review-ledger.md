@@ -334,3 +334,9 @@ L6a-2…5 ✅。
   - CodeRabbit（`--base-commit cc07d4f`，有效运行）：3 条 minor（单公式截断信息、固定表头被扩列、合并根继承他者容差）。
   - 三方都确认：暂存清理不会删除无标记目录；Bootstrap 次数解析先比较后转换；bfcache 逻辑正确。
 - **修复第 3 轮（审查步骤 3 的最后一轮）**：基于 100b03e，3 个并行任务——root `task-mwjztcmt-oss3tr`（gpt-6-astra high：该区域连续两轮修复后又出回归）、desktop `task-mwjztcxj-kg6mc6`（gpt-6.1-sol high）、web `task-mwjztd81-cl4ddb`（gpt-6.1-sol medium）。清单见 `final-review/r2-items.md` 与各简报。
+- **修复第 3 轮验收与合并**：
+  - root c06a9f0（gpt-6-astra high）：协调者用 `_fd-tools/probe_root_accuracy.py`（解析解参照，6 个方程、精度 16–60 共 13 档）复验：cc07d4f 在 p=25/33/35 不达标、修复前 p=23–35 全部 1.46e-19、修复后 13/13 达标（p=35 误差 6.4e-37）；病态缩放标量 p=80 误差 1.2e-81 不变。验收 720 passed。
+  - desktop 5b44820：验收 1187 passed；`attach_fit_diagnostics` 合并上游诊断（两个调用者）。
+  - web 1ad455e：验收 1304 passed。
+  - 合并（无冲突）：13539fe、fe1eccf、e01a7c5。全量 pytest（e01a7c5）**5447 passed / 9 skipped / 0 failed**；ruff、mypy 97、wheel 冒烟通过；精度探针 13/13。
+- **复审 r3**（2026-12-17 恢复后）：Codex 与 CodeRabbit 复审第 3 轮（`fdc8c79..e01a7c5`，14 文件 +796/−132）；**Antigravity 额度恢复**（探活 OK）→ 按规则以恢复的席位替换会话内替代，复审全部三轮修复（`e628846..e01a7c5`，核对 B1–B34、R1–R23、S1–S11）。
