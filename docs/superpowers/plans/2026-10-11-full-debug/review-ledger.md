@@ -351,3 +351,5 @@ L6a-2…5 ✅。
   - misc（协调者 TDD，T2/T3/T4/T5/C7）0b4b324：15 个新测试修复前 12 红、修复后全绿；验收 1707 passed；合并 83e2330。
   - root（Codex gpt-6.3-astra xhigh，T1/C1/C2/C3）：协调者用 `rr3/probe_cr1.py`、`probe_codex.py` 复验全部用例正确，`probe_root_accuracy.py` 13/13 达标，病态缩放 p=80 误差 1.19e-81。协调者另补修该轮引入的误报（p>≈2090 时简单根旁极小值必然耗尽预算 → 精确括号根也带“精化未完成”警告并改 solver_status）：警告只在未完成极小值本身被报告、或被拒极小值区间内无合格根时给出（3 测试先红后绿）。验收 738 passed；d06c83c，合并 ba3e928。
   - desktop（Codex gpt-6.1-terra high；gpt-6.1-sol 代理 404）C5/C6/T6：协调者改“公式已修改”提示为按界面语言显示（测试先红后绿），渲染器改用 `dataclasses.replace`。T6 冷进程 5/5；验收 699 passed；613f4b0，合并 5093d67。
+- **第 4 轮合并后全量**：首次（5093d67）5486 passed / 2 failed：① `workbench_formula_panel.py` 808 行超 800 软上限 → 59483e8 把待刷新逻辑移入 `FormulaPreviewLabel.set_pending_refresh`，降到 799 行（未调基线；去掉刷新则 C5 测试失败）；② D8 隐式拟合 2.01 s > 2.0 s，单跑 0.95–1.13 s，与 9866c88（0.95–0.97 s）同量级，超时发生在并发探活期间，判为负载抖动。重跑（59483e8，无并发任务）**5488 passed / 9 skipped / 0 failed**；ruff、mypy 97、wheel 冒烟通过。
+- **复审 r4 启动**：范围 `9866c88..59483e8`；Codex gpt-6.3-astra max、Antigravity gemini-4-hydrogen-xhigh、CodeRabbit CLI（committed，base 9866c88）。
