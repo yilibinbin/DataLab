@@ -137,7 +137,7 @@ def validate_selected_statistics_columns(headers: Sequence[str], columns: Sequen
     """Reject selected names that resolve to more than one table column."""
     normalized_headers = [str(header) for header in headers]
     for column in columns:
-        if normalized_headers.count(column) > 1:
+        if column and normalized_headers.count(column) > 1:
             raise ValueError(
                 _dual_msg(
                     f"所选统计列名“{column}”在表头中重复。",

@@ -102,6 +102,12 @@ def web_limits() -> tuple[int, int, int]:
     )
 
 
+def _echo(value: object) -> str:
+    """Bound user input echoed in errors so the bilingual message survives display truncation."""
+    shown = str(value).strip()
+    return shown if len(shown) <= 32 else shown[:32] + "…"
+
+
 def parse_web_precision(raw: str | None, default: int = 16, *, ceiling: int | None = None) -> int:
     """Resolve defaults and reject explicit over-budget precision before locking."""
     from shared.precision import MIN_MPMATH_DPS
@@ -116,7 +122,7 @@ def parse_web_precision(raw: str | None, default: int = 16, *, ceiling: int | No
             decimal_value = None
         if decimal_value is not None and decimal_value.is_finite() and decimal_value == decimal_value.to_integral_value():
             if decimal_value > max_dps:
-                shown = str(decimal_value)
+                shown = _echo(decimal_value)
                 raise ComputeBudgetError(_dual_msg(
                     f"精度不能超过 {max_dps} 位（实际 {shown}）。",
                     f"Precision must not exceed {max_dps} digits (got {shown}).",
@@ -127,7 +133,7 @@ def parse_web_precision(raw: str | None, default: int = 16, *, ceiling: int | No
     if value is None:
         return max(MIN_MPMATH_DPS, min(default, max_dps))
     if value > max_dps:
-        shown = str(value) if value.bit_length() < 64 else (raw or "").strip()[:32]
+        shown = _echo(value if value.bit_length() < 64 else raw)
         raise ComputeBudgetError(_dual_msg(
             f"精度不能超过 {max_dps} 位（实际 {shown}）。",
             f"Precision must not exceed {max_dps} digits (got {shown}).",
@@ -171,7 +177,7 @@ def validate_web_form_limits(
                 and decimal_samples == decimal_samples.to_integral_value()
                 and decimal_samples > sample_limit
             ):
-                shown = str(decimal_samples)
+                shown = _echo(decimal_samples)
                 raise ComputeBudgetError(_dual_msg(
                     f"Monte Carlo 样本数不能超过 {sample_limit}（实际 {shown}）。",
                     f"Monte Carlo sample count must not exceed {sample_limit} (got {shown}).",
@@ -232,7 +238,7 @@ def _validate_display_limit(raw: object, field: str, maximum: int, *, minimum: i
     if not value.is_finite() or value != value.to_integral_value():
         return
     if value < minimum or value > maximum:
-        shown = str(value)
+        shown = _echo(value)
         label_zh, label_en = _WEB_LIMIT_FIELD_LABELS.get(field, ("显示位数", "Display digits"))
         raise ComputeBudgetError(_dual_msg(
             f"{label_zh}必须在 {minimum} 到 {maximum} 之间（实际 {shown}）。",
@@ -308,8 +314,8 @@ def _parse_int(text: str | None) -> int | None:
     if digits.isdigit() and len(digits) >= 19:
         raise ValueError(
             _dual_msg(
-                f"无法解析整数: {text}",
-                f"Failed to parse integer: {text}",
+                f"无法解析整数: {_echo(text)}",
+                f"Failed to parse integer: {_echo(text)}",
             )
         )
     try:
@@ -325,8 +331,8 @@ def _parse_int(text: str | None) -> int | None:
         except (InvalidOperation, ValueError):
             pass
         raise ValueError(_dual_msg(
-            f"无法解析整数: {text}",
-            f"Failed to parse integer: {text}",
+            f"无法解析整数: {_echo(text)}",
+            f"Failed to parse integer: {_echo(text)}",
         )) from exc
 
 

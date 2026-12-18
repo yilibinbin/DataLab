@@ -58,6 +58,12 @@ class AdvancedStatsResultBundle:
     mp_precision: int | None
 
 
+def _int_or_default(raw, default: int) -> int:
+    """0 is a real choice here (no grouping), as on the standard statistics page."""
+    value = _parse_int(raw)
+    return default if value is None else value
+
+
 def _text(form, name: str, default: str = "") -> str:
     return str(form.get(name, default) or default).strip()
 
@@ -228,10 +234,10 @@ def _render_advanced_plots(workflow: str, payload: Mapping[str, object], snapsho
 
 def _latex_for(workflow: str, snapshot: Mapping[str, object], payload: Mapping[str, object], form, tmp: Path) -> str:
     digits = _parse_int(form.get("stats_digits")) or 12
-    uncertainty_digits = _parse_int(form.get("stats_uncertainty_digits")) or 1
+    uncertainty_digits = _int_or_default(form.get("stats_uncertainty_digits"), 1)
     use_dcolumn = _is_checked(form, "stats_use_dcolumn", True)
     caption = _text(form, "stats_caption") or None
-    group_size = _parse_int(form.get("stats_latex_group_size")) or 3
+    group_size = _int_or_default(form.get("stats_latex_group_size"), 3)
     if workflow == "bootstrap_confidence_intervals":
         path = tmp / "bootstrap.tex"
         generate_statistics_bootstrap_latex(snapshot, str(path), use_dcolumn, digits, caption=caption, uncertainty_digits=uncertainty_digits, latex_group_size=group_size)
@@ -255,7 +261,7 @@ def _run_advanced_statistics_impl(data_text: str, form, *, lang: str = "zh", pre
     if workflow == "standard":
         raise ValueError("standard statistics must use the standard Web path. / standard statistics must use the standard Web path.")
     precision = precision_override if precision_override is not None else parse_web_precision(form.get("stats_mp_precision"), default=16)
-    uncertainty_digits = _parse_int(form.get("stats_uncertainty_digits")) or 1
+    uncertainty_digits = _int_or_default(form.get("stats_uncertainty_digits"), 1)
     headers, raw_rows = parse_statistics_table(data_text)
     value_columns = _text(form, "stats_value_columns", "A")
     options = _advanced_options(form, workflow, precision, uncertainty_digits, bootstrap_resamples=bootstrap_resamples)

@@ -46,7 +46,7 @@ def attach_fit_diagnostics(
         precision=precision,
     )
     previous = fit_result.details.get(_DIAGNOSTICS_KEY)
-    previous_warnings = (
+    previous_warnings = frozenset(
         _diagnostic_warning_texts(previous)
         if isinstance(previous, Mapping)
         else ()
