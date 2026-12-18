@@ -9,7 +9,7 @@ from dataclasses import replace
 from io import StringIO
 from typing import Final, cast
 
-from PySide6.QtCore import QBuffer, QIODevice, Qt
+from PySide6.QtCore import QBuffer, QIODevice, Qt, QTimer
 from PySide6.QtGui import QPainter, QPixmap, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
@@ -95,22 +95,25 @@ class FormulaPreviewLabel(QLabel):
         self._preview_expression = ""
         self._preview_lhs: str | None = None
         self._preview_formulas: Sequence[tuple[str, str | None]] | None = None
-        self._preview_refresh_callback: Callable[[], None] | None = None
+        self._pending_refresh: tuple[QTimer, Callable[[], None]] | None = None
 
     def set_preview_source(self, expression: str, lhs: str | None) -> None:
         self._preview_expression = expression
         self._preview_lhs = lhs
         self._preview_formulas = None
 
-    def set_preview_refresh_callback(self, callback: Callable[[], None] | None) -> None:
-        self._preview_refresh_callback = callback
+    def set_pending_refresh(self, timer: QTimer, refresh: Callable[[], None]) -> None:
+        """Run a still-pending delayed refresh before opening, so the dialog shows current text."""
+        self._pending_refresh = (timer, refresh)
 
     def mousePressEvent(self, event) -> None:  # type: ignore[no-untyped-def]
         if event.button() != Qt.MouseButton.LeftButton or not self._preview_expression.strip():
             super().mousePressEvent(event)
             return
-        if self._preview_refresh_callback is not None:
-            self._preview_refresh_callback()
+        if self._pending_refresh is not None and self._pending_refresh[0].isActive():
+            timer, refresh = self._pending_refresh
+            timer.stop()
+            refresh()
         if not self._preview_expression.strip():
             return
         kwargs = {"formulas": self._preview_formulas} if self._preview_formulas is not None else {}
