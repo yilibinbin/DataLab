@@ -8,7 +8,7 @@ import pytest
 from mpmath import mp
 
 from root_solving.expression import build_root_expression_system
-from root_solving.models import RootProblem, RootUnknown
+from root_solving.models import RootProblem, RootScanConfig, RootUnknown
 from root_solving.solver import (
     _ScanRootCandidate,
     _deduplicate_scan_root_candidates,
@@ -88,24 +88,32 @@ def test_golden_refinement_reaches_requested_precision(precision, scale):
         assert abs(value - mp.sqrt(2) * mp.mpf(scale)) <= mp.power(10, -(precision - 3)) * mp.mpf(scale)
 
 
-def test_golden_refinement_rejects_precision_exceeding_iteration_cap():
-    with precision_guard(2500):
-        target = mp.mpf("0.3")
-        system = SimpleNamespace(evaluate=lambda values: (values["x"] - target) ** 2)
-        result = _golden_section_abs_minimum(system, "x", mp.mpf(0), mp.mpf(1), 2500)
-        assert mp.isnan(result)
+def test_golden_refinement_warns_about_unconfirmed_minimum_at_iteration_cap():
+    result = solve_root_problem(RootProblem(
+        equations=("((x-0.3)**2+1e-40)*(x-1)",), unknowns=(RootUnknown("x", lower="0", upper="1"),),
+        mode="scan_multiple", precision=2500, scan_config=RootScanConfig(sample_count=4),
+    ))
+    assert [root.value for root in result.roots] == [1]
+    warning, = result.warnings
+    chinese, english = warning.split(" / ")
+    assert "预算" in chinese and "未能确认" in chinese
+    assert "budget" in english and "minimum" in english
+    assert "0.5" in chinese and "0.5" in english
 
 
-def test_golden_refinement_rejects_exhausted_budget(monkeypatch):
+def test_golden_refinement_warns_about_exhausted_budget(monkeypatch):
     import root_solving.solver as solver
 
-    # Force exhaustion before contraction; exercise the post-loop convergence guard.
-    monkeypatch.setattr(solver, "range", lambda stop: range(min(stop, 1)), raising=False)
-    with precision_guard(30):
-        target = mp.mpf("0.3")
-        system = SimpleNamespace(evaluate=lambda values: (values["x"] - target) ** 2)
-        result = solver._golden_section_abs_minimum(system, "x", mp.mpf(0), mp.mpf(1), 30)
-        assert mp.isnan(result)
+    monkeypatch.setattr(solver, "golden_section_iteration_count", lambda width, scale: 1)
+    result = solve_root_problem(RootProblem(
+        equations=("(x-0.3)**2*(x-1)",), unknowns=(RootUnknown("x", lower="0", upper="1"),),
+        mode="scan_multiple", precision=30, scan_config=RootScanConfig(sample_count=4),
+    ))
+    assert [root.value for root in result.roots] == [1]
+    warning, = result.warnings
+    chinese, english = warning.split(" / ")
+    assert "预算" in chinese and "未能确认" in chinese
+    assert "budget" in english and "minimum" in english
 
 
 def test_validation_reports_failed_candidate_residual_and_tolerance_bilingually():
