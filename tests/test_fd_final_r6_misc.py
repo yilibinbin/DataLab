@@ -42,6 +42,14 @@ def test_worker_detected_timeout_is_reported_like_a_timer_timeout(qtbot: Any, ma
     controller.check_for_updates = check
     marked: list[object] = []
     controller._preferences.mark_checked = marked.append  # type: ignore[method-assign]
+    handled: list[tuple[str, str]] = []
+    original_handle = controller._handle_result
+
+    def handle(result, **kwargs):  # type: ignore[no-untyped-def]
+        handled.append((result.status, result.error))
+        return original_handle(result, **kwargs)
+
+    controller._handle_result = handle  # type: ignore[method-assign]
     controller._run_check(manual=manual)
     try:
         # Keep the Qt event loop from running the timer slot until the worker has finished.
@@ -49,8 +57,14 @@ def test_worker_detected_timeout_is_reported_like_a_timer_timeout(qtbot: Any, ma
 
         time.sleep(0.2)
         expired.set()
-        controller._check_thread.wait(2000)  # type: ignore[union-attr]
+        assert controller._check_thread.wait(2000)  # type: ignore[union-attr]
+        # Stop the GUI-side timer so only the worker's own timeout report can be delivered.
+        controller._check_timer.stop()  # type: ignore[union-attr]
         qtbot.waitUntil(lambda: controller.state is UpdateState.IDLE, timeout=5000)
+        assert len(handled) == 1
+        status, error = handled[0]
+        assert status == "unavailable"
+        assert "Update check timed out" in error
         _assert_timeout_outcome(window, marked, manual=manual)
     finally:
         expired.set()
@@ -61,7 +75,8 @@ def _assert_timeout_outcome(window: _Window, marked: list[object], *, manual: bo
     """User-visible timeout: a manual check warns with the timeout text; an automatic one records the attempt."""
     if manual:
         assert len(window.warnings) == 1
-        assert "Update check timed out" in window.warnings[0][1] or "检查更新超时" in window.warnings[0][1]
+        message = window.warnings[0][1]
+        assert "Update check timed out" in message or "检查更新超时" in message
         assert window.informations == []
         assert marked == []
     else:

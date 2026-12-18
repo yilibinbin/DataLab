@@ -220,7 +220,8 @@ def test_qt_check_uses_events_for_completion_and_timeout(
             # expired deadline itself and reports it as an unavailable result; both are timeouts.
             assert handled in ([], ["unavailable"])
             if manual:
-                assert "Update check timed out" in window.warnings[0][1]
+                message = window.warnings[0][1]
+                assert "Update check timed out" in message or "检查更新超时" in message
         else:
             assert handled == ["up-to-date"]
         if not manual:
