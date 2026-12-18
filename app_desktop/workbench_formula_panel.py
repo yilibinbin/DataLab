@@ -122,6 +122,9 @@ def build_formula_workspace_panel(owner: Any) -> QWidget:
     owner.workbench_formula_preview_label = FormulaPreviewLabel()
     owner.workbench_formula_preview_label.setObjectName("workbench_formula_preview_label")
     owner.workbench_formula_preview_label.setMinimumHeight(92)
+    owner.workbench_formula_preview_label.set_preview_refresh_callback(
+        lambda: _flush_formula_workspace_preview(owner)
+    )
     _localize_preview_label(owner, owner.workbench_formula_preview_label)
     layout.addWidget(owner.workbench_formula_preview_label)
 
@@ -795,3 +798,11 @@ def schedule_formula_workspace_refresh(owner: Any, editor_attr: str | None = Non
     timer = getattr(owner, "_workbench_formula_refresh_timer", None)
     if timer is not None:
         timer.start()
+
+
+def _flush_formula_workspace_preview(owner: Any) -> None:
+    timer = getattr(owner, "_workbench_formula_refresh_timer", None)
+    if timer is None or not timer.isActive():
+        return
+    timer.stop()
+    owner.refresh_workbench_formula_panel()
