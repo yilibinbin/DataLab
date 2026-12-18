@@ -353,3 +353,10 @@ L6a-2…5 ✅。
   - desktop（Codex gpt-6.1-terra high；gpt-6.1-sol 代理 404）C5/C6/T6：协调者改“公式已修改”提示为按界面语言显示（测试先红后绿），渲染器改用 `dataclasses.replace`。T6 冷进程 5/5；验收 699 passed；613f4b0，合并 5093d67。
 - **第 4 轮合并后全量**：首次（5093d67）5486 passed / 2 failed：① `workbench_formula_panel.py` 808 行超 800 软上限 → 59483e8 把待刷新逻辑移入 `FormulaPreviewLabel.set_pending_refresh`，降到 799 行（未调基线；去掉刷新则 C5 测试失败）；② D8 隐式拟合 2.01 s > 2.0 s，单跑 0.95–1.13 s，与 9866c88（0.95–0.97 s）同量级，超时发生在并发探活期间，判为负载抖动。重跑（59483e8，无并发任务）**5488 passed / 9 skipped / 0 failed**；ruff、mypy 97、wheel 冒烟通过。
 - **复审 r4 启动**：范围 `9866c88..59483e8`；Codex gpt-6.3-astra max、Antigravity gemini-4-hydrogen-xhigh、CodeRabbit CLI（committed，base 9866c88）。
+- **复审 r4 结果**（范围 9866c88..59483e8；证据 `_fd-tools/final/rr4/findings_r4.md`，探针 `rr4/probe_r4.py`）：
+  - 审查方：Codex gpt-6.3-astra max（patch is incorrect 0.98；T6/C1/C3/C5 部分，其余关闭）；Antigravity gemini-4-hydrogen-xhigh（patch is incorrect 0.90；C5 部分，其余关闭）；CodeRabbit CLI（committed，base 9866c88，`review_completed`，0 条，reviewedFiles 19 个即范围内全部文件，unreviewedFileCount 字段缺省）。两席均独立复验 p=16–60 共 180 组简单根精度与三个历史反例，全部通过。
+  - **阻断 3 项**（协调者均已复现）：X1 预算用尽的极小值保留后与真根重复计数、挤掉其他根（r4 C3 引入；默认参数 `(x-1)/1e1000` 即可复现）；X2 相对容差把两个确定根（精确采样或括号）合并成一个，静默丢根（r4 C1 引入；显式容差与默认参数均可复现）；X3 被拒极小值的警告被“初始区间内有其他合格根”过滤掉，漏根仍静默（既有漏根，C3 未关闭）。
+  - 同批建议修：X5 max_roots 截断后误报精化失败（r4）、X4 假设检验接受歧义空列名（相对 9866c88 回归，main 同）、A1 空编辑器首次快速点击不刷新不弹窗（既有）、X6/A3 T6 新测试仍依赖墙钟、X8 高精度警告端点显示不可区分、A2 核心层逐根证据缺 `refinement_incomplete`。
+  - 台账：X7 警告过滤 O(n·m)（随 X3 重写消除）、A4 无公式模式保留旧预览文本、若干信息项。
+  - 根因判断：X1–X3 都源于没有使用极小值候选的实际精化区间；建议以“每个候选的位置不确定半径”取代 r4 的相对容差，详见 findings_r4.md。
+  - 用户授权的第 4 轮已用完 → 交用户决定。
