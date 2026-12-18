@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import weakref
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from io import StringIO
@@ -50,15 +51,21 @@ class _PreviewText(str):
     def __new__(
         cls, text: str, *, truncated_chars: bool = False,
         copy_source: Callable[[], str] | None = None,
+        document_revision: int | None = None,
+        revision_source: Callable[[], int | None] | None = None,
     ) -> _PreviewText:
         instance = super().__new__(cls, text)
         instance.truncated_chars = truncated_chars
         instance.copy_source = copy_source
+        instance.document_revision = document_revision
+        instance.revision_source = revision_source
         return instance
 
     def strip(self, chars: str | None = None) -> _PreviewText:
         return _PreviewText(super().strip(chars), truncated_chars=self.truncated_chars,
-                            copy_source=self.copy_source)
+                            copy_source=self.copy_source,
+                            document_revision=self.document_revision,
+                            revision_source=self.revision_source)
 
 
 class _FormulaRows(tuple[tuple[str, str | None], ...]):
@@ -66,12 +73,16 @@ class _FormulaRows(tuple[tuple[str, str | None], ...]):
         cls, rows: Sequence[tuple[str, str | None]], *,
         truncated_rows: bool = False, truncated_chars: bool = False,
         copy_source: Callable[[], str] | None = None,
+        document_revision: int | None = None,
+        revision_source: Callable[[], int | None] | None = None,
     ) -> _FormulaRows:
         instance = super().__new__(cls, rows)
         instance.truncated_rows = truncated_rows
         instance.truncated_chars = truncated_chars
         instance.truncated = truncated_rows or truncated_chars
         instance.copy_source = copy_source
+        instance.document_revision = document_revision
+        instance.revision_source = revision_source
         return instance
 
 
@@ -84,15 +95,23 @@ class FormulaPreviewLabel(QLabel):
         self._preview_expression = ""
         self._preview_lhs: str | None = None
         self._preview_formulas: Sequence[tuple[str, str | None]] | None = None
+        self._preview_refresh_callback: Callable[[], None] | None = None
 
     def set_preview_source(self, expression: str, lhs: str | None) -> None:
         self._preview_expression = expression
         self._preview_lhs = lhs
         self._preview_formulas = None
 
+    def set_preview_refresh_callback(self, callback: Callable[[], None] | None) -> None:
+        self._preview_refresh_callback = callback
+
     def mousePressEvent(self, event) -> None:  # type: ignore[no-untyped-def]
         if event.button() != Qt.MouseButton.LeftButton or not self._preview_expression.strip():
             super().mousePressEvent(event)
+            return
+        if self._preview_refresh_callback is not None:
+            self._preview_refresh_callback()
+        if not self._preview_expression.strip():
             return
         kwargs = {"formulas": self._preview_formulas} if self._preview_formulas is not None else {}
         dialog = FormulaPreviewDialog(
@@ -115,6 +134,8 @@ class FormulaPreviewDialog(QDialog):
         super().__init__(parent)
         source = formulas if formulas is not None else expression
         self._copy_source = getattr(source, "copy_source", None)
+        self._document_revision = getattr(source, "document_revision", None)
+        self._revision_source = getattr(source, "revision_source", None)
         if self._copy_source is None:
             self._copy_source = (
                 (lambda: "\n".join(row[0] for row in formulas))
@@ -211,6 +232,17 @@ class FormulaPreviewDialog(QDialog):
             self.error_label.show()
 
     def _copy_expression(self) -> None:
+        if self._revision_source is not None:
+            try:
+                current_revision = self._revision_source()
+            except Exception:  # noqa: BLE001
+                current_revision = None
+            if current_revision != self._document_revision:
+                self.error_label.setText(
+                    self._tr("公式已修改，请重新打开预览。", "The formula has changed; reopen the preview.")
+                )
+                self.error_label.show()
+                return
         clipboard = QApplication.clipboard()
         clipboard.setText(self._copy_source())
 
@@ -250,12 +282,16 @@ def equation_preview_rows(expression: str) -> tuple[tuple[str, str | None], ...]
     )
     annotated_rows = tuple(
         (_PreviewText(line, truncated_chars=truncated_chars,
-                      copy_source=getattr(expression, "copy_source", None) or (lambda: str(expression))), lhs)
+                      copy_source=getattr(expression, "copy_source", None) or (lambda: str(expression)),
+                      document_revision=getattr(expression, "document_revision", None),
+                      revision_source=getattr(expression, "revision_source", None)), lhs)
         for line, lhs in rows
     )
     return _FormulaRows(
         annotated_rows, truncated_rows=truncated_rows, truncated_chars=truncated_chars,
         copy_source=getattr(expression, "copy_source", None) or (lambda: str(expression)),
+        document_revision=getattr(expression, "document_revision", None),
+        revision_source=getattr(expression, "revision_source", None),
     )
 
 
@@ -277,6 +313,8 @@ def preview_editor_text(editor: QWidget) -> str:
             cursor.selectedText().replace("\u2029", "\n").replace("\u2028", "\n").replace("\u00a0", " "),
             truncated_chars=cursor.position() < document.characterCount() - 1,
             copy_source=to_plain_text,
+            document_revision=document.revision(),
+            revision_source=_editor_revision_source(editor),
         )
     getter = to_plain_text if callable(to_plain_text) else getattr(editor, "text", None)
     text = str(getter()) if callable(getter) else ""
@@ -289,6 +327,8 @@ def _bounded_expression(expression: str) -> _PreviewText:
         expression[:_PREVIEW_MAX_EXPRESSION_CHARS],
         truncated_chars=bool(getattr(expression, "truncated_chars", False)) or len(expression) > _PREVIEW_MAX_EXPRESSION_CHARS,
         copy_source=getattr(expression, "copy_source", None),
+        document_revision=getattr(expression, "document_revision", None),
+        revision_source=getattr(expression, "revision_source", None),
     )
 
 
@@ -302,7 +342,24 @@ def _bounded_formula_rows(formulas: Sequence[tuple[str, str | None]]) -> _Formul
             for expression, _lhs in formulas[:_PREVIEW_MAX_ROWS]
         ),
         copy_source=getattr(formulas, "copy_source", None),
+        document_revision=getattr(formulas, "document_revision", None),
+        revision_source=getattr(formulas, "revision_source", None),
     )
+
+
+def _editor_revision_source(editor: QWidget) -> Callable[[], int | None]:
+    editor_ref = weakref.ref(editor)
+
+    def current_revision() -> int | None:
+        current_editor = editor_ref()
+        if current_editor is None:
+            return None
+        document_getter = getattr(current_editor, "document", None)
+        document = document_getter() if callable(document_getter) else None
+        revision = getattr(document, "revision", None)
+        return int(revision()) if callable(revision) else None
+
+    return current_revision
 
 
 def _preview_limit_message(truncated_rows: bool | int, truncated_chars: bool = False) -> str:
@@ -326,11 +383,11 @@ def render_formula_rows(
 ) -> RenderResult:
     """Render each row separately, then compose PNGs without parsing a multiline mathtext."""
     bounded = _bounded_formula_rows(formulas)
-    results = [render_desktop_preview(RenderRequest(source=expression, lhs=lhs, color=color))
+    results = [render_desktop_preview(RenderRequest(source=_ordinary_str(expression), lhs=lhs, color=color))
                for expression, lhs in bounded]
     if not results:
         return render_desktop_preview(RenderRequest(source="", color=color))
-    source = "\n".join(expression for expression, _lhs in bounded)
+    source = "\n".join(_ordinary_str(expression) for expression, _lhs in bounded)
     for result in results:
         if not result.ok:
             return replace(result, source=source, fallback_text=source, png_bytes=b"")
@@ -420,7 +477,7 @@ def render_formula_pixmap(
     legacy compatibility shim and is intentionally ignored; preview input is
     always interpreted as DataLab formula syntax.
     """
-    text = (expression or "").strip()
+    text = _ordinary_str(expression or "").strip()
     if not text:
         return None
     if lhs is not None and not _is_identifier(lhs):
@@ -428,7 +485,7 @@ def render_formula_pixmap(
 
     result = render_desktop_preview(
         RenderRequest(
-            source=text,
+            source=_ordinary_str(text),
             language=InputLanguage.DATALAB,
             lhs=lhs,
             color=color if color is not None else formula_preview_text_color(),
@@ -488,7 +545,7 @@ def update_formula_preview_with_empty_text(
     label.setProperty("datalab_preview_limit_message", preview_notice)
     result = render_formula_rows(formulas, color=formula_preview_text_color()) if formulas is not None else render_desktop_preview(
         RenderRequest(
-            source=bounded_expression.strip(),
+            source=_ordinary_str(bounded_expression.strip()),
             language=InputLanguage.DATALAB,
             lhs=lhs,
             color=formula_preview_text_color(),
@@ -525,6 +582,14 @@ def update_formula_preview_with_empty_text(
 
 def _is_identifier(value: str) -> bool:
     return bool(_IDENTIFIER_RE.fullmatch((value or "").strip()))
+
+
+def _ordinary_str(value: object) -> str:
+    if type(value) is str:
+        return value
+    if isinstance(value, str):
+        return "".join((value,))
+    return str(value)
 
 
 def _load_png_pixmap(pixmap: QPixmap, data: bytes) -> bool:

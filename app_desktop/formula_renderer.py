@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import lru_cache
 from typing import Protocol
 
@@ -37,16 +38,17 @@ def render_desktop_preview(
     backend: FormulaBackend | None = None,
 ) -> RenderResult:
     """Render a preview using the desktop backend boundary."""
+    source = _ordinary_str(request.source)
     if backend is None:
         language = InputLanguage(request.language)
         return _render_desktop_preview_cached(
-            request.source or "",
+            source or "",
             language.value,
             request.lhs,
             int(request.dpi),
             request.color,
         )
-    return _render_desktop_preview_uncached(request, backend)
+    return _render_desktop_preview_uncached(replace(request, source=source), backend)
 
 
 @lru_cache(maxsize=256)
@@ -71,6 +73,7 @@ def _render_desktop_preview_uncached(
     request: RenderRequest,
     backend: FormulaBackend,
 ) -> RenderResult:
+    request = replace(request, source=_ordinary_str(request.source))
     metadata = render_formula_metadata(request)
     if not metadata.ok:
         return RenderResult(
@@ -110,3 +113,11 @@ def _render_desktop_preview_uncached(
             fallback_text=metadata.fallback_text,
             error_message=str(exc) or exc.__class__.__name__,
         )
+
+
+def _ordinary_str(value: object) -> str:
+    if type(value) is str:
+        return value
+    if isinstance(value, str):
+        return "".join((value,))
+    return str(value)

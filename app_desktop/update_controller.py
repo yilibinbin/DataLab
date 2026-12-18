@@ -185,7 +185,6 @@ class UpdateController:
         controller = self
         self._check_generation += 1
         generation = self._check_generation
-        deadline = time.monotonic() + self.check_timeout if self.check_timeout > 0 else None
         timeout_message = _dual_msg("检查更新超时", "Update check timed out")
 
         class CheckWorker(QObject):
@@ -308,6 +307,7 @@ class UpdateController:
             progress.setWindowTitle("Update" if self._lang() == "en" else "更新")
             progress.setMinimumDuration(0)
             progress.show()
+        deadline = time.monotonic() + self.check_timeout if self.check_timeout > 0 else None
         worker = CheckWorker()
         thread = UpdateTaskThread(worker.run)
         bridge = CheckBridge()

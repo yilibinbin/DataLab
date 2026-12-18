@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -208,20 +209,33 @@ def test_qt_check_progress_and_timeout_are_manual_only(
         return dialog
 
     monkeypatch.setattr("PySide6.QtWidgets.QProgressDialog", recording_dialog)
-
+    release = threading.Event()
     def check() -> UpdateCheckResult:
         if timeout:
-            time.sleep(0.4)
+            release.wait()
         return UpdateCheckResult("up-to-date", "2.3.0")
 
     window = _Window()
-    controller = UpdateController(window, check_for_updates=check, check_timeout=0.2)
+    original_warning = window.warning
+
+    def warning(title: str, message: str) -> None:
+        release.set()
+        original_warning(title, message)
+
+    window.warning = warning
+    controller = UpdateController(window, check_for_updates=check, check_timeout=0.5)
     controller._qt_application_is_running = lambda: True  # type: ignore[method-assign]
     marked: list[object] = []
-    controller._preferences.mark_checked = marked.append  # type: ignore[method-assign]
+
+    def mark_checked(value: object) -> None:
+        marked.append(value)
+        if timeout:
+            release.set()
+
+    controller._preferences.mark_checked = mark_checked  # type: ignore[method-assign]
     controller._run_check(manual=manual)
     try:
-        qtbot.waitUntil(lambda: controller.state is UpdateState.IDLE, timeout=1000)
+        qtbot.waitUntil(lambda: controller.state is UpdateState.IDLE, timeout=2000)
         assert bool(created) is manual
         assert bool(window.warnings) is (manual and timeout)
         if not manual:
@@ -229,6 +243,7 @@ def test_qt_check_progress_and_timeout_are_manual_only(
         else:
             assert marked == []
     finally:
+        release.set()
         controller.cancel_and_wait(1000)
 
 
