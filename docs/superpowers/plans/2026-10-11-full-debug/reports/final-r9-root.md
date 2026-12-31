@@ -36,7 +36,7 @@ G2 new worse than main where main fully correct: 0
 ## 旧测试调整理由
 
 - `tests/test_fd_final_r8_root.py::test_w3_finite_jump_below_endpoint_scale_still_needs_a_small_residual`：有限跳跃现由间断探测器直接以双语“间断 / discontinuity”拒绝，允许匹配新消息或原 `5.0e-120` 残差消息。
-- `tests/test_fd_final_r8_root.py::test_w3_brent_rounding_does_not_lose_a_representable_root`：斜率舍入下限接受 `brentq` 的 `1.455e-11` 残差（相对误差 `1.46e-17`），断言收紧在 `<= 1e-10` 绝对误差（远严于 `p=16` 阈值）。
+- `tests/test_fd_final_r8_root.py::test_w3_brent_rounding_does_not_lose_a_representable_root`：斜率舍入下限接受 `brentq` 的 `1.455e-11` 残差（相对误差 `1.46e-17`），断言放宽至 `<= 1e-10` 绝对误差（仍严于 `p=16` 容差；约 0.125 个 binary64 ULP）。
 
 ## 验证汇总（`cinbao-mac`）
 
