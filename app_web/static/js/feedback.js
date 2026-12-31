@@ -114,10 +114,12 @@
   }
 
   // Delegated handler for template copy buttons (avoids inline onclick).
-  document.addEventListener('click', function (event) {
-    var btn = event.target && event.target.closest && event.target.closest('[data-action="copy-code"]');
-    if (btn) copyCode(btn);
-  });
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('click', function (event) {
+      var btn = event.target && event.target.closest && event.target.closest('[data-action="copy-code"]');
+      if (btn) copyCode(btn);
+    });
+  }
 
   window.DataLabFeedback = {
     announce: announce,
