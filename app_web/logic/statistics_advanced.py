@@ -285,12 +285,12 @@ def _run_advanced_statistics_impl(data_text: str, form, *, lang: str = "zh", pre
     for request in plan.requests:
         envelope = service.submit(request)
         if envelope.status is not ResultStatus.SUCCEEDED:
-            raise ValueError(_core_failure_message(envelope.payload, "统计计算失败。 / Statistics failed."))
+            raise ValueError(_core_failure_message(envelope.payload, "Statistics failed. / Statistics failed."))
         if isinstance(envelope.payload, Mapping):
             payloads.append(dict(envelope.payload))
         warnings.extend(_merged_core_warnings(envelope.payload, envelope.warnings))
     if not payloads:
-        raise ValueError("统计未产生结果。 / Statistics produced no result.")
+        raise ValueError("Statistics produced no result. / Statistics produced no result.")
     payload = payloads[0]
     if workflow in {"bootstrap_confidence_intervals", "time_series_rolling"} and len(payloads) > 1:
         payload = merge_statistics_workflow_payloads(workflow, payloads)
