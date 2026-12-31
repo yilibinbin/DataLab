@@ -1689,7 +1689,7 @@ def _infer_recipe_fitting_parameter_names(expression: str, variable_names: Seque
     has_parameter_token = any(token.lower() not in reserved for token in expression_tokens)
     if not has_parameter_token:
         return []
-    return cast(list[str], infer_parameter_names(expression, variable_names, [], constants=[]))
+    return infer_parameter_names(expression, variable_names, [], constants=[])
 
 
 def _validate_fitting_parameter_rows(

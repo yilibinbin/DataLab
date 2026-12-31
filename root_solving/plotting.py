@@ -881,7 +881,7 @@ def _evaluate_system_contours(
     y_name: str,
     x_values: Sequence[float],
     y_values: Sequence[float],
-) -> tuple[tuple[float, ...], tuple[float, ...]]:
+) -> tuple[tuple[tuple[float, ...], ...], tuple[tuple[float, ...], ...]]:
     residual_a: list[tuple[float, ...]] = []
     residual_b: list[tuple[float, ...]] = []
     for y_value in y_values:

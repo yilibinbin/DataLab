@@ -1420,6 +1420,7 @@ class ExtrapolationWindow(
             self.error_mc_samples_spin.setEnabled(is_mc)
         if hasattr(self, "error_mc_seed_edit"):
             self.error_mc_seed_edit.setEnabled(is_mc)
+        self._refresh_result_status_strip_safe()
 
     def _update_data_source_visibility(self):
         """File-precedence feedback (Codex/Claude review): when a data-file path is entered the
@@ -1581,6 +1582,7 @@ class ExtrapolationWindow(
             widget = getattr(self, name, None)
             if widget is not None and hasattr(widget, "setVisible"):
                 widget.setVisible(is_matrix)
+        self._refresh_result_status_strip_safe()
 
     def _update_model_controls(self):
         if not hasattr(self, "fit_model_combo"):
@@ -1619,8 +1621,6 @@ class ExtrapolationWindow(
             self.fit_expr_edit.setReadOnly(mode != "custom")
             if mode != "custom":
                 self.fit_expr_edit.setPlainText(self._mode_expression_preview(mode))
-        if hasattr(self, "fit_func_help_btn"):
-            self.fit_func_help_btn.setVisible(mode == "custom")
         self._update_constants_visibility()
         for name in ("custom_param_header_widget", "custom_params_table", "custom_constraints_checkbox"):
             widget = getattr(self, name, None)
@@ -1651,6 +1651,7 @@ class ExtrapolationWindow(
         if mode in {"power_limit", "pade"}:
             self._apply_model_template(mode)
         self._update_model_hint()
+        self._refresh_result_status_strip_safe()
 
     def _on_model_settings_changed(self):
         if not hasattr(self, "fit_model_combo"):
@@ -1701,6 +1702,7 @@ class ExtrapolationWindow(
             return self.implicit_output_edit.toPlainText().strip()
         if mode == "custom":
             return self.fit_expr_edit.toPlainText()
+        return ""
 
     def _apply_quantum_defect_preset(self):
         if hasattr(self, "implicit_variable_edit"):
@@ -2306,6 +2308,12 @@ class ExtrapolationWindow(
             constants_editor.refresh_theme_style()
         if hasattr(self, "_refresh_main_splitter_left_min_width"):
             self._refresh_main_splitter_left_min_width()
+        strip = getattr(self, "_result_status_strip", None)
+        if strip is not None:
+            from app_desktop.theme import result_overview_card_style
+
+            strip.setStyleSheet(result_overview_card_style(dark=new_dark))
+        self._refresh_result_status_strip_safe()
 
     def _update_theme_from_palette(self, *args):
         # This is a Qt slot wired to the app-global ``paletteChanged`` signal, so it must never let
@@ -2352,6 +2360,7 @@ class ExtrapolationWindow(
         if hasattr(self, "_refresh_main_splitter_left_min_width"):
             self._refresh_main_splitter_left_min_width()
         self._update_constants_visibility()
+        self._refresh_result_status_strip_safe()
 
     def _set_constants_tab_visible(self, visible: bool) -> None:
         """Add or remove the 常数 sheet tab from the input-data tabs so it only appears in
@@ -2514,6 +2523,13 @@ class ExtrapolationWindow(
             self.mpmath_precision_spin.setEnabled(True)
         if hasattr(self, "refresh_workbench_formula_panel"):
             self.refresh_workbench_formula_panel()
+        self._refresh_result_status_strip_safe()
+
+    def _refresh_result_status_strip_safe(self) -> None:
+        if hasattr(self, "_result_status_strip_status"):
+            from app_desktop.result_status_strip import refresh_result_status_strip
+
+            refresh_result_status_strip(self)
 
     def _set_corner_example_hint(self, example: str) -> None:
         """Show the per-mode example as a tooltip on the table's

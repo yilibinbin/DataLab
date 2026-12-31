@@ -81,7 +81,7 @@
       <div class="method-block" data-methods="custom" style="{% if selected_method == 'custom' %}display:block{% endif %}">
         <label class="field-label" for="custom_formula" data-i18n="extrap.customFormulaLabel">自定义公式</label>
         <input id="custom_formula" name="custom_formula" type="text" data-i18n-placeholder="extrap.customFormulaPlaceholder" placeholder="如 (C - B)^2/(B - A) + C 或 Exp[-x1]*Sin[x2]" value="{{ request.form.get('custom_formula', '') }}">
-        <button type="button" class="help-btn" onclick="window.uiSpecsModule && window.uiSpecsModule.showFunctionHelp()" data-i18n-title="extrap.functionHelpBtn" data-i18n-aria="extrap.functionHelpBtn" title="函数提示" aria-label="函数提示" style="margin-left: 8px;">?</button>
+        <button type="button" class="help-btn" data-action="function-help" data-i18n-title="extrap.functionHelpBtn" data-i18n-aria="extrap.functionHelpBtn" title="函数提示" aria-label="函数提示" style="margin-left: 8px;">?</button>
         <div class="hint" data-i18n="extrap.customFormulaHint">使用与误差传递一致的公式解析：支持 Sin[x], Cos[x], Log[x], Exp[x], Sqrt[x]，可用 A/B/C、表头名或 x1/x2 别名。</div>
       </div>
 
@@ -274,7 +274,7 @@
   <div class="latex-block md-output">
     <div class="label" data-i18n="label.latexTable">LaTeX 表格</div>
     <div class="muted" data-i18n="extrap.latexCopyHint">可直接复制到 .tex。</div>
-    <pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" onclick="window.DataLabFeedback && window.DataLabFeedback.copyCode(this)">复制</button><code>{{ result.latex_text }}</code></pre>
+    <pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" data-action="copy-code">复制</button><code>{{ result.latex_text }}</code></pre>
     {% if result.pdf_b64 %}
       <a class="download" href="data:application/pdf;base64,{{ result.pdf_b64 }}" download="extrapolation.pdf" data-i18n="btn.downloadPDF">下载 PDF</a>
       <div class="pdf-view" data-pdf="{{ result.pdf_b64 }}">

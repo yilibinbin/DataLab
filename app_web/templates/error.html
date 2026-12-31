@@ -53,7 +53,7 @@
       </div>
 	      <label class="field-label" for="error_formula" data-i18n="error.formulaLabel">误差传递公式</label>
 	      <input id="error_formula" name="error_formula" type="text" data-i18n-placeholder="error.formulaPlaceholder" placeholder="如 x1*ALPHA + x2/x3 + Sin[x3]" value="{{ request.form.get('error_formula', 'x1*ALPHA + x2/x3') }}">
-	      <button type="button" class="help-btn" onclick="window.uiSpecsModule && window.uiSpecsModule.showFunctionHelp()" data-i18n-title="error.formulaHelpBtn" data-i18n-aria="error.formulaHelpBtn" title="查看可用函数列表" aria-label="公式函数提示" style="margin-left: 8px;">?</button>
+	      <button type="button" class="help-btn" data-action="function-help" data-i18n-title="error.formulaHelpBtn" data-i18n-aria="error.formulaHelpBtn" title="查看可用函数列表" aria-label="公式函数提示" style="margin-left: 8px;">?</button>
 	      <div class="hint" data-i18n="error.formulaExample">可直接使用表头名或 x1/x2/x3 别名；常数名需与常数列表一致。</div>
 
 	      <div class="card-header" style="margin-top: 0.5rem;">
@@ -265,7 +265,7 @@
 
   <div class="latex-block">
     <div class="label" data-i18n="label.latexTable">LaTeX 表格</div>
-    <div class="md-output"><pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" onclick="window.DataLabFeedback && window.DataLabFeedback.copyCode(this)">复制</button><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
+    <div class="md-output"><pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" data-action="copy-code">复制</button><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
     {% if result.pdf_b64 %}
       <a class="download" href="data:application/pdf;base64,{{ result.pdf_b64 }}" download="error_propagation.pdf" data-i18n="btn.downloadPDF">下载 PDF</a>
       <div class="pdf-view" data-pdf="{{ result.pdf_b64 }}">

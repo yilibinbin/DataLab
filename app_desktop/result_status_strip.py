@@ -14,7 +14,16 @@ from typing import Any
 
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
+from app_desktop.theme import is_dark_theme, result_overview_card_style
 from app_desktop.workbench_results import _overview_state, _status_badge
+
+_MODE_METHOD_COMBOS: dict[str, tuple[str, ...]] = {
+    "extrapolation": ("method_combo",),
+    "error": ("error_method_combo",),
+    "fitting": ("fit_model_combo",),
+    "root_solving": ("root_mode_combo",),
+    "statistics": ("stats_workflow_combo", "stats_mode_combo"),
+}
 
 
 def _tr(owner: Any, zh: str, en: str) -> str:
@@ -23,7 +32,15 @@ def _tr(owner: Any, zh: str, en: str) -> str:
 
 
 def _method_label(owner: Any) -> str:
-    for attr in ("method_combo", "mode_combo"):
+    mode_combo = getattr(owner, "mode_combo", None)
+    mode = ""
+    if mode_combo is not None:
+        try:
+            mode = str(mode_combo.currentData() or "")
+        except (RuntimeError, AttributeError):
+            mode = ""
+    candidates = _MODE_METHOD_COMBOS.get(mode, ()) + ("mode_combo",)
+    for attr in candidates:
         combo = getattr(owner, attr, None)
         if combo is not None:
             try:
@@ -46,6 +63,7 @@ def build_result_status_strip(owner: Any) -> QWidget:
     """Create the strip and stash its labels on ``owner``. Returns the strip."""
     strip = QFrame()
     strip.setObjectName("result_status_strip")
+    strip.setStyleSheet(result_overview_card_style(dark=is_dark_theme()))
     layout = QHBoxLayout(strip)
     layout.setContentsMargins(8, 2, 8, 2)
     layout.setSpacing(10)

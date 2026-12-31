@@ -542,7 +542,7 @@ def _validate_zip_members(zf: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
         raise ReportBundleValidationError(str(exc)) from exc
     if "manifest.json" not in normalized:
         raise ReportBundleValidationError("report bundle must contain exactly one manifest.json")
-    return cast(dict[str, zipfile.ZipInfo], normalized)
+    return normalized
 
 
 def _read_manifest(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> dict[str, Any]:
@@ -1024,7 +1024,7 @@ def _reject_json_number(value: str) -> NoReturn:
 
 def _normalize_archive_name(name: str) -> str:
     try:
-        return cast(str, normalize_archive_member_name(name, _REPORT_BUNDLE_ARCHIVE_POLICY))
+        return normalize_archive_member_name(name, _REPORT_BUNDLE_ARCHIVE_POLICY)
     except ArchiveValidationError as exc:
         raise ReportBundleValidationError(str(exc)) from exc
 

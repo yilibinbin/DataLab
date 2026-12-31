@@ -698,7 +698,7 @@ def workbench_toolbar_style(*, dark: bool | None = None) -> str:
     bg = "#20242b" if dark else "#f8fafc"
     fg = "#e5e7eb" if dark else "#1f2328"
     hover = _tok("surface_hover", dark)
-    active = "#2563eb" if dark else "#2563eb"
+    active = "#2563eb"
     return f"""
 QFrame#workbench_toolbar {{
     background: {bg};
@@ -782,10 +782,12 @@ def compact_button_style() -> str:
     return "QPushButton { min-height: 24px; padding: 2px 8px; }"
 
 
-def round_icon_button_style() -> str:
-    # Keep radius literal (6 = CONTROL) to avoid f-string brace escaping.
-    return """
-QPushButton { border-radius: 6px; padding: 4px; }
-QPushButton:hover { background-color: rgba(0, 0, 0, 0.08); }
-QPushButton:pressed { background-color: rgba(0, 0, 0, 0.16); }
-"""
+def round_icon_button_style(*, dark: bool | None = None) -> str:
+    dark = is_dark_theme() if dark is None else bool(dark)
+    hover = "rgba(255, 255, 255, 0.10)" if dark else "rgba(0, 0, 0, 0.08)"
+    pressed = "rgba(255, 255, 255, 0.18)" if dark else "rgba(0, 0, 0, 0.16)"
+    return (
+        f"QPushButton {{ border-radius: {RADIUS_CONTROL}px; padding: 4px; }}\n"
+        f"QPushButton:hover {{ background-color: {hover}; }}\n"
+        f"QPushButton:pressed {{ background-color: {pressed}; }}\n"
+    )

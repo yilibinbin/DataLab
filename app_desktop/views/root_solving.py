@@ -89,6 +89,11 @@ def build_root_solving_mode_view(owner: Any) -> QGroupBox:
     for zh, _en, data in root_mode_items:
         owner.root_mode_combo.addItem(zh, data)
     owner._register_combo(owner.root_mode_combo, root_mode_items)
+    owner.root_mode_combo.currentIndexChanged.connect(
+        lambda _index: (
+            getattr(owner, "_refresh_result_status_strip_safe", lambda: None)()
+        )
+    )
     lbl_root_mode = QLabel("求解模式：")
     owner._register_text(lbl_root_mode, "求解模式：", "Solve mode:")
     root_mode_row = QHBoxLayout()

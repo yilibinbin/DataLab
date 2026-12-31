@@ -405,7 +405,7 @@ def test_copy_buttons_route_failures_to_the_visible_notice(client, monkeypatch, 
     buttons = [n for n in root.iter() if n.tag == "button" and "copy-btn" in n.get("class").split()]
     assert buttons
     for button in buttons:
-        assert "DataLabFeedback.copyCode(this)" in button.get("onclick"), button.get("onclick")
+        assert button.get("data-action") == "copy-code", button.get("data-action")
     sources = [n.get("src") for n in root.iter() if n.tag == "script"]
     assert any(src.endswith("/js/feedback.js") for src in sources), "feedback.js must be loaded"
 

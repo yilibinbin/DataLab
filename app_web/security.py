@@ -293,6 +293,8 @@ def configure_app_security(app):
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['X-Frame-Options'] = 'DENY'
         response.headers['X-XSS-Protection'] = '1; mode=block'
+        response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+        response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=(), payment=()'
         # Content-Security-Policy (P2-7). Locks external loads to the app itself
         # and the SRI-pinned KaTeX CDN. 'unsafe-inline' is required because the
         # templates carry inline <script>/<style> (theme + i18n bootstrapping and

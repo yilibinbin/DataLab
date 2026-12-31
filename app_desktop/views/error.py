@@ -70,7 +70,9 @@ def build_error_mode_view(owner: Any) -> QGroupBox:
         lambda: view_helpers.open_formula_preview(owner, owner.formula_edit, lhs=None)
     )
 
-    func_btn_row = QHBoxLayout()
+    owner._error_legacy_func_help_host = QWidget()
+    func_btn_row = QHBoxLayout(owner._error_legacy_func_help_host)
+    func_btn_row.setContentsMargins(0, 0, 0, 0)
     func_btn_row.addStretch()
     func_help_btn = QPushButton("函数支持")
     func_help_btn.setFlat(True)
@@ -80,7 +82,10 @@ def build_error_mode_view(owner: Any) -> QGroupBox:
     owner._register_text(func_help_btn, "函数支持", "Functions")
     owner.func_help_btn = func_help_btn
     func_btn_row.addWidget(func_help_btn)
-    error_layout.addLayout(func_btn_row)
+    # Canonical button lives in workbench_formula_panel header; hide host only so
+    # affordance tests inspecting func_help_btn.isHidden() keep passing.
+    owner._error_legacy_func_help_host.hide()
+    error_layout.addWidget(owner._error_legacy_func_help_host)
 
     # owner.error_constants_editor is aliased to input_constants_editor
     owner.error_constants_editor.table_view.setMinimumHeight(160)

@@ -335,6 +335,8 @@ fi
 HIDDEN_IMPORT_FLAGS=(
   --hidden-import "certifi"
   --collect-all "certifi"
+  --hidden-import "cryptography"
+  --collect-all "cryptography"
   --hidden-import "mpmath"
   --collect-all "mpmath"
   --hidden-import "sympy"

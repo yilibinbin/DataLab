@@ -167,6 +167,7 @@ def start_run_progress(owner: Any) -> None:
     timer = getattr(owner, "_run_progress_timer", None)
     if timer is None or timer.isActive():
         return
+    owner._last_result_elapsed = None
     owner._run_elapsed_clock.start()
     refresh_run_elapsed(owner)
     owner.workbench_run_progress_row.show()
@@ -177,8 +178,21 @@ def stop_run_progress(owner: Any) -> None:
     timer = getattr(owner, "_run_progress_timer", None)
     if timer is None:
         return
+    was_active = bool(timer.isActive())
+    clock = getattr(owner, "_run_elapsed_clock", None)
+    if was_active and clock is not None:
+        is_valid = getattr(clock, "isValid", None)
+        if not callable(is_valid) or bool(is_valid()):
+            owner._last_result_elapsed = max(0.0, clock.elapsed() / 1000.0)
+        invalidate = getattr(clock, "invalidate", None)
+        if callable(invalidate):
+            invalidate()
     timer.stop()
     owner.workbench_run_progress_row.hide()
+    if hasattr(owner, "_result_status_strip_status"):
+        from app_desktop.result_status_strip import refresh_result_status_strip
+
+        refresh_result_status_strip(owner)
 
 
 def _summary_label(text: str) -> QLabel:

@@ -59,7 +59,7 @@
     }
   }
 
-  // Copy button handler: <pre><button onclick="...copyCode(this)"><code>…</code></pre>
+  // Copy button handler: <pre><button data-action="copy-code"><code>…</code></pre>
   function copyCode(button) {
     var block = button.parentNode;
     var code = block.querySelector('code');
@@ -111,6 +111,14 @@
     note.setAttribute('role', 'alert');
     note.setAttribute('data-i18n', 'feedback.pdfPreviewFailed');
     note.textContent = translate('feedback.pdfPreviewFailed');
+  }
+
+  // Delegated handler for template copy buttons (avoids inline onclick).
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('click', function (event) {
+      var btn = event.target && event.target.closest && event.target.closest('[data-action="copy-code"]');
+      if (btn) copyCode(btn);
+    });
   }
 
   window.DataLabFeedback = {

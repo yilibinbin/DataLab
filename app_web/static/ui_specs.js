@@ -865,6 +865,16 @@ window.uiSpecsModule = {
     }
 };
 
+// Delegated handler for template function-help buttons (avoids inline onclick).
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('click', (event) => {
+        const target = event.target && event.target.closest && event.target.closest('[data-action="function-help"]');
+        if (target) {
+            showFunctionHelp();
+        }
+    });
+}
+
 // Deferred scripts run after parsing, before DOMContentLoaded; if this file is
 // ever executed later than that, initialize immediately instead of never.
 if (document.readyState === 'loading') {

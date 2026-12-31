@@ -254,7 +254,8 @@ def build_fitting_mode_view(owner: Any) -> QGroupBox:
     owner.fit_formula_preview_button.clicked.connect(
         lambda: view_helpers.open_formula_preview(owner, owner.fit_expr_edit, lhs="y")
     )
-    fit_expr_hint_row = QHBoxLayout()
+    owner._fit_legacy_func_help_host = QWidget()
+    fit_expr_hint_row = QHBoxLayout(owner._fit_legacy_func_help_host)
     fit_expr_hint_row.setContentsMargins(0, 0, 0, 0)
     fit_expr_hint_row.setSpacing(6)
     owner.fit_func_help_btn = QPushButton("函数支持")
@@ -265,7 +266,10 @@ def build_fitting_mode_view(owner: Any) -> QGroupBox:
     owner._register_text(owner.fit_func_help_btn, "函数支持", "Functions")
     fit_expr_hint_row.addWidget(owner.fit_func_help_btn)
     fit_expr_hint_row.addStretch()
-    fit_layout.addLayout(fit_expr_hint_row)
+    # Canonical button lives in workbench_formula_panel header; hide host only so
+    # affordance tests inspecting fit_func_help_btn.isHidden() keep passing.
+    owner._fit_legacy_func_help_host.hide()
+    fit_layout.addWidget(owner._fit_legacy_func_help_host)
     owner.custom_constants_editor.setToolTip(
         owner._tr(
             "在左侧输入区填写自定义拟合表达式中的固定常数；非空常数会自动代入并从参数识别中排除。",

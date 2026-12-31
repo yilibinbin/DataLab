@@ -316,6 +316,12 @@ def _build_parser() -> argparse.ArgumentParser:
             "usage examples."
         ),
     )
+    from shared.update_checker import current_version
+
+    parser.add_argument(
+        "-V", "--version", action="version",
+        version=f"%(prog)s {current_version()}",
+    )
     parser.add_argument(
         "-v", "--verbose", action="store_true",
         help="Enable DEBUG-level logging",
