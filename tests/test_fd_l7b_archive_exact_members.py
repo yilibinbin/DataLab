@@ -50,7 +50,7 @@ def test_report_bundle_rejects_missing_declared_member(tmp_path: Path) -> None:
     _write_bundle(target)
     _rewrite_archive(target, drop="tables/summary.csv")
 
-    with pytest.raises(ReportBundleValidationError, match="^missing attachment: tables/summary.csv$"):
+    with pytest.raises(ReportBundleValidationError, match="归档缺少清单中声明的附件：tables/summary.csv / missing attachment: tables/summary.csv$"):
         read_report_bundle(target)
 
 

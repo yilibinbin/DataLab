@@ -6,9 +6,16 @@ DataLab follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
-Full-project debugging pass (2026-10). Every item below has a regression test.
+## [2.8.0] — 2026-12-31
+
+Full-project debugging pass (PR #85) and desktop workbench overhaul (PR #84). Every item below has a regression test.
 
 ### Added
+- Desktop two-pane workbench overhaul: toolbar-driven Run/Stop, options/history/overview popups, sheet-tabbed Input/Constants cards with independent file precedence, and a design-token theme pass.
+- On-demand LaTeX rebuild from persisted result snapshots with engine-adaptive `siunitx` digit grouping (native S-column width when supported, app-side fallback otherwise).
+- Web `self_consistent` (implicit) fitting mode mirroring desktop form validation and solver options.
+- Quadratic three-point extrapolation option exposed in the desktop selector.
+- Per-IP rate limiting on Web compute POST routes and `/api/run/<page>` streaming submissions.
 - Web progress and cancel: with JavaScript enabled the five computation pages
   submit through `POST /api/run/<page>` (server-sent events) and show the
   current stage (queued, computing, LaTeX, plots, PDF, rendering), the elapsed
@@ -76,6 +83,10 @@ Full-project debugging pass (2026-10). Every item below has a regression test.
   limits and the disabled shell escape are unchanged.
 - `.datalab` workspaces and report bundles must list exactly the archive
   members they contain; undeclared members are rejected.
+- Removed the desktop unit-annotation UI (`单位标注`) to streamline options.
+- Tightened Web implicit `max_iter` validation (1–10 000) and guarded the full
+  LaTeX formatting pipeline against ambient precision loss and large integer
+  parts.
 
 ### Fixed
 - Data fidelity: desktop paste, CLI CSV input, CLI fit JSON, notebook export
@@ -124,6 +135,15 @@ Full-project debugging pass (2026-10). Every item below has a regression test.
 - Error-propagation LaTeX tables render `inf`/`NaN` as placeholder cells;
   special functions (erf, ζ, Γ, Bessel, polylog, hypergeometric, log₁₀, power)
   have proper LaTeX.
+- Workbench overhaul & review hardening (PR #84): non-finite value guards in
+  LaTeX table formatting and fitting reports, Shanks convergent diagnostics,
+  docs TOC anchor regex, desktop constants-file precedence, workspace
+  save/restore edge cases (preserving attachments on missing files and
+  requiring `source_kind == "file"`), LaTeX preview concurrency/failure status
+  handling, custom LaTeX engine preservation across language switches,
+  interactive statistics worker/workflow on-demand TeX stashing, `FitJob`
+  serialization for `latex_group_size`/`uncertainty_digits`, and bilingual
+  messages for SSE wall-clock timeouts and missing archive members.
 
 ## [2.7.4] — 2026-06-04
 
