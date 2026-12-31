@@ -597,6 +597,6 @@ def _ordinary_str(value: object) -> str:
 def _load_png_pixmap(pixmap: QPixmap, data: bytes) -> bool:
     try:
         return pixmap.loadFromData(data, b"PNG")
-    except ValueError:
+    except (TypeError, ValueError):
         # Some PySide6 builds type the format as bytes but accept only str at runtime.
         return pixmap.loadFromData(data, cast(bytes, "PNG"))
