@@ -145,7 +145,8 @@ def test_statistics_workflow_runs_off_gui_thread_and_renders_result(
     assert blocked_for < 1.0, f"run_calculation blocked the GUI thread for {blocked_for:.1f}s"
     qtbot.waitUntil(slow_statistics_handler.started.is_set, timeout=5000)
     assert window._has_running_worker()
-    assert window.run_button.property("datalab_run_state") == "stop"
+    assert window._datalab_run_state == "stop"
+    assert (window.workbench_run_button.isEnabled(), window.workbench_stop_button.isEnabled()) == (False, True)
     ticks: list[str] = []
     QTimer.singleShot(0, lambda: ticks.append("tick"))
     qtbot.waitUntil(lambda: ticks == ["tick"], timeout=2000)
@@ -158,7 +159,8 @@ def test_statistics_workflow_runs_off_gui_thread_and_renders_result(
     assert window._last_result_kind == _EXPECTED_RESULT_KIND[workflow]
     assert window._csv_rows
     assert window.result_edit.toPlainText().strip()
-    assert window.run_button.property("datalab_run_state") == "run"
+    assert window._datalab_run_state == "run"
+    assert (window.workbench_run_button.isEnabled(), window.workbench_stop_button.isEnabled()) == (True, False)
     assert window.tabs.currentIndex() == window.result_tab_index
 
 
@@ -173,12 +175,14 @@ def test_statistics_workflow_stop_cancels_running_service(
 
     window.run_calculation()
     qtbot.waitUntil(slow_statistics_handler.started.is_set, timeout=5000)
-    assert window.run_button.property("datalab_run_state") == "stop"
-    qtbot.mouseClick(window.run_button, Qt.MouseButton.LeftButton)
+    assert window._datalab_run_state == "stop"
+    assert (window.workbench_run_button.isEnabled(), window.workbench_stop_button.isEnabled()) == (False, True)
+    qtbot.mouseClick(window.workbench_stop_button, Qt.MouseButton.LeftButton)
 
     qtbot.waitUntil(slow_statistics_handler.cancelled.is_set, timeout=5000)
     qtbot.waitUntil(lambda: window._calc_worker is None, timeout=10000)
-    assert window.run_button.property("datalab_run_state") == "run"
+    assert window._datalab_run_state == "run"
+    assert (window.workbench_run_button.isEnabled(), window.workbench_stop_button.isEnabled()) == (True, False)
     assert window._workbench_result_state != "running"
     assert window._last_result_kind is None
     assert not window._csv_rows
@@ -211,4 +215,5 @@ def test_statistics_workflow_compute_error_reports_failure_and_returns_to_idle(
 
     assert messages == [("计算失败", "统计核心失败")]
     assert window._workbench_result_state == "failed"
-    assert window.run_button.property("datalab_run_state") == "run"
+    assert window._datalab_run_state == "run"
+    assert (window.workbench_run_button.isEnabled(), window.workbench_stop_button.isEnabled()) == (True, False)

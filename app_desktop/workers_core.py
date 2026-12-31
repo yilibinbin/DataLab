@@ -1201,6 +1201,9 @@ def _execute_calc_job(
             "results": results,
             "table_segments": table_segments,
             "constants": constants_used,
+            # ``used_columns`` (used_headers) was local-only; retain it so the on-demand
+            # LaTeX rebuild can reproduce the run-time tex without recomputing.
+            "used_columns": used_headers,
             "formula": job.formula or "",
             "precision_used": applied_precision,
             "propagation": normalize_uncertainty_propagation_config(
@@ -1445,6 +1448,9 @@ def _execute_calc_job(
         value_col_display = ", ".join(value_columns)
         payload = {
             "batches": batches,
+            "display_batches": batches,
+            "rows": rows,
+            "sigma_rows": sigma_rows,
             "value_col": value_col_display,
             "row_count": len(rows),
             "headers": headers,
@@ -1507,6 +1513,10 @@ class FitJob:
     verbose: bool = False
     render_plots: bool = True
     latex_digits: int = 16
+    # Retained so on-demand LaTeX rebuild reproduces the run-time tex (comparison job
+    # already carries these; single-fit lacked them and re-read live widgets).
+    latex_group_size: int = 3
+    uncertainty_digits: int = 1
     weighted: bool = False
     label: str = ""
     is_multidim: bool = False
@@ -2305,6 +2315,8 @@ def _serialize_fit_job(job: FitJob) -> dict[str, Any]:
         "verbose": job.verbose,
         "render_plots": job.render_plots,
         "latex_digits": job.latex_digits,
+        "latex_group_size": job.latex_group_size,
+        "uncertainty_digits": job.uncertainty_digits,
         "weighted": job.weighted,
         "label": job.label,
         "is_multidim": job.is_multidim,
@@ -2358,6 +2370,8 @@ def _deserialize_fit_job(payload: dict[str, Any]) -> FitJob:
             verbose=_payload_bool(payload, "verbose", False, namespace="fit_job"),
             render_plots=_payload_bool(payload, "render_plots", True, namespace="fit_job"),
             latex_digits=_payload_int(payload, "latex_digits", 16, namespace="fit_job"),
+            latex_group_size=_payload_int(payload, "latex_group_size", 3, namespace="fit_job"),
+            uncertainty_digits=_payload_int(payload, "uncertainty_digits", 1, namespace="fit_job"),
             weighted=_payload_bool(payload, "weighted", False, namespace="fit_job"),
             label=str(payload.get("label", "")),
             is_multidim=_payload_bool(payload, "is_multidim", False, namespace="fit_job"),

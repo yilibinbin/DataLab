@@ -37,20 +37,12 @@ def _question_buttons(window: Any) -> list[QPushButton]:
 # Explicit topics and descriptions catch swapped editors and tooltip overwrites.
 _HELP = [
     ("method_help_btn", "帮助：外推方法", "Help: extrapolation method", "打开当前外推方法的帮助说明", "Open help for the current extrapolation method"),
-    ("use_file_hint_btn", "帮助：数据文件", "Help: data file", "打开数据文件提示", "Open data file hint"),
+    ("manual_data_help_btn", "帮助：输入数据", "Help: data input", "打开数据输入与文件提示", "Open data input and file hint"),
     ("fit_scale_errors_help_btn", "帮助：按 √χ²_red 缩放参数误差", "Help: scale parameter errors by √χ²_red", "打开参数误差口径（绝对 σ 与按 √χ²_red 缩放）的帮助说明", "Open help on parameter-error conventions (absolute σ vs scaled by √χ²_red)"),
     ("root_equations_help_button", "帮助：方程", "Help: equations", "打开方程输入帮助", "Open help for equation input"),
     ("root_unknowns_help_button", "帮助：未知量", "Help: unknowns", "打开未知量输入帮助", "Open help for unknown inputs"),
     ("root_mode_help_button", "帮助：求解模式", "Help: solve mode", "打开求解模式帮助", "Open help for solve mode"),
     ("input_constants_editor", "帮助：常数", "Help: constants", "常数设置：填写方程中的固定量，支持 1.23(4) 和 1.23(4)[-5] 这类不确定度写法；非空常数会自动代入。", "Constants: fixed quantities used by equations; accepts uncertainty notation such as 1.23(4) and 1.23(4)[-5]; non-empty constants are substituted automatically."),
-    ("stats_units_inputs_editor", "帮助：输入单位", "Help: input units", "统计输入列的单位。符号使用数值列名，例如 A 或 B。", "Units for statistics input columns. Symbols use value column names, such as A or B."),
-    ("root_units_inputs_editor", "帮助：输入单位", "Help: input units", "输入数据列的单位。符号使用批处理数据列名，例如 A。", "Units for input data columns. Symbols use batch data column names, such as A."),
-    ("root_units_constants_editor", "帮助：常数单位", "Help: constant units", "求根常数的单位。符号必须与输入常数名一致。", "Units for root-solving constants. Symbols must match input constant names."),
-    ("fit_units_inputs_editor", "帮助：输入单位", "Help: input units", "拟合输入列的单位。符号使用变量映射中的数据列名，例如 A。", "Units for fitting input columns. Symbols use data column names from the variable mapping, such as A."),
-    ("fit_units_constants_editor", "帮助：常数单位", "Help: constant units", "拟合常数的单位。符号必须与自定义或隐式常数名一致。", "Units for fitting constants. Symbols must match custom or implicit constant names."),
-    ("fit_units_parameters_editor", "帮助：参数单位", "Help: parameter units", "拟合参数的单位。符号必须与参数列表中的参数名一致。", "Units for fitting parameters. Symbols must match parameter-table names."),
-    ("error_units_inputs_editor", "帮助：输入单位", "Help: input units", "输入列的单位。符号使用公式中的列名或规范化后的变量名，例如 A 或 distance。", "Units for input columns. Symbols use formula column names or canonical variable names, such as A or distance."),
-    ("error_units_constants_editor", "帮助：常数单位", "Help: constant units", "常数的单位。符号必须与左侧常数表中的常数名一致。", "Units for constants. Symbols must match names in the left constants table."),
 ]
 
 

@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app_desktop.theme import result_overview_card_style
+from app_desktop.theme import CARD_PADDING, result_overview_card_style
 
 MAX_RESULT_OVERVIEW_ROWS = 50
 MAX_RESULT_OVERVIEW_STATE_ROWS = 100
@@ -57,7 +57,7 @@ def build_result_overview(owner: Any) -> QWidget:
     widget.setObjectName("workbench_result_overview_panel")
     widget.setStyleSheet(result_overview_card_style())
     layout = QVBoxLayout(widget)
-    layout.setContentsMargins(10, 8, 10, 8)
+    layout.setContentsMargins(*CARD_PADDING)
     layout.setSpacing(4)
 
     title_row = QWidget()
@@ -75,7 +75,6 @@ def build_result_overview(owner: Any) -> QWidget:
     owner.workbench_result_status_badge.setProperty("datalab_result_status", "waiting")
     title_layout.addWidget(owner.workbench_result_status_badge, 0)
     layout.addWidget(title_row)
-    layout.addWidget(_build_run_progress_row(owner, widget))
 
     owner.workbench_result_overview = QLabel(owner._tr("暂无结果", "No results"))
     owner.workbench_result_overview.setObjectName("workbench_result_overview")

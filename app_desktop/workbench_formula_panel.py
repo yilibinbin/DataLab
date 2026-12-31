@@ -160,10 +160,7 @@ def populate_formula_workspace_panel(owner: Any) -> None:
             owner._workbench_formula_population_error = None
             owner._workbench_formula_population_missing_attrs = ()
         else:
-            # Non-missing-attribute failures are implementation defects rather
-            # than user-repairable state. Keep the cached failure state so later
-            # refreshes do not repeat a partial reparent/populate pass, but
-            # raise a fresh exception instance to avoid traceback growth.
+            # Non-missing-attribute failures are defects; keep cached state to skip repeat reparenting.
             raise _fresh_population_error(population_error)
     if bool(getattr(owner, "_workbench_formula_populating", False)):
         raise RuntimeError("Formula workbench population is already in progress")
@@ -413,10 +410,13 @@ def refresh_formula_workspace_panel(owner: Any) -> None:
     label = getattr(owner, "workbench_formula_preview_label", None)
     if label is None:
         return
+    # Re-apply preview surface QSS for the active theme on theme/mode refresh.
+    from app_desktop.theme import formula_inline_preview_style, is_dark_theme
+
+    label.setStyleSheet(formula_inline_preview_style(dark=is_dark_theme()))
     if not bool(getattr(owner, "_workbench_formula_populated", False)):
         populate_formula_workspace_panel(owner)
-    panel = getattr(owner, "workbench_formula_panel", None)
-    stack = getattr(owner, "workbench_formula_editor_stack", None)
+    panel, stack = getattr(owner, "workbench_formula_panel", None), getattr(owner, "workbench_formula_editor_stack", None)
     title = getattr(owner, "workbench_formula_panel_title", None)
     mode = str(owner.mode_combo.currentData() or "")
     pages = getattr(owner, "_workbench_formula_pages", {})

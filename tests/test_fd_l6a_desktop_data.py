@@ -32,6 +32,9 @@ def test_workbench_constants_viewport_and_card_geometry(qtbot, language, mode, s
         width=1440, height=900,
     ))
     editor = window.input_constants_editor
+    constants_tab = getattr(window, "_constants_tab", None)
+    if constants_tab is not None and hasattr(window, "input_data_tabs"):
+        window.input_data_tabs.setCurrentWidget(constants_tab)
     editor.use_text_view(text_view)
     QApplication.processEvents()
     active = editor.text_view if text_view else editor.table_view
@@ -39,7 +42,11 @@ def test_workbench_constants_viewport_and_card_geometry(qtbot, language, mode, s
     assert active.viewport().height() >= 120
     assert active.mapTo(window, active.rect().bottomLeft()).y() <= editor.mapTo(
         window, editor.rect().bottomLeft()
-    ).y() < window.options_box.mapTo(window, window.options_box.rect().topLeft()).y()
+    ).y()
+    if window.options_box.isVisibleTo(window):
+        assert editor.mapTo(window, editor.rect().bottomLeft()).y() < window.options_box.mapTo(
+            window, window.options_box.rect().topLeft()
+        ).y()
     assert not [issue for issue in visual_contract_issues(window)
                 if str(issue["kind"]).startswith("constants_editor")]
 

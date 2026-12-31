@@ -18,11 +18,54 @@ def _split_mantissa_exponent(value: mp.mpf) -> tuple[mp.mpf, int]:
     return mantissa, exponent
 
 
+# Extra working digits over `places` so the mp.power(10, places) product and the value*factor
+# multiply never lose the requested fractional digits to the ambient mp.dps.
+_FORMAT_GUARD_DIGITS = 12
+
+
+def _mpf_precision_digits(value: mp.mpf | None) -> int:
+    """Recover approximate decimal precision carried by an mpf instance."""
+    if value is None or not hasattr(value, "_mpf_"):
+        return 0
+    bc = int(value._mpf_[3])
+    return int(bc * 0.30103) + 16 if bc > 0 else 0
+
+
+def _integer_digit_count(value: mp.mpf | None) -> int:
+    """Pure integer-exponent bound on decimal digits left of the decimal point."""
+    if value is None or not hasattr(value, "_mpf_"):
+        return 0
+    raw = value._mpf_
+    if not raw[1] or raw[2] is None:
+        return 0
+    msb_bit_exp = int(raw[2]) + int(raw[3])
+    return max(0, int(msb_bit_exp * 0.30103) + 2)
+
+
+def _format_workdps(
+    places: int,
+    value: mp.mpf | None = None,
+    sigma: mp.mpf | None = None,
+) -> int:
+    """Working precision for formatting a value to `places` decimals.
+
+    Guarantees enough digits for `places`, the integer part of `value`, and the
+    precision already carried by `value`/`sigma` regardless of ambient `mp.dps`.
+    """
+    return max(
+        int(mp.dps),
+        int(places) + _integer_digit_count(value) + _FORMAT_GUARD_DIGITS,
+        _mpf_precision_digits(value),
+        _mpf_precision_digits(sigma),
+    )
+
+
 def _round_to_places(value: mp.mpf, places: int) -> mp.mpf:
     if places <= 0:
         return mp.nint(value)
-    factor = mp.power(10, places)
-    return mp.nint(value * factor) / factor
+    with _precision_guard(_format_workdps(places, value)):
+        factor = mp.power(10, places)
+        return mp.nint(value * factor) / factor
 
 
 def _format_fixed_places(value: mp.mpf, places: int) -> str:
@@ -33,11 +76,12 @@ def _format_fixed_places(value: mp.mpf, places: int) -> str:
         except Exception:
             text = str(mp.nstr(rounded, n=20, strip_zeros=True))
             return text[:-2] if text.endswith(".0") else text
-    sign = "-" if rounded < 0 else ""
-    abs_val = mp.fabs(rounded)
-    integer_part = int(mp.floor(abs_val))
-    fractional = abs_val - integer_part
-    scaled = int(mp.nint(fractional * mp.power(10, places)))
+    with _precision_guard(_format_workdps(places, rounded)):
+        sign = "-" if rounded < 0 else ""
+        abs_val = mp.fabs(rounded)
+        integer_part = int(mp.floor(abs_val))
+        fractional = abs_val - integer_part
+        scaled = int(mp.nint(fractional * mp.power(10, places)))
     frac_str = f"{scaled:0{places}d}"
     return f"{sign}{integer_part}.{frac_str}"
 
@@ -463,30 +507,30 @@ def format_result_with_uncertainty_latex(
     """
     val_mp = _mp(value)
     unc_mp = _mp(uncertainty)
+    with _precision_guard(_format_workdps(0, val_mp, unc_mp)):
+        if unc_mp <= 0:
+            return format_scientific_latex_decimal(val_mp)
 
-    if unc_mp <= 0:
-        return format_scientific_latex_decimal(val_mp)
+        common_exp = _select_common_exponent(val_mp, unc_mp)
 
-    common_exp = _select_common_exponent(val_mp, unc_mp)
+        exp_factor = mp.power(10, common_exp)
+        scaled_value = val_mp / exp_factor
+        scaled_uncertainty = unc_mp / exp_factor
 
-    exp_factor = mp.power(10, common_exp)
-    scaled_value = val_mp / exp_factor
-    scaled_uncertainty = unc_mp / exp_factor
+        try:
+            target_digits = int(uncertainty_digits) if uncertainty_digits is not None else None
+        except Exception:
+            target_digits = None
+        if not target_digits or target_digits <= 0:
+            target_digits = _auto_uncertainty_digits(unc_mp)
+        decimal_places, unc_str = _uncertainty_decimal_places(scaled_uncertainty, target_digits)
 
-    try:
-        target_digits = int(uncertainty_digits) if uncertainty_digits is not None else None
-    except Exception:
-        target_digits = None
-    if not target_digits or target_digits <= 0:
-        target_digits = _auto_uncertainty_digits(unc_mp)
-    decimal_places, unc_str = _uncertainty_decimal_places(scaled_uncertainty, target_digits)
+        value_str = _format_fixed_places(scaled_value, decimal_places)
 
-    value_str = _format_fixed_places(scaled_value, decimal_places)
-
-    if common_exp == 0:
-        return f"{value_str}({unc_str})"
-    exp_str = f"+{common_exp}" if common_exp > 0 else str(common_exp)
-    return f"{value_str}({unc_str})[\\text{{{exp_str}}}]"
+        if common_exp == 0:
+            return f"{value_str}({unc_str})"
+        exp_str = f"+{common_exp}" if common_exp > 0 else str(common_exp)
+        return f"{value_str}({unc_str})[\\text{{{exp_str}}}]"
 
 
 def format_uncertainty_display_latex(
@@ -631,6 +675,50 @@ def add_spacing_to_number(number_str: str, for_siunitx: bool = False, group_size
         return integer_part + "." + spaced_decimal
 
     return number_str
+
+
+def group_digits_both_sides(number_str: str, group_size: int, sep: str = "\\,") -> str:
+    """Group BOTH the integer and fractional parts of a number by ``group_size`` digits.
+
+    Unlike :func:`add_spacing_to_number` (which only spaces the fractional part), this
+    inserts ``sep`` every ``group_size`` digits in the integer part (from the decimal point
+    leftward, thousands-style) AND the fractional part (rightward). Any leading sign and any
+    trailing suffix (uncertainty ``(NN)``, exponent) are preserved untouched.
+
+    This is the app-side grouping path used when the LaTeX engine's siunitx cannot honour a
+    variable digit-group width (the bundled Tectonic siunitx is pinned at 3): the number is
+    pre-grouped here so any width renders correctly with a plain (non-S) column.
+
+    Returns ``number_str`` unchanged when ``group_size <= 0``.
+    """
+    try:
+        group_size = int(group_size)
+    except Exception:
+        group_size = 3
+    if group_size <= 0:
+        return number_str
+
+    match = re.match(r"^([+\-−]?)(\d+)(?:\.(\d+))?(.*)$", number_str.strip())
+    if not match:
+        return number_str
+    sign, int_part, frac_part, tail = match.groups()
+
+    grouped_int_chars: list[str] = []
+    for i, ch in enumerate(reversed(int_part)):
+        if i > 0 and i % group_size == 0:
+            grouped_int_chars.append(sep)
+        grouped_int_chars.append(ch)
+    grouped_int = "".join(reversed(grouped_int_chars))
+
+    result = (sign or "") + grouped_int
+    if frac_part is not None:
+        grouped_frac_chars: list[str] = []
+        for i, ch in enumerate(frac_part):
+            if i > 0 and i % group_size == 0:
+                grouped_frac_chars.append(sep)
+            grouped_frac_chars.append(ch)
+        result += "." + "".join(grouped_frac_chars)
+    return result + (tail or "")
 
 
 def add_latex_spacing_to_number(number_str: str, group_size: int = 3) -> str:
@@ -793,33 +881,45 @@ def _format_value_for_latex_file(
         except Exception:
             sig = None
 
-    if use_dcolumn:
-        if sig is not None and not mp.almosteq(sig, mp.mpf("0")):
-            return format_uncertainty_notation_for_dcolumn(
-                val, sig, uncertainty_digits, group_size=latex_group_size
-            )
-        if latex_input_decimals is not None:
-            return _format_zero_uncertainty_dcolumn_input(
-                val, latex_input_decimals, group_size=latex_group_size
-            )
-        return format_uncertainty_notation_for_dcolumn(
-            val, mp.mpf("0"), uncertainty_digits, group_size=latex_group_size
-        )
+    # Non-finite inputs cannot be typeset numerically — int(mp.floor(nan)) deeper
+    # down raises 'cannot convert inf or nan to int' and would discard the whole
+    # table. Guarded HERE (not only in the public wrapper) because the
+    # extrapolation/error-propagation table builders call this private function
+    # directly. An undefined sigma degrades to a bare value; an undefined value
+    # becomes a parse-safe literal cell (valid in both S and dcolumn columns).
+    if sig is not None and not mp.isfinite(sig):
+        sig = None
+    if not mp.isfinite(val):
+        return siunitx_safe_cell(str(mp.nstr(val)), align="c")
 
-    if sig is None or mp.almosteq(sig, mp.mpf("0")):
-        if is_input and latex_input_decimals is not None:
-            return _format_fixed_places(val, int(latex_input_decimals))
-        if zero_uncertainty_mantissa_decimals is not None and not mp.almosteq(val, mp.mpf("0")):
-            mantissa, exponent = _split_mantissa_exponent(val)
-            mantissa_str = _format_fixed_places(mantissa, int(zero_uncertainty_mantissa_decimals))
-            if exponent == 0:
-                return mantissa_str
-            exp_str = f"{exponent}" if exponent < 0 else f"+{exponent}"
-            return _expand_scientific_brackets_to_fixed(f"{mantissa_str}[\\text{{{exp_str}}}]")
-        return _expand_scientific_brackets_to_fixed(format_scientific_latex_decimal(val))
-    return _expand_scientific_brackets_to_fixed(
-        format_result_with_uncertainty_latex(val, sig, uncertainty_digits)
-    )
+    with _precision_guard(_format_workdps(max(0, int(latex_input_decimals or 0)), val, sig)):
+        if use_dcolumn:
+            if sig is not None and not mp.almosteq(sig, mp.mpf("0")):
+                return format_uncertainty_notation_for_dcolumn(
+                    val, sig, uncertainty_digits, group_size=latex_group_size
+                )
+            if latex_input_decimals is not None:
+                return _format_zero_uncertainty_dcolumn_input(
+                    val, latex_input_decimals, group_size=latex_group_size
+                )
+            return format_uncertainty_notation_for_dcolumn(
+                val, mp.mpf("0"), uncertainty_digits, group_size=latex_group_size
+            )
+
+        if sig is None or mp.almosteq(sig, mp.mpf("0")):
+            if is_input and latex_input_decimals is not None:
+                return _format_fixed_places(val, int(latex_input_decimals))
+            if zero_uncertainty_mantissa_decimals is not None and not mp.almosteq(val, mp.mpf("0")):
+                mantissa, exponent = _split_mantissa_exponent(val)
+                mantissa_str = _format_fixed_places(mantissa, int(zero_uncertainty_mantissa_decimals))
+                if exponent == 0:
+                    return mantissa_str
+                exp_str = f"{exponent}" if exponent < 0 else f"+{exponent}"
+                return _expand_scientific_brackets_to_fixed(f"{mantissa_str}[\\text{{{exp_str}}}]")
+            return _expand_scientific_brackets_to_fixed(format_scientific_latex_decimal(val))
+        return _expand_scientific_brackets_to_fixed(
+            format_result_with_uncertainty_latex(val, sig, uncertainty_digits)
+        )
 
 
 def format_value_for_latex_file(

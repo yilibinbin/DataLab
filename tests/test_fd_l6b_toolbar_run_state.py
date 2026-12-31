@@ -94,7 +94,8 @@ def test_toolbar_run_never_stops_a_running_task(window: Any, qtbot: Any) -> None
     assert not worker._stop_requested
     assert worker.isRunning()
     assert window._calc_worker is worker
-    assert window.run_button.property("datalab_run_state") == "stop"
+    assert window._datalab_run_state == "stop"
+    assert _toolbar_state(window) == (False, True)
 
 
 def test_toolbar_stop_stops_the_running_task(window: Any, qtbot: Any) -> None:

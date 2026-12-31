@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from flask import Blueprint
+from flask import Blueprint, abort, request
 
 from shared.ui_specs import power_law_default_x_values
 from shared.statistics_workflow_specs import (
@@ -22,6 +22,23 @@ from .page_execution import serve_page
 
 
 bp = Blueprint("pages", __name__)
+
+
+@bp.before_request
+def _rate_limit_compute_posts() -> None:
+    """Per-IP rate limit for the heavy compute POST routes (audit A2).
+
+    Each compute route runs an mpmath computation while holding a process-global serial lock, so an
+    attacker hammering them can starve legitimate users. GET (form render) is cheap and untouched;
+    only POST is throttled, reusing the SSE blueprint's battle-tested sliding-window limiter (which
+    also honours the TESTING / DATALAB_SSE_DISABLE_RATE_LIMIT bypasses). Over budget → 429.
+    """
+    if request.method != "POST":
+        return
+    from .sse import _check_rate_limit, _client_ip
+
+    if not _check_rate_limit(_client_ip()):
+        abort(429)
 
 
 SAMPLE_DATA = """A B C

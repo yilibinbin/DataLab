@@ -168,6 +168,115 @@ class WindowStatisticsMixin:
             message = f"{prefix}{warning}" if prefix else warning
             self._append_log(message)
 
+    def generate_statistics_latex_on_demand(self) -> str | None:
+        """Rebuild the statistics LaTeX tex ON DEMAND from the stashed result-data
+        (rows/sigma_rows/display_batches) + LIVE format widgets — no recompute. Mirrors the
+        run-time single-batch vs batches split."""
+        store = getattr(self, "_last_latex_inputs", {}) or {}
+        workflow_inputs = store.get("statistics_workflow")
+        latex_inputs = store.get("statistics")
+        if isinstance(workflow_inputs, dict):
+            return self._generate_statistics_workflow_latex_on_demand(workflow_inputs)
+        if not isinstance(latex_inputs, dict):
+            return None
+        display_batches = latex_inputs.get("display_batches")
+        rows = latex_inputs.get("rows")
+        sigma_rows = latex_inputs.get("sigma_rows")
+        if not isinstance(display_batches, list) or not display_batches:
+            return None
+        output_path = self.latex_output_path_for_run(True, reuse=True)
+        digits = (
+            self.latex_input_precision_spin.value()
+            if hasattr(self, "latex_input_precision_spin")
+            else 16
+        )
+        group_size = (
+            self.latex_group_size_spin.value()
+            if hasattr(self, "latex_group_size_spin")
+            else 3
+        )
+        use_dcolumn = (
+            self.dcolumn_checkbox.isChecked() if hasattr(self, "dcolumn_checkbox") else False
+        )
+        # Engine-adaptive grouping: if the compile engine's siunitx honours digit-group-size
+        # (local TeX) use native S-column variable-width grouping; otherwise (bundled
+        # Tectonic) the writer pre-groups the cells itself.
+        native = self._engine_supports_group_width() if hasattr(self, "_engine_supports_group_width") else True
+        if len(display_batches) == 1:
+            entry = display_batches[0]
+            generate_statistics_latex(
+                str(entry["value_col"]),
+                rows,
+                sigma_rows,
+                entry["result"],
+                digits,
+                output_path,
+                use_dcolumn,
+                uncertainty_digits=self._uncertainty_digits_value(),
+                caption=self._caption_value(),
+                latex_group_size=group_size,
+                units=entry.get("units") if isinstance(entry.get("units"), Mapping) else None,
+                native_group_width=native,
+            )
+        else:
+            generate_statistics_latex_batches(
+                str(latex_inputs.get("value_col_joined") or ""),
+                display_batches,
+                digits,
+                output_path,
+                use_dcolumn,
+                caption=self._caption_value(),
+                uncertainty_digits=self._uncertainty_digits_value(),
+                latex_group_size=group_size,
+                native_group_width=native,
+            )
+        self._load_latex_into_editor(output_path)
+        return str(output_path)
+
+    def _generate_statistics_workflow_latex_on_demand(self, workflow_inputs: dict[str, object]) -> str | None:
+        workflow_mode = str(workflow_inputs.get("workflow_mode") or "")
+        snapshot = workflow_inputs.get("snapshot")
+        payload = workflow_inputs.get("payload")
+        output_path = self.latex_output_path_for_run(True, reuse=True)
+        digits = self.latex_input_precision_spin.value() if hasattr(self, "latex_input_precision_spin") else 16
+        group_size = self.latex_group_size_spin.value() if hasattr(self, "latex_group_size_spin") else 3
+        use_dcolumn = self.dcolumn_checkbox.isChecked() if hasattr(self, "dcolumn_checkbox") else False
+        native = self._engine_supports_group_width() if hasattr(self, "_engine_supports_group_width") else True
+        units = snapshot.get("units") if isinstance(snapshot, Mapping) and isinstance(snapshot.get("units"), Mapping) else None
+        if workflow_mode == GROUPED_WORKFLOW_MODE and isinstance(payload, Mapping):
+            generate_statistics_grouped_latex(
+                payload, output_path, caption_text=self._caption_value(), use_dcolumn=use_dcolumn,
+                digits=digits, uncertainty_digits=self._uncertainty_digits_value(),
+                latex_group_size=group_size, native_group_width=native, units=units,
+            )
+        elif workflow_mode == MATRIX_WORKFLOW_MODE and isinstance(payload, Mapping):
+            generate_statistics_matrix_latex(
+                payload, output_path, caption_text=self._caption_value(), use_dcolumn=use_dcolumn,
+                latex_group_size=group_size, native_group_width=native, units=units,
+            )
+        elif workflow_mode == TIME_SERIES_WORKFLOW_MODE and isinstance(snapshot, Mapping):
+            generate_statistics_time_series_latex(
+                snapshot, output_path, use_dcolumn, digits, caption=self._caption_value(),
+                uncertainty_digits=self._uncertainty_digits_value(), latex_group_size=group_size,
+                native_group_width=native,
+            )
+        elif workflow_mode == "hypothesis_tests" and isinstance(snapshot, Mapping):
+            generate_statistics_hypothesis_latex(
+                snapshot, output_path, use_dcolumn, digits, caption=self._caption_value(),
+                uncertainty_digits=self._uncertainty_digits_value(), latex_group_size=group_size,
+                native_group_width=native,
+            )
+        elif workflow_mode == "bootstrap_confidence_intervals" and isinstance(snapshot, Mapping):
+            generate_statistics_bootstrap_latex(
+                snapshot, output_path, use_dcolumn, digits, caption=self._caption_value(),
+                uncertainty_digits=self._uncertainty_digits_value(), latex_group_size=group_size,
+                native_group_width=native,
+            )
+        else:
+            return None
+        self._load_latex_into_editor(output_path)
+        return str(output_path)
+
     def _run_statistics_mode(self, generate_latex: bool, output_path: str):
         job = self._prepare_statistics_mode(generate_latex, output_path)
         if job is not None:
@@ -314,6 +423,18 @@ class WindowStatisticsMixin:
             self._display_statistics_batches(display_batches, ", ".join(value_columns), render_plots=render_plots)
 
         self._append_log(self._tr("统计平均计算完成。", "Statistics completed."))
+        # Stash tex-rebuild DATA (rows/sigma_rows/display_batches) so 生成 TeX rebuilds on
+        # demand from live format widgets — the plain-stats display payload never carries
+        # rows/sigma_rows, so they must be retained here.
+        self.remember_latex_inputs(
+            "statistics",
+            {
+                "rows": rows,
+                "sigma_rows": sigma_rows,
+                "display_batches": display_batches,
+                "value_col_joined": ", ".join(group.value_col for group in column_groups),
+            },
+        )
         if generate_latex and output_path:
             digits = self.latex_input_precision_spin.value() if hasattr(self, "latex_input_precision_spin") else 16
             if len(display_batches) == 1:
@@ -329,6 +450,7 @@ class WindowStatisticsMixin:
                     uncertainty_digits=self._uncertainty_digits_value(),
                     caption=self._caption_value(),
                     latex_group_size=self.latex_group_size_spin.value() if hasattr(self, "latex_group_size_spin") else 3,
+                    native_group_width=self._engine_supports_group_width() if hasattr(self, "_engine_supports_group_width") else True,
                     units=entry.get("units") if isinstance(entry.get("units"), Mapping) else None,
                 )
             else:
@@ -341,6 +463,7 @@ class WindowStatisticsMixin:
                     caption=self._caption_value(),
                     uncertainty_digits=self._uncertainty_digits_value(),
                     latex_group_size=self.latex_group_size_spin.value() if hasattr(self, "latex_group_size_spin") else 3,
+                    native_group_width=self._engine_supports_group_width() if hasattr(self, "_engine_supports_group_width") else True,
                 )
             self._append_log(f"统计平均 LaTeX 已写入: {output_path}")
             self._load_latex_into_editor(output_path)
@@ -357,6 +480,18 @@ class WindowStatisticsMixin:
         }[job.workflow_mode]
         with _mp_precision_guard(job.precision):
             show(job, result.payload["payloads"])
+        store = getattr(self, "_last_latex_inputs", None)
+        if isinstance(store, dict):
+            store.pop("statistics", None)
+        payloads = result.payload.get("payloads") or []
+        self.remember_latex_inputs(
+            "statistics_workflow",
+            {
+                "workflow_mode": job.workflow_mode,
+                "payload": payloads[0] if payloads else None,
+                "snapshot": getattr(self, "_last_result_semantic_snapshot", None),
+            },
+        )
 
     def _prepare_statistics_grouped_job(
         self,
@@ -434,6 +569,7 @@ class WindowStatisticsMixin:
                 digits=self.latex_input_precision_spin.value() if hasattr(self, "latex_input_precision_spin") else 16,
                 uncertainty_digits=self._uncertainty_digits_value(),
                 latex_group_size=self.latex_group_size_spin.value() if hasattr(self, "latex_group_size_spin") else 3,
+                native_group_width=self._engine_supports_group_width() if hasattr(self, "_engine_supports_group_width") else True,
                 units=snapshot.get("units") if isinstance(snapshot.get("units"), Mapping) else None,
             )
             self._append_log(f"分组统计 LaTeX 已写入: {output_path}")
@@ -507,6 +643,7 @@ class WindowStatisticsMixin:
                 caption_text=self._caption_value(),
                 use_dcolumn=self.dcolumn_checkbox.isChecked(),
                 latex_group_size=self.latex_group_size_spin.value() if hasattr(self, "latex_group_size_spin") else 3,
+                native_group_width=self._engine_supports_group_width() if hasattr(self, "_engine_supports_group_width") else True,
                 units=snapshot.get("units") if isinstance(snapshot.get("units"), Mapping) else None,
             )
             self._append_log(f"协方差/相关矩阵 LaTeX 已写入: {output_path}")
@@ -675,6 +812,7 @@ class WindowStatisticsMixin:
                 caption=self._caption_value(),
                 uncertainty_digits=self._uncertainty_digits_value(),
                 latex_group_size=self.latex_group_size_spin.value() if hasattr(self, "latex_group_size_spin") else 3,
+                native_group_width=self._engine_supports_group_width() if hasattr(self, "_engine_supports_group_width") else True,
             )
             self._append_log(f"时间序列统计 LaTeX 已写入: {output_path}")
             self._load_latex_into_editor(output_path)
@@ -841,6 +979,7 @@ class WindowStatisticsMixin:
                 caption=self._caption_value(),
                 uncertainty_digits=self._uncertainty_digits_value(),
                 latex_group_size=self.latex_group_size_spin.value() if hasattr(self, "latex_group_size_spin") else 3,
+                native_group_width=self._engine_supports_group_width() if hasattr(self, "_engine_supports_group_width") else True,
             )
             self._append_log(f"假设检验 LaTeX 已写入: {output_path}")
             self._load_latex_into_editor(output_path)
@@ -923,6 +1062,7 @@ class WindowStatisticsMixin:
                 caption=self._caption_value(),
                 uncertainty_digits=self._uncertainty_digits_value(),
                 latex_group_size=self.latex_group_size_spin.value() if hasattr(self, "latex_group_size_spin") else 3,
+                native_group_width=self._engine_supports_group_width() if hasattr(self, "_engine_supports_group_width") else True,
             )
             self._append_log(f"Bootstrap 统计 LaTeX 已写入: {output_path}")
             self._load_latex_into_editor(output_path)

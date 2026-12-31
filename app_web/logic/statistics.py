@@ -139,6 +139,9 @@ def _parse_stats_data(text: str):
                         f"Could not parse line {line_num} as numbers: {line}",
                     )
                 ) from exc
+            # Raised OUTSIDE the parse try so this already-bilingual message is not
+            # re-wrapped into a doubled "汉语 / English / 汉语 / English" string
+            # (same CR-1 pattern as the fitting params parsers).
             if not mp.isfinite(sigma_val):
                 raise ValueError(
                     _dual_msg(

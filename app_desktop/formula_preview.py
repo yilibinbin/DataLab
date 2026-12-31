@@ -43,6 +43,13 @@ _INLINE_PREVIEW_MAX_WIDTH: Final = 520
 _INLINE_PREVIEW_MAX_HEIGHT: Final = 104
 _PREVIEW_MAX_ROWS: Final = 20
 _PREVIEW_MAX_EXPRESSION_CHARS: Final = 1000
+# The label reserves 12px padding + a 1px border on each side (formula_inline_preview_style). The
+# rendered pixmap must fit INSIDE that inset, otherwise a tall formula fills the label edge-to-edge
+# and paints over the bottom padding/rounded border (the "border not closed" bug). Cap the pixmap a
+# little smaller than the label content box so the rounded border always stays visible.
+_INLINE_PREVIEW_INSET: Final = 2 * (12 + 1)
+_INLINE_PREVIEW_PIXMAP_MAX_HEIGHT: Final = _INLINE_PREVIEW_MAX_HEIGHT - _INLINE_PREVIEW_INSET
+_INLINE_PREVIEW_PIXMAP_MAX_WIDTH: Final = _INLINE_PREVIEW_MAX_WIDTH - _INLINE_PREVIEW_INSET
 
 
 class _PreviewText(str):
@@ -461,6 +468,9 @@ def configure_formula_preview_label(label: QLabel, *, constrain_size: bool = Fal
     label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
     label.setCursor(Qt.CursorShape.PointingHandCursor)
     label.setToolTip(_translate_for_widget(label, "点击放大公式", "Click to enlarge formula"))
+    # WA_StyledBackground makes Qt honour the stylesheet's border-radius on a QLabel — without
+    # it the rounded background/border isn't clipped to the corners, so they look squared-off.
+    label.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     label.setStyleSheet(formula_inline_preview_style())
 
 
@@ -555,14 +565,16 @@ def update_formula_preview_with_empty_text(
     )
     pixmap = QPixmap()
     if result.ok and result.png_bytes and _load_png_pixmap(pixmap, result.png_bytes):
-        if pixmap.width() > _INLINE_PREVIEW_MAX_WIDTH:
+        # Scale to fit INSIDE the label's padded content box (leaving the border visible), not to the
+        # label's outer max size — see _INLINE_PREVIEW_PIXMAP_MAX_* above.
+        if pixmap.width() > _INLINE_PREVIEW_PIXMAP_MAX_WIDTH:
             pixmap = pixmap.scaledToWidth(
-                _INLINE_PREVIEW_MAX_WIDTH,
+                _INLINE_PREVIEW_PIXMAP_MAX_WIDTH,
                 Qt.TransformationMode.SmoothTransformation,
             )
-        if pixmap.height() > _INLINE_PREVIEW_MAX_HEIGHT:
+        if pixmap.height() > _INLINE_PREVIEW_PIXMAP_MAX_HEIGHT:
             pixmap = pixmap.scaledToHeight(
-                _INLINE_PREVIEW_MAX_HEIGHT,
+                _INLINE_PREVIEW_PIXMAP_MAX_HEIGHT,
                 Qt.TransformationMode.SmoothTransformation,
             )
         label.setPixmap(pixmap)

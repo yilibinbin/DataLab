@@ -563,6 +563,10 @@ def build_fitting_mode_view(owner: Any) -> QGroupBox:
         "setToolTip",
     )
     weight_row.addWidget(owner.fit_weighted_checkbox)
+    weight_row.addStretch()
+    fit_layout.addLayout(weight_row)
+
+    scale_row = QHBoxLayout()
     scale_field = FITTING_SCALE_ERRORS_FIELD
     owner.fit_scale_errors_checkbox = QCheckBox(scale_field.label.zh)
     owner._register_text(owner.fit_scale_errors_checkbox, scale_field.label.zh, scale_field.label.en)
@@ -570,13 +574,13 @@ def build_fitting_mode_view(owner: Any) -> QGroupBox:
     # The option only changes weighted fits (absolute vs relative sigma).
     owner.fit_scale_errors_checkbox.setEnabled(owner.fit_weighted_checkbox.isChecked())
     owner.fit_weighted_checkbox.toggled.connect(owner.fit_scale_errors_checkbox.setEnabled)
-    weight_row.addWidget(owner.fit_scale_errors_checkbox)
+    scale_row.addWidget(owner.fit_scale_errors_checkbox)
     owner.fit_scale_errors_help_btn = QPushButton("?")
     owner.fit_scale_errors_help_btn.setFlat(True)
     owner.fit_scale_errors_help_btn.setMaximumWidth(30)
     owner.fit_scale_errors_help_btn.clicked.connect(owner._show_fit_scale_errors_help)
-    weight_row.addWidget(owner.fit_scale_errors_help_btn)
-    weight_row.addStretch()
+    scale_row.addWidget(owner.fit_scale_errors_help_btn)
+    scale_row.addStretch()
     scale_lang = "en" if bool(getattr(owner, "_is_en", lambda: False)()) else "zh"
     bind_field(
         field=scale_field,
@@ -598,26 +602,7 @@ def build_fitting_mode_view(owner: Any) -> QGroupBox:
         description_zh="打开参数误差口径（绝对 σ 与按 √χ²_red 缩放）的帮助说明",
         description_en="Open help on parameter-error conventions (absolute σ vs scaled by √χ²_red)",
     )
-    fit_layout.addLayout(weight_row)
-    fit_layout.addWidget(
-        view_helpers.make_display_unit_controls(
-            owner,
-            attr_prefix="fit",
-            schema_prefix="fitting",
-            input_tooltip_zh="拟合输入列的单位。符号使用变量映射中的数据列名，例如 A。",
-            input_tooltip_en="Units for fitting input columns. Symbols use data column names from the variable mapping, such as A.",
-            include_constants=True,
-            constants_tooltip_zh="拟合常数的单位。符号必须与自定义或隐式常数名一致。",
-            constants_tooltip_en="Units for fitting constants. Symbols must match custom or implicit constant names.",
-            include_parameters=True,
-            parameters_tooltip_zh="拟合参数的单位。符号必须与参数列表中的参数名一致。",
-            parameters_tooltip_en="Units for fitting parameters. Symbols must match parameter-table names.",
-            output_label_zh="目标 result 单位：",
-            output_label_en="Target result unit:",
-            output_tooltip_zh="可选。用于拟合结果、残差、LaTeX 和图中的单位显示；不改变优化算法。",
-            output_tooltip_en="Optional. Used for fit results, residuals, LaTeX, and plots; it does not change optimization.",
-        )
-    )
+    fit_layout.addLayout(scale_row)
 
     owner.inverse_min_spin.valueChanged.connect(owner._on_model_settings_changed)
     owner.inverse_max_spin.valueChanged.connect(owner._on_model_settings_changed)

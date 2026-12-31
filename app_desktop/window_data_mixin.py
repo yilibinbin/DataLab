@@ -417,7 +417,26 @@ class WindowDataMixin:
             if editor is not None and hasattr(editor, "numeric_mode")
             else "uncertainty"
         )
-        if self._constants_editor_has_content(editor):
+        constants_visible = bool(
+            self._constants_visibility_state()[0]
+            if hasattr(self, "_constants_visibility_state")
+            else True
+        )
+        c_edit = getattr(self, "constants_file_edit", None)
+        c_path_text = c_edit.text().strip() if (constants_visible and c_edit is not None) else ""
+        if c_path_text:
+            c_path = Path(c_path_text)
+            if not c_path.exists() or c_path.is_dir():
+                raise ValueError(
+                    self._tr(
+                        f"常数文件不存在或无法读取: {c_path_text}",
+                        f"Constants file does not exist or cannot be read: {c_path_text}",
+                    )
+                )
+            text = _safe_read_text(c_path).strip()
+            rows = tuple(parse_constants_text(text)) if text else ()
+            view = "text"
+        elif self._constants_editor_has_content(editor):
             view = "text" if editor.using_text_view() else "table"
             rows = tuple(dict(row) for row in editor.rows())
             text = editor.raw_text().strip() if view == "text" else editor.text().strip()
@@ -443,8 +462,11 @@ class WindowDataMixin:
         manual_content: str | None = None,
         source_kind: str | None = None,
     ) -> InputBundle:
-        _cb = getattr(self, "use_file_checkbox", None)
-        use_file = _cb.isChecked() if _cb is not None else False
+        # No checkbox any more: a non-empty data-file path takes PRECEDENCE over the manual input
+        # (user request — fill the file field and the manual table/text below is ignored).
+        _file_edit = getattr(self, "data_file_edit", None)
+        _file_path_text = _file_edit.text().strip() if _file_edit is not None else ""
+        use_file = bool(_file_path_text)
         if data_path is not None or manual_content is not None:
             return self._input_bundle_from_source(
                 data_path=data_path,
@@ -456,8 +478,7 @@ class WindowDataMixin:
         active_manual_content = ""
         active_source_kind = "manual_table"
         if use_file:
-            data_path_text = self.data_file_edit.text().strip()
-            active_data_path = _safe_resolve_path(data_path_text) if data_path_text else None
+            active_data_path = _safe_resolve_path(_file_path_text)
             active_source_kind = "file"
         else:
             # Read from table view if active, otherwise from text view

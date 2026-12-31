@@ -125,7 +125,8 @@ def infer_parameter_names(
     if not expression:
         return ordered
 
-    candidates = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", expression)
+    cleaned = re.sub(r"(?<![A-Za-z0-9_])(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", " ", expression)
+    candidates = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", cleaned)
 
     for token in candidates:
         token_lower = token.lower()
