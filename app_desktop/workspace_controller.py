@@ -274,7 +274,10 @@ def _capture_data_section(window: Any, *, constants: bool = False) -> tuple[dict
         try:
             raw = Path(path_text).read_bytes()
         except OSError:
-            raw = b""
+            existing = (getattr(window, "_workspace_attachments", None) or {}).get(
+                f"attachments/sources/{section_name}.bin"
+            )
+            raw = bytes(existing) if isinstance(existing, (bytes, bytearray)) and existing else b""
         decoded_text, encoding = _decode_bytes(raw)
         raw_path = f"attachments/sources/{section_name}.bin"
         attachments[raw_path] = raw
@@ -1938,7 +1941,7 @@ def _restore_data_section(window: Any, section: dict[str, Any], *, constants: bo
         # live file). If it is gone, clear the path so the run falls back to the inlined data (its
         # CONTENTS were captured as an attachment on save → the workspace stays self-contained).
         source_path_label = str(section.get("source_path_label") or "")
-        keep_path = bool(source_path_label) and Path(source_path_label).exists()
+        keep_path = (source_kind == "file") and bool(source_path_label) and Path(source_path_label).exists()
         file_edit.setText(source_path_label if keep_path else "")
     if stack is not None:
         stack.setCurrentIndex(1 if source_kind in {"manual_text", "file"} else 0)

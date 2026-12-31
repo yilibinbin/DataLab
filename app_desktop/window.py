@@ -601,6 +601,7 @@ class ExtrapolationWindow(
         # width is stale). The left pane is clamped to its content minimum, so on narrow windows
         # the ratio widens toward the left; on wide windows it approaches 1:3.
         if getattr(self, "_pane_ratio_applied", False):
+            self._refresh_main_splitter_left_min_width()
             return
         splitter = getattr(self, "_main_splitter", None)
         if splitter is None or splitter.count() < 2:
@@ -2399,6 +2400,7 @@ class ExtrapolationWindow(
             clear=self._tr("清除", "Clear"),
             table_view=self._tr("表格视图", "Table View"),
             text_view=self._tr("文本视图", "Text View"),
+            row_unit=self._tr("行", "rows"),
         )
         if visible:
             self.input_constants_editor.set_numeric_mode(numeric_mode)
@@ -3190,15 +3192,17 @@ class ExtrapolationWindow(
             )
             return
         if tex_path is None:
-            QMessageBox.information(
-                self,
-                self._tr("暂无结果", "No result"),
-                self._tr(
-                    "请先运行一次计算，然后再生成 LaTeX。",
-                    "Run a calculation first, then generate LaTeX.",
-                ),
-            )
-            return
+            saved_tex = self.latex_edit.toPlainText().strip() if hasattr(self, "latex_edit") else ""
+            if not saved_tex:
+                QMessageBox.information(
+                    self,
+                    self._tr("暂无结果", "No result"),
+                    self._tr(
+                        "请先运行一次计算，然后再生成 LaTeX。",
+                        "Run a calculation first, then generate LaTeX.",
+                    ),
+                )
+                return
         from app_desktop.latex_preview_dialog import open_latex_preview_dialog
 
         open_latex_preview_dialog(self, initial_tab=initial_tab)

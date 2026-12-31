@@ -101,7 +101,7 @@
 
       <div class="method-block" data-fit-mode="self_consistent" style="{% if mode == 'self_consistent' %}display:block{% endif %}">
         <label class="field-label" for="fit_implicit_equation" data-i18n="fit.implicitEquationLabel">隐式方程</label>
-        <textarea id="fit_implicit_equation" name="fit_implicit_equation" rows="3" spellcheck="false" data-i18n-placeholder="fit.implicitEquationPlaceholder" placeholder="如 y - A*exp(-B/x*y)">{{ request.form.get('fit_implicit_equation', '') }}</textarea>
+        <textarea id="fit_implicit_equation" name="fit_implicit_equation" rows="3" spellcheck="false" data-i18n-placeholder="fit.implicitEquationPlaceholder" placeholder="如 A*Exp(-B/x*y)">{{ request.form.get('fit_implicit_equation', '') }}</textarea>
         <label class="field-label" for="fit_implicit_variable" data-i18n="fit.implicitVariableLabel">隐式变量</label>
         <input id="fit_implicit_variable" name="fit_implicit_variable" type="text" data-i18n-placeholder="fit.implicitVariablePlaceholder" placeholder="如 y" value="{{ request.form.get('fit_implicit_variable', '') }}">
         <label class="field-label" for="fit_implicit_output" data-i18n="fit.implicitOutputLabel">输出表达式</label>

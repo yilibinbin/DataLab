@@ -166,3 +166,20 @@ def test_run_fit_self_consistent_zero_dof_survives_nan_metrics() -> None:
     assert mp.almosteq(mp.mpf(str(by_name["a"]["value_raw"])), mp.mpf("2"), rel_eps=mp.mpf("1e-10"))
     # NaN metrics render as parse-safe literal cells in the LaTeX metrics table.
     assert "\\multicolumn{1}{c}{nan}" in result.latex_text
+
+
+@pytest.mark.parametrize("bad_max_iter", ["0", "-5", "1000000000000"])
+def test_run_fit_self_consistent_rejects_out_of_range_max_iter(bad_max_iter: str) -> None:
+    with pytest.raises(ValueError) as exc_info:
+        _run_fit(
+            _DATA_TEXT,
+            {
+                "fit_mode": "self_consistent",
+                "fit_implicit_equation": "a*x",
+                "fit_implicit_variable": "u",
+                "fit_implicit_output": "u + 1",
+                "fit_implicit_max_iter": bad_max_iter,
+                "fit_mp_precision": "50",
+            },
+        )
+    assert str(exc_info.value).count(" / ") == 1

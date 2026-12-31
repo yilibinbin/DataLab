@@ -23,23 +23,47 @@ def _split_mantissa_exponent(value: mp.mpf) -> tuple[mp.mpf, int]:
 _FORMAT_GUARD_DIGITS = 12
 
 
-def _format_workdps(places: int) -> int:
+def _mpf_precision_digits(value: mp.mpf | None) -> int:
+    """Recover approximate decimal precision carried by an mpf instance."""
+    if value is None or not hasattr(value, "_mpf_"):
+        return 0
+    bc = int(value._mpf_[3])
+    return int(bc * 0.30103) + 16 if bc > 0 else 0
+
+
+def _integer_digit_count(value: mp.mpf | None) -> int:
+    """Pure integer-exponent bound on decimal digits left of the decimal point."""
+    if value is None or not hasattr(value, "_mpf_"):
+        return 0
+    raw = value._mpf_
+    if not raw[1] or raw[2] is None:
+        return 0
+    msb_bit_exp = int(raw[2]) + int(raw[3])
+    return max(0, int(msb_bit_exp * 0.30103) + 2)
+
+
+def _format_workdps(
+    places: int,
+    value: mp.mpf | None = None,
+    sigma: mp.mpf | None = None,
+) -> int:
     """Working precision for formatting a value to `places` decimals.
 
-    These formatters run at the AMBIENT ``mp.dps`` unless guarded; when the caller stashes a
-    high-precision result and formats it later (e.g. on-demand TeX rebuild after the run's own
-    precision_guard has closed), the ambient dps can be the process default (~15) while `places`
-    is 20-200. Without a floor, the intermediate products carry only ~15 sig digits and silently
-    corrupt every digit past ~16. Floor the working precision to comfortably exceed `places` and
-    the value's own magnitude so the rounding is exact regardless of the caller's ambient dps.
+    Guarantees enough digits for `places`, the integer part of `value`, and the
+    precision already carried by `value`/`sigma` regardless of ambient `mp.dps`.
     """
-    return max(int(mp.dps), int(places) + _FORMAT_GUARD_DIGITS)
+    return max(
+        int(mp.dps),
+        int(places) + _integer_digit_count(value) + _FORMAT_GUARD_DIGITS,
+        _mpf_precision_digits(value),
+        _mpf_precision_digits(sigma),
+    )
 
 
 def _round_to_places(value: mp.mpf, places: int) -> mp.mpf:
     if places <= 0:
         return mp.nint(value)
-    with _precision_guard(_format_workdps(places)):
+    with _precision_guard(_format_workdps(places, value)):
         factor = mp.power(10, places)
         return mp.nint(value * factor) / factor
 
@@ -52,7 +76,7 @@ def _format_fixed_places(value: mp.mpf, places: int) -> str:
         except Exception:
             text = str(mp.nstr(rounded, n=20, strip_zeros=True))
             return text[:-2] if text.endswith(".0") else text
-    with _precision_guard(_format_workdps(places)):
+    with _precision_guard(_format_workdps(places, rounded)):
         sign = "-" if rounded < 0 else ""
         abs_val = mp.fabs(rounded)
         integer_part = int(mp.floor(abs_val))
@@ -483,30 +507,30 @@ def format_result_with_uncertainty_latex(
     """
     val_mp = _mp(value)
     unc_mp = _mp(uncertainty)
+    with _precision_guard(_format_workdps(0, val_mp, unc_mp)):
+        if unc_mp <= 0:
+            return format_scientific_latex_decimal(val_mp)
 
-    if unc_mp <= 0:
-        return format_scientific_latex_decimal(val_mp)
+        common_exp = _select_common_exponent(val_mp, unc_mp)
 
-    common_exp = _select_common_exponent(val_mp, unc_mp)
+        exp_factor = mp.power(10, common_exp)
+        scaled_value = val_mp / exp_factor
+        scaled_uncertainty = unc_mp / exp_factor
 
-    exp_factor = mp.power(10, common_exp)
-    scaled_value = val_mp / exp_factor
-    scaled_uncertainty = unc_mp / exp_factor
+        try:
+            target_digits = int(uncertainty_digits) if uncertainty_digits is not None else None
+        except Exception:
+            target_digits = None
+        if not target_digits or target_digits <= 0:
+            target_digits = _auto_uncertainty_digits(unc_mp)
+        decimal_places, unc_str = _uncertainty_decimal_places(scaled_uncertainty, target_digits)
 
-    try:
-        target_digits = int(uncertainty_digits) if uncertainty_digits is not None else None
-    except Exception:
-        target_digits = None
-    if not target_digits or target_digits <= 0:
-        target_digits = _auto_uncertainty_digits(unc_mp)
-    decimal_places, unc_str = _uncertainty_decimal_places(scaled_uncertainty, target_digits)
+        value_str = _format_fixed_places(scaled_value, decimal_places)
 
-    value_str = _format_fixed_places(scaled_value, decimal_places)
-
-    if common_exp == 0:
-        return f"{value_str}({unc_str})"
-    exp_str = f"+{common_exp}" if common_exp > 0 else str(common_exp)
-    return f"{value_str}({unc_str})[\\text{{{exp_str}}}]"
+        if common_exp == 0:
+            return f"{value_str}({unc_str})"
+        exp_str = f"+{common_exp}" if common_exp > 0 else str(common_exp)
+        return f"{value_str}({unc_str})[\\text{{{exp_str}}}]"
 
 
 def format_uncertainty_display_latex(
@@ -868,33 +892,34 @@ def _format_value_for_latex_file(
     if not mp.isfinite(val):
         return siunitx_safe_cell(str(mp.nstr(val)), align="c")
 
-    if use_dcolumn:
-        if sig is not None and not mp.almosteq(sig, mp.mpf("0")):
+    with _precision_guard(_format_workdps(max(0, int(latex_input_decimals or 0)), val, sig)):
+        if use_dcolumn:
+            if sig is not None and not mp.almosteq(sig, mp.mpf("0")):
+                return format_uncertainty_notation_for_dcolumn(
+                    val, sig, uncertainty_digits, group_size=latex_group_size
+                )
+            if latex_input_decimals is not None:
+                return _format_zero_uncertainty_dcolumn_input(
+                    val, latex_input_decimals, group_size=latex_group_size
+                )
             return format_uncertainty_notation_for_dcolumn(
-                val, sig, uncertainty_digits, group_size=latex_group_size
+                val, mp.mpf("0"), uncertainty_digits, group_size=latex_group_size
             )
-        if latex_input_decimals is not None:
-            return _format_zero_uncertainty_dcolumn_input(
-                val, latex_input_decimals, group_size=latex_group_size
-            )
-        return format_uncertainty_notation_for_dcolumn(
-            val, mp.mpf("0"), uncertainty_digits, group_size=latex_group_size
-        )
 
-    if sig is None or mp.almosteq(sig, mp.mpf("0")):
-        if is_input and latex_input_decimals is not None:
-            return _format_fixed_places(val, int(latex_input_decimals))
-        if zero_uncertainty_mantissa_decimals is not None and not mp.almosteq(val, mp.mpf("0")):
-            mantissa, exponent = _split_mantissa_exponent(val)
-            mantissa_str = _format_fixed_places(mantissa, int(zero_uncertainty_mantissa_decimals))
-            if exponent == 0:
-                return mantissa_str
-            exp_str = f"{exponent}" if exponent < 0 else f"+{exponent}"
-            return _expand_scientific_brackets_to_fixed(f"{mantissa_str}[\\text{{{exp_str}}}]")
-        return _expand_scientific_brackets_to_fixed(format_scientific_latex_decimal(val))
-    return _expand_scientific_brackets_to_fixed(
-        format_result_with_uncertainty_latex(val, sig, uncertainty_digits)
-    )
+        if sig is None or mp.almosteq(sig, mp.mpf("0")):
+            if is_input and latex_input_decimals is not None:
+                return _format_fixed_places(val, int(latex_input_decimals))
+            if zero_uncertainty_mantissa_decimals is not None and not mp.almosteq(val, mp.mpf("0")):
+                mantissa, exponent = _split_mantissa_exponent(val)
+                mantissa_str = _format_fixed_places(mantissa, int(zero_uncertainty_mantissa_decimals))
+                if exponent == 0:
+                    return mantissa_str
+                exp_str = f"{exponent}" if exponent < 0 else f"+{exponent}"
+                return _expand_scientific_brackets_to_fixed(f"{mantissa_str}[\\text{{{exp_str}}}]")
+            return _expand_scientific_brackets_to_fixed(format_scientific_latex_decimal(val))
+        return _expand_scientific_brackets_to_fixed(
+            format_result_with_uncertainty_latex(val, sig, uncertainty_digits)
+        )
 
 
 def format_value_for_latex_file(

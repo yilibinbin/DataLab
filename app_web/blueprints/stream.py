@@ -4,7 +4,7 @@ import logging
 import queue
 import threading
 
-from flask import Blueprint, Response, abort, stream_with_context
+from flask import Blueprint, Response, abort, request, stream_with_context
 
 from app_web._security_shim import csrf_protect
 from app_web.progress import stage_reporting
@@ -15,6 +15,16 @@ from .page_execution import PAGE_VIEWS, compute_page, prepare_page, render_page
 bp = Blueprint('stream', __name__)
 _logger = logging.getLogger(__name__)
 KEEP_ALIVE_SECONDS = 10
+
+
+@bp.before_request
+def _rate_limit_stream_posts() -> None:
+    if request.method != "POST":
+        return
+    from .sse import _check_rate_limit, _client_ip
+
+    if not _check_rate_limit(_client_ip()):
+        abort(429)
 
 
 def _frame(event, payload):

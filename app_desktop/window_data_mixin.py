@@ -417,7 +417,21 @@ class WindowDataMixin:
             if editor is not None and hasattr(editor, "numeric_mode")
             else "uncertainty"
         )
-        if self._constants_editor_has_content(editor):
+        c_edit = getattr(self, "constants_file_edit", None)
+        c_path_text = c_edit.text().strip() if c_edit is not None else ""
+        if c_path_text:
+            c_path = Path(c_path_text)
+            if not c_path.exists() or c_path.is_dir():
+                raise ValueError(
+                    self._tr(
+                        f"常数文件不存在或无法读取: {c_path_text}",
+                        f"Constants file does not exist or cannot be read: {c_path_text}",
+                    )
+                )
+            text = _safe_read_text(c_path).strip()
+            rows = tuple(parse_constants_text(text)) if text else ()
+            view = "text"
+        elif self._constants_editor_has_content(editor):
             view = "text" if editor.using_text_view() else "table"
             rows = tuple(dict(row) for row in editor.rows())
             text = editor.raw_text().strip() if view == "text" else editor.text().strip()

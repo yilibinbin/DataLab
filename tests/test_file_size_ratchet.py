@@ -59,7 +59,9 @@ _BASELINE: dict[str, int] = {
     # requested consistency). That growth pushed workers_qt.py just past the
     # 800-line soft limit; consciously baselined.
     "app_desktop/workers_qt.py": 807,
-    "datalab_latex/latex_formatting.py": 890,
+    # Raised 890 -> 946: CodeRabbit precision-guard hardening (_mpf_precision_digits,
+    # _integer_digit_count, full guard in format_result_with_uncertainty_latex / file formatter).
+    "datalab_latex/latex_formatting.py": 946,
     # Crossed 800 when the batch-fit on-demand LaTeX builder + F1 group-size fixes landed
     # (fixing the user-reported "拟合无法生成 tex"); consciously baselined.
     "app_desktop/window_fitting_residuals_mixin.py": 813,

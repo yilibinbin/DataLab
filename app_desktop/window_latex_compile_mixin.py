@@ -279,8 +279,15 @@ class WindowLatexCompileMixin:
                 )
             )
 
+        ready_cb = getattr(self, "_pdf_ready_callback", None)
+        failed_cb = getattr(self, "_pdf_failed_callback", None)
+        self._pdf_ready_callback = None
+        self._pdf_failed_callback = None
+
         if outcome.cancelled:
             self._append_log(self._tr("LaTeX 编译已取消。", "LaTeX compilation canceled."))
+            if callable(failed_cb):
+                failed_cb(self._tr("编译已取消", "canceled"))
             return
 
         if outcome.timed_out:
@@ -289,6 +296,8 @@ class WindowLatexCompileMixin:
                 self._tr("编译失败", "Compilation Failed"),
                 self._tr("LaTeX 编译超时。", "LaTeX compilation timed out."),
             )
+            if callable(failed_cb):
+                failed_cb(self._tr("编译超时", "timed out"))
             return
 
         if outcome.error:
@@ -306,6 +315,8 @@ class WindowLatexCompileMixin:
                     "LaTeX compilation failed. Click “Show Details” for the full log.",
                 ),
             )
+            if callable(failed_cb):
+                failed_cb(self._tr("请查看日志", "check logs"))
             return
 
         if outcome.succeeded:
@@ -316,17 +327,15 @@ class WindowLatexCompileMixin:
                     self._tr("编译失败", "Compilation Failed"),
                     self._tr("缺少 PDF 输出路径。", "Missing PDF output path."),
                 )
+                if callable(failed_cb):
+                    failed_cb(self._tr("缺少 PDF 输出路径", "missing PDF output path"))
                 return
             self.last_pdf_path = pdf_path
             # One-shot completion callback: the LaTeX preview dialog registers this before
             # triggering a compile so it can render the freshly-compiled PDF in ITS OWN
-            # scroll when the async worker finishes (compile is a QThread — last_pdf_path is
-            # only valid HERE, not synchronously after compile_latex_to_pdf() returns). When
-            # set, the dialog owns the display, so skip the main-window preview + popup.
-            callback = getattr(self, "_pdf_ready_callback", None)
-            if callable(callback):
-                self._pdf_ready_callback = None
-                callback(pdf_path)
+            # scroll when the async worker finishes.
+            if callable(ready_cb):
+                ready_cb(pdf_path)
                 return
             if self._render_pdf_preview(pdf_path, force_reload=True):
                 QMessageBox.information(
@@ -351,6 +360,8 @@ class WindowLatexCompileMixin:
                     "LaTeX compilation failed; check logs and ensure pdflatex/xelatex formats are available.",
                 ),
             )
+            if callable(failed_cb):
+                failed_cb(self._tr("请查看日志", "check logs"))
 
     def open_compiled_pdf(self):
         if not self.last_pdf_path or not self.last_pdf_path.exists():
@@ -445,6 +456,13 @@ class WindowLatexCompileMixin:
         )
         if selected:
             self._latex_engine_paths[engine] = selected
+            combo = getattr(self, "latex_engine_combo", None)
+            if combo is not None:
+                idx = combo.findData(selected)
+                if idx < 0:
+                    combo.addItem(f"{Path(selected).name} ({selected})", selected)
+                    idx = combo.count() - 1
+                combo.setCurrentIndex(idx)
             self._append_log(f"{engine} 路径更新为: {selected}")
 
     def _ensure_latex_engine(self, engine: str):

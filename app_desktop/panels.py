@@ -495,6 +495,7 @@ def build_ui(self):
                     and sum(sizes_after) > 0
                 ):
                     self._refresh_main_splitter_left_min_width()
+                    self._pane_ratio_applied = True
                 else:
                     # Bad restore — revert to pre-restore sizes and
                     # drop the stale blob.

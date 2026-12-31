@@ -173,7 +173,10 @@ class WindowStatisticsMixin:
         (rows/sigma_rows/display_batches) + LIVE format widgets — no recompute. Mirrors the
         run-time single-batch vs batches split."""
         store = getattr(self, "_last_latex_inputs", {}) or {}
+        workflow_inputs = store.get("statistics_workflow")
         latex_inputs = store.get("statistics")
+        if isinstance(workflow_inputs, dict):
+            return self._generate_statistics_workflow_latex_on_demand(workflow_inputs)
         if not isinstance(latex_inputs, dict):
             return None
         display_batches = latex_inputs.get("display_batches")
@@ -227,6 +230,50 @@ class WindowStatisticsMixin:
                 latex_group_size=group_size,
                 native_group_width=native,
             )
+        self._load_latex_into_editor(output_path)
+        return str(output_path)
+
+    def _generate_statistics_workflow_latex_on_demand(self, workflow_inputs: dict[str, object]) -> str | None:
+        workflow_mode = str(workflow_inputs.get("workflow_mode") or "")
+        snapshot = workflow_inputs.get("snapshot")
+        payload = workflow_inputs.get("payload")
+        output_path = self.latex_output_path_for_run(True, reuse=True)
+        digits = self.latex_input_precision_spin.value() if hasattr(self, "latex_input_precision_spin") else 16
+        group_size = self.latex_group_size_spin.value() if hasattr(self, "latex_group_size_spin") else 3
+        use_dcolumn = self.dcolumn_checkbox.isChecked() if hasattr(self, "dcolumn_checkbox") else False
+        native = self._engine_supports_group_width() if hasattr(self, "_engine_supports_group_width") else True
+        units = snapshot.get("units") if isinstance(snapshot, Mapping) and isinstance(snapshot.get("units"), Mapping) else None
+        if workflow_mode == GROUPED_WORKFLOW_MODE and isinstance(payload, Mapping):
+            generate_statistics_grouped_latex(
+                payload, output_path, caption_text=self._caption_value(), use_dcolumn=use_dcolumn,
+                digits=digits, uncertainty_digits=self._uncertainty_digits_value(),
+                latex_group_size=group_size, native_group_width=native, units=units,
+            )
+        elif workflow_mode == MATRIX_WORKFLOW_MODE and isinstance(payload, Mapping):
+            generate_statistics_matrix_latex(
+                payload, output_path, caption_text=self._caption_value(), use_dcolumn=use_dcolumn,
+                latex_group_size=group_size, native_group_width=native, units=units,
+            )
+        elif workflow_mode == TIME_SERIES_WORKFLOW_MODE and isinstance(snapshot, Mapping):
+            generate_statistics_time_series_latex(
+                snapshot, output_path, use_dcolumn, digits, caption=self._caption_value(),
+                uncertainty_digits=self._uncertainty_digits_value(), latex_group_size=group_size,
+                native_group_width=native,
+            )
+        elif workflow_mode == "hypothesis_tests" and isinstance(snapshot, Mapping):
+            generate_statistics_hypothesis_latex(
+                snapshot, output_path, use_dcolumn, digits, caption=self._caption_value(),
+                uncertainty_digits=self._uncertainty_digits_value(), latex_group_size=group_size,
+                native_group_width=native,
+            )
+        elif workflow_mode == "bootstrap_confidence_intervals" and isinstance(snapshot, Mapping):
+            generate_statistics_bootstrap_latex(
+                snapshot, output_path, use_dcolumn, digits, caption=self._caption_value(),
+                uncertainty_digits=self._uncertainty_digits_value(), latex_group_size=group_size,
+                native_group_width=native,
+            )
+        else:
+            return None
         self._load_latex_into_editor(output_path)
         return str(output_path)
 
@@ -433,6 +480,18 @@ class WindowStatisticsMixin:
         }[job.workflow_mode]
         with _mp_precision_guard(job.precision):
             show(job, result.payload["payloads"])
+        store = getattr(self, "_last_latex_inputs", None)
+        if isinstance(store, dict):
+            store.pop("statistics", None)
+        payloads = result.payload.get("payloads") or []
+        self.remember_latex_inputs(
+            "statistics_workflow",
+            {
+                "workflow_mode": job.workflow_mode,
+                "payload": payloads[0] if payloads else None,
+                "snapshot": getattr(self, "_last_result_semantic_snapshot", None),
+            },
+        )
 
     def _prepare_statistics_grouped_job(
         self,

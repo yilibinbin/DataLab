@@ -609,6 +609,20 @@ class WindowExtrapolationMixin:
                         sigmas=sigmas,
                         render_plots=render_plots,
                     )
+                display_batches = result.payload.get("display_batches")
+                if isinstance(display_batches, list) and display_batches:
+                    store = getattr(self, "_last_latex_inputs", None)
+                    if isinstance(store, dict):
+                        store.pop("statistics_workflow", None)
+                    self.remember_latex_inputs(
+                        "statistics",
+                        {
+                            "rows": result.payload.get("rows") or [],
+                            "sigma_rows": result.payload.get("sigma_rows") or [],
+                            "display_batches": display_batches,
+                            "value_col_joined": str(result.payload.get("value_col") or ""),
+                        },
+                    )
             elif result.mode == STATISTICS_WORKFLOW_RESULT_MODE:
                 self._show_statistics_workflow_result(result)
             if latex_path:

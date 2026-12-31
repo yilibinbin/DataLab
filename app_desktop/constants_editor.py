@@ -66,6 +66,7 @@ class ConstantsEditor(QWidget):
         self._clear_label = "清除"
         self._table_view_label = "表格视图"
         self._text_view_label = "文本视图"
+        self._row_unit_label = "行"
         self.setProperty("datalab_constants_card", True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(constants_editor_style())
@@ -200,16 +201,20 @@ class ConstantsEditor(QWidget):
         clear: str,
         table_view: str,
         text_view: str,
+        row_unit: str | None = None,
     ) -> None:
         self._add_row_label = add_row
         self._remove_row_label = remove_row
         self._clear_label = clear
         self._table_view_label = table_view
         self._text_view_label = text_view
+        if row_unit is not None:
+            self._row_unit_label = row_unit
         self.add_button.setText(add_row)
         self.remove_button.setText(remove_row)
         self.clear_button.setText(clear)
         self._update_toggle_label()
+        self._update_summary()
 
     def setChecked(self, checked: bool) -> None:  # noqa: N802 - Qt-style API
         self.checkbox.setChecked(bool(checked))
@@ -332,7 +337,7 @@ class ConstantsEditor(QWidget):
             count = len([r for r in self.rows() if (r.get("name") or r.get("value"))])
         except Exception:
             count = 0
-        label.setText(f"{count} 行")
+        label.setText(f"{count} {self._row_unit_label}")
 
     def _emit_changed(self, *_args: object) -> None:
         self._update_summary()

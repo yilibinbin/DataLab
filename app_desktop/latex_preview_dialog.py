@@ -170,23 +170,40 @@ class LatexPreviewDialog(QDialog):
         # forever (compile_latex_to_pdf early-returns on a live worker), leaving the dialog
         # stuck on "compiling". If no worker is genuinely running, clear the stale handle.
         worker = getattr(self._owner, "_latex_compile_worker", None)
-        if worker is not None and not _worker_is_running(worker):
+        if worker is not None:
+            if _worker_is_running(worker):
+                self._pdf_status.setText(
+                    self._tr(
+                        "已有编译任务正在运行，请稍后重试。",
+                        "Another compilation is already running; please retry shortly.",
+                    )
+                )
+                return
             self._owner._latex_compile_worker = None
 
         self._pdf_status.setText(self._tr("编译 PDF 中…", "Compiling PDF…"))
-        # Fire our renderer when the async compile completes.
+        # Fire our renderer/error handler when the async compile completes.
         self._owner._pdf_ready_callback = self._on_pdf_ready
+        self._owner._pdf_failed_callback = self._on_pdf_failed
         compile_fn()
         # If compile did NOT start a worker (engine missing / user declined / nothing to
         # persist), the callback will never fire — clear it and report, but do NOT render a
         # stale PDF.
         if getattr(self._owner, "_latex_compile_worker", None) is None:
             self._owner._pdf_ready_callback = None
+            self._owner._pdf_failed_callback = None
             if self._pdf_status.text() == self._tr("编译 PDF 中…", "Compiling PDF…"):
                 self._pdf_status.setText(
                     self._tr("PDF 编译未开始（引擎不可用或已取消）。",
                              "PDF compile did not start (engine unavailable or canceled).")
                 )
+
+    def _on_pdf_failed(self, message: str = "") -> None:
+        text = self._tr(
+            f"PDF 编译失败：{message}" if message else "PDF 编译失败。",
+            f"PDF compilation failed: {message}" if message else "PDF compilation failed.",
+        )
+        self._pdf_status.setText(text)
 
     def _on_pdf_ready(self, pdf_path: Any) -> None:
         """Rasterize a freshly-compiled PDF into the dialog's own scroll (dialog-owned dpi)."""

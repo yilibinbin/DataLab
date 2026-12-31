@@ -563,6 +563,10 @@ def build_fitting_mode_view(owner: Any) -> QGroupBox:
         "setToolTip",
     )
     weight_row.addWidget(owner.fit_weighted_checkbox)
+    weight_row.addStretch()
+    fit_layout.addLayout(weight_row)
+
+    scale_row = QHBoxLayout()
     scale_field = FITTING_SCALE_ERRORS_FIELD
     owner.fit_scale_errors_checkbox = QCheckBox(scale_field.label.zh)
     owner._register_text(owner.fit_scale_errors_checkbox, scale_field.label.zh, scale_field.label.en)
@@ -570,13 +574,13 @@ def build_fitting_mode_view(owner: Any) -> QGroupBox:
     # The option only changes weighted fits (absolute vs relative sigma).
     owner.fit_scale_errors_checkbox.setEnabled(owner.fit_weighted_checkbox.isChecked())
     owner.fit_weighted_checkbox.toggled.connect(owner.fit_scale_errors_checkbox.setEnabled)
-    weight_row.addWidget(owner.fit_scale_errors_checkbox)
+    scale_row.addWidget(owner.fit_scale_errors_checkbox)
     owner.fit_scale_errors_help_btn = QPushButton("?")
     owner.fit_scale_errors_help_btn.setFlat(True)
     owner.fit_scale_errors_help_btn.setMaximumWidth(30)
     owner.fit_scale_errors_help_btn.clicked.connect(owner._show_fit_scale_errors_help)
-    weight_row.addWidget(owner.fit_scale_errors_help_btn)
-    weight_row.addStretch()
+    scale_row.addWidget(owner.fit_scale_errors_help_btn)
+    scale_row.addStretch()
     scale_lang = "en" if bool(getattr(owner, "_is_en", lambda: False)()) else "zh"
     bind_field(
         field=scale_field,
@@ -598,7 +602,7 @@ def build_fitting_mode_view(owner: Any) -> QGroupBox:
         description_zh="打开参数误差口径（绝对 σ 与按 √χ²_red 缩放）的帮助说明",
         description_en="Open help on parameter-error conventions (absolute σ vs scaled by √χ²_red)",
     )
-    fit_layout.addLayout(weight_row)
+    fit_layout.addLayout(scale_row)
 
     owner.inverse_min_spin.valueChanged.connect(owner._on_model_settings_changed)
     owner.inverse_max_spin.valueChanged.connect(owner._on_model_settings_changed)

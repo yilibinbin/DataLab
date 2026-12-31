@@ -598,7 +598,7 @@ def siunitx_supports_digit_group_size(engine_path: str) -> bool:
                 cwd=tmp,
                 capture_output=True,
                 text=True,
-                timeout=120,
+                timeout=15,
             )
             supported = proc.returncode == 0
     except (OSError, subprocess.SubprocessError):

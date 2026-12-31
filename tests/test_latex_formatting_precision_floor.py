@@ -49,3 +49,36 @@ def test_format_fixed_places_respects_high_ambient_dps_too() -> None:
         value = mp.pi
         formatted = _format_fixed_places(value, 30)
     assert formatted == "3.141592653589793238462643383280"
+
+
+def test_format_result_with_uncertainty_preserves_high_precision_at_low_ambient_dps() -> None:
+    from datalab_latex.latex_formatting import (
+        _format_value_for_latex_file,
+        format_result_with_uncertainty_latex,
+    )
+
+    with precision_guard(80):
+        val = mp.sqrt(2)
+        sig = mp.mpf("1e-45")
+        expected_sci = format_result_with_uncertainty_latex(val, sig, 1)
+        expected_cell = _format_value_for_latex_file(
+            value=val, sigma=sig, use_dcolumn=False, latex_input_decimals=None, is_input=False,
+        )
+    with precision_guard(15):
+        got_sci = format_result_with_uncertainty_latex(val, sig, 1)
+        got_cell = _format_value_for_latex_file(
+            value=val, sigma=sig, use_dcolumn=False, latex_input_decimals=None, is_input=False,
+        )
+    assert got_sci == expected_sci
+    assert got_cell == expected_cell
+    assert "41421356237309504880" in got_sci
+
+
+def test_format_fixed_places_covers_large_integer_digits() -> None:
+    with precision_guard(50):
+        val = mp.mpf("12345678901234567890.1234567890123456789")
+        expected = _format_fixed_places(val, 20)
+    with precision_guard(15):
+        got = _format_fixed_places(val, 20)
+    assert got == expected
+    assert got.startswith("12345678901234567890.1234567890123456789")

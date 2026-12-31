@@ -73,6 +73,7 @@ from shared.uncertainty import parse_uncertainty_format
 from datalab_latex.latex_tables_fitting import build_fitting_comparison_latex_block
 
 _logger = logging.getLogger(__name__)
+WEB_MAX_IMPLICIT_ITERATIONS = 1000
 
 
 @dataclass
@@ -251,7 +252,15 @@ def _build_self_consistent_problem(
     method = (form.get("fit_implicit_method") or "fixed_point").strip() or "fixed_point"
     initial = (form.get("fit_implicit_initial") or "0").strip() or "0"
     tolerance = (form.get("fit_implicit_tolerance") or "1e-30").strip() or "1e-30"
-    max_iterations = _parse_int(form.get("fit_implicit_max_iter")) or 80
+    raw_max_iter = _parse_int(form.get("fit_implicit_max_iter"))
+    max_iterations = 80 if raw_max_iter is None else raw_max_iter
+    if max_iterations < 1 or max_iterations > WEB_MAX_IMPLICIT_ITERATIONS:
+        raise ValueError(
+            _dual_msg(
+                f"最大迭代次数必须在 1 到 {WEB_MAX_IMPLICIT_ITERATIONS} 之间。",
+                f"Max iterations must be between 1 and {WEB_MAX_IMPLICIT_ITERATIONS}.",
+            )
+        )
 
     implicit_params_text = form.get("fit_implicit_params") or ""
     try:
