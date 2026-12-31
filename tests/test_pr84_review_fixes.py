@@ -292,3 +292,24 @@ def test_generate_latex_routes_statistics_workflow(qtbot: Any, monkeypatch: pyte
     win._last_latex_inputs = {"statistics_workflow": {"workflow_mode": "grouped_statistics"}}
     monkeypatch.setattr(win, "generate_statistics_latex_on_demand", lambda: "/tmp/grouped.tex")
     assert win.generate_latex_for_current_result() == "/tmp/grouped.tex"
+
+
+def test_generate_latex_prefers_snapshot_kind_over_stale_statistics_workflow(
+    qtbot: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    from app_desktop.window import ExtrapolationWindow
+
+    QApplication.instance() or QApplication([])
+    win = ExtrapolationWindow()
+    qtbot.addWidget(win)
+    win._last_result_kind = None
+    win._last_result_semantic_snapshot_kind = "fit_single"
+    win._last_latex_inputs = {
+        "statistics_workflow": {"workflow_mode": "grouped_statistics"},
+        "fit_single": {"label": "poly"},
+    }
+    monkeypatch.setattr(win, "generate_statistics_latex_on_demand", lambda: "/tmp/stale_stats.tex")
+    monkeypatch.setattr(win, "generate_fitting_latex_on_demand", lambda: "/tmp/fit.tex")
+    assert win.generate_latex_for_current_result() == "/tmp/fit.tex"

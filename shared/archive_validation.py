@@ -126,7 +126,9 @@ def validate_exact_archive_members(
     unlisted_error: str = _dual_msg(
         "归档包含未在清单中声明的附件：{name}", "unlisted attachment: {name}",
     ),
-    missing_error: str = "missing attachment: {name}",
+    missing_error: str = _dual_msg(
+        "归档缺少清单中声明的附件：{name}", "missing attachment: {name}",
+    ),
 ) -> None:
     """Require the archive members to equal the manifest-declared paths.
 

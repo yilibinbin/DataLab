@@ -52,6 +52,14 @@ from flask import Blueprint, Response, request, stream_with_context
 from app_web._security_shim import mpmath_lock
 from app_web.streaming import SSE_CONTENT_TYPE, sse_stream
 from app_web.logic.common import parse_web_precision
+from shared.bilingual import _dual_msg
+
+
+def _wallclock_timeout_message() -> str:
+    return _dual_msg(
+        f"单次拟合流超出 {MAX_SSE_WALLCLOCK_SECONDS:.0f}s 时限。",
+        f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s wall-clock budget for a single stream",
+    )
 
 __all__ = ["bp", "build_sse_response"]
 
@@ -427,30 +435,21 @@ def _single_fit_events(
             if cancellation_checker():
                 deferred_error = ("error", {
                     "error": "Timeout",
-                    "message": (
-                        f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
-                        "wall-clock budget for a single stream"
-                    ),
+                    "message": _wallclock_timeout_message(),
                 })
                 break
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 deferred_error = ("error", {
                     "error": "Timeout",
-                    "message": (
-                        f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
-                        "wall-clock budget for a single stream"
-                    ),
+                    "message": _wallclock_timeout_message(),
                 })
                 break
             lock_acquired = _MP_SERIAL_LOCK.acquire(timeout=min(0.1, remaining))
         if lock_acquired and cancellation_checker():
             deferred_error = ("error", {
                 "error": "Timeout",
-                "message": (
-                    f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
-                    "wall-clock budget for a single stream"
-                ),
+                "message": _wallclock_timeout_message(),
             })
         if lock_acquired and deferred_error is None:
             with precision_guard(precision):
@@ -512,10 +511,7 @@ def _single_fit_events(
         )
         yield ("error", {
             "error": "Timeout",
-            "message": (
-                f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
-                "wall-clock budget for a single stream"
-            ),
+            "message": _wallclock_timeout_message(),
         })
         return
 

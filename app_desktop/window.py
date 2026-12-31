@@ -3160,7 +3160,10 @@ class ExtrapolationWindow(
         # Map the current result kind to its stash/builder key. Statistics result kinds are
         # granular (statistics_single/_batches/_grouped/…) but share the single "statistics"
         # builder + stash, so collapse them; other kinds already equal their builder key.
-        current = getattr(self, "_last_result_kind", None)
+        current = (
+            getattr(self, "_last_result_kind", None)
+            or getattr(self, "_last_result_semantic_snapshot_kind", None)
+        )
         if isinstance(current, str) and current.startswith("statistics"):
             current = "statistics"
         order = []
