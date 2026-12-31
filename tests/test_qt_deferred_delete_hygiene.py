@@ -12,20 +12,25 @@ import pytest
 pytest.importorskip("pytestqt")
 pytest.importorskip("PySide6")
 
-_widgets: list[object] = []
 
-
-def test_registers_a_widget_with_qtbot(qtbot) -> None:
-    from PySide6.QtWidgets import QWidget
-
-    widget = QWidget()
-    qtbot.addWidget(widget)
-    widget.show()
-    _widgets.append(widget)
-
-
-def test_widget_from_previous_test_is_already_destroyed() -> None:
+@pytest.fixture(scope="module")
+def _destroyed_after_test():
     from shiboken6 import isValid
 
-    assert _widgets, "run together with the previous test in this module"
-    assert not isValid(_widgets[0])
+    widgets: list[object] = []
+    yield widgets
+    assert widgets, "test must register at least one widget with qtbot"
+    for widget in widgets:
+        assert not isValid(widget), "widget from previous test was not destroyed during teardown"
+
+
+def test_qtbot_widget_is_destroyed_before_next_test(qtbot, _destroyed_after_test) -> None:
+    from PySide6.QtCore import QObject
+    from PySide6.QtWidgets import QWidget
+
+    parent = QWidget()
+    chained_child = QObject()
+    parent.destroyed.connect(chained_child.deleteLater)
+    qtbot.addWidget(parent)
+    parent.show()
+    _destroyed_after_test.extend([parent, chained_child])
