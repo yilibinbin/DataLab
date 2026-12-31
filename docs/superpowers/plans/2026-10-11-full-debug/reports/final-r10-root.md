@@ -41,3 +41,9 @@ G2 new worse than main where main fully correct: 0
 - `p=16..60` 逐档扫描 3 式：**135/135** 通过
 - 7 个探针脚本（`probe_root_accuracy.py` 13/13，病态缩放 `1.19e-81`，`rr7`–`rr3`）：全部通过
 - `ruff check` 与 `mypy`（97 文件）均 0 错误
+
+## 合并后全量发现与对齐
+
+- `tests/test_phase0_precision_guardrails.py::test_production_code_does_not_use_mpmath_workdps`：`_micro_bisect_classify` 改用 `precision_guard(extra_dps, clamp_max=MAX_MPMATH_DPS)` 替代 `mp.workdps(extra_dps)`。
+- `tests/test_fd_final_r4_root.py` 3 个旧用例（`1e6*(x**2-33)`, `p=17`）：R10 修复后未打桩时 `bracketed_sign_change` 已通过二分回退精确收敛（`residual_norm == 0`），不再触发“括号残差超限”路径。在这 3 个用例中通过 `_inject_stale_bracket_root(monkeypatch)` 注入修复前的过期 Anderson 坐标以保留 R4 契约验证，并在 `tests/test_fd_final_r10_root.py` 新增未打桩精确收敛回归测试。
+- 同步收紧 `_remaining_sign_change`（亚 ULP 偏移保护与 `exhausted` 标志）并在 `bisect_scan_bracket` 跳过精确零点时更新 `orig_left, orig_right = remaining`。

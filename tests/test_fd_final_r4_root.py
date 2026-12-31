@@ -4,7 +4,7 @@ from itertools import permutations
 import pytest
 from mpmath import mp
 
-from root_solving import solver
+from root_solving import residuals, solver
 from root_solving.models import RootProblem, RootScanConfig, RootUnknown
 from shared.precision import precision_guard
 
@@ -72,7 +72,18 @@ def test_default_and_explicit_tolerance_keep_distinct_exact_roots_off_boundary(p
             assert "boundary" not in result.details["root_classification_tags"][index]
 
 
-def test_valid_minimum_beats_bracket_that_fails_its_residual_check():
+def _inject_stale_bracket_root(monkeypatch):
+    def fake_refine(system, unknown_name, lower, upper, precision, evidence, *args, **kwargs):
+        with precision_guard(max(16, precision)):
+            return mp.mpf(residuals.solve_normalized_anderson(
+                lambda v: system.evaluate({unknown_name: v}), (lower, upper),
+            ))
+
+    monkeypatch.setattr(solver, "_refine_scalar_bracket", fake_refine)
+
+
+def test_valid_minimum_beats_bracket_that_fails_its_residual_check(monkeypatch):
+    _inject_stale_bracket_root(monkeypatch)
     result = _scan("1e6*(x**2-33)", "5", "6", 17, sample_count=2)
     root, = result.roots
     with precision_guard(57):
@@ -83,7 +94,8 @@ def test_valid_minimum_beats_bracket_that_fails_its_residual_check():
     assert evidence["merged_candidates"] == 2
 
 
-def test_failed_bracket_without_valid_minimum_keeps_bilingual_residual_error():
+def test_failed_bracket_without_valid_minimum_keeps_bilingual_residual_error(monkeypatch):
+    _inject_stale_bracket_root(monkeypatch)
     with pytest.raises(ValueError) as error:
         _scan("1e6*(x**2-33)", "5", "5.8", 17, sample_count=2)
     chinese, english = str(error.value).split(" / ")
@@ -142,6 +154,7 @@ def test_exhausted_minima_without_any_root_explain_both_intervals(monkeypatch):
 
 
 def test_exhaustion_and_failed_bracket_report_both_diagnostics(monkeypatch):
+    _inject_stale_bracket_root(monkeypatch)
     monkeypatch.setattr(solver, "golden_section_iteration_count", lambda width, scale: 1)
     with pytest.raises(ValueError) as error:
         _scan("1e6*(x**2-33)", "5", "6", 17, sample_count=2)

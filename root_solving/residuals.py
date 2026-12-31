@@ -181,12 +181,12 @@ def _micro_bisect_classify(
     orig_right: mp.mpf,
     probe_factory: Callable[[int], Callable[[mp.mpf], mp.mpf]] | None = None,
 ) -> str:
-    from shared.precision import MAX_MPMATH_DPS
+    from shared.precision import MAX_MPMATH_DPS, precision_guard
 
     extra_dps = min(MAX_MPMATH_DPS, mp.dps + 24)
     if extra_dps <= mp.dps:
         return "inconclusive"
-    with mp.workdps(extra_dps):
+    with precision_guard(extra_dps, clamp_max=MAX_MPMATH_DPS):
         hi_fn = probe_factory(extra_dps) if probe_factory is not None else function
         try:
             hi_l, hi_r = hi_fn(orig_left), hi_fn(orig_right)
@@ -303,7 +303,7 @@ def _remaining_sign_change(
     lo_limit = (midpoint - left) / 2
     hi_limit = (right - midpoint) / 2
 
-    def _side_params(limit: mp.mpf) -> tuple[mp.mpf, mp.mpf] | None:
+    def _side_params(limit: mp.mpf, sign: mp.mpf) -> tuple[mp.mpf, mp.mpf] | None:
         if limit <= 0:
             return None
         delta = 8 * mp.eps * abs(midpoint) if midpoint != 0 else 8 * mp.eps * min(mp.one, limit)
@@ -311,6 +311,8 @@ def _remaining_sign_change(
             return None
         if delta > limit:
             delta = limit
+        if midpoint + sign * delta == midpoint:
+            return None
         base_factor = mp.mpf("16")
         if limit > delta and limit / delta > base_factor ** (max_steps - 1):
             factor = max(base_factor, mp.power(limit / delta, mp.one / (max_steps - 1)))
@@ -318,16 +320,17 @@ def _remaining_sign_change(
             factor = base_factor
         return delta, factor
 
-    lo_params = _side_params(lo_limit)
-    hi_params = _side_params(hi_limit)
+    lo_params = _side_params(lo_limit, -mp.one)
+    hi_params = _side_params(hi_limit, mp.one)
     lo_active = lo_params is not None
     hi_active = hi_params is not None
     lo_delta, lo_factor = lo_params if lo_params is not None else (mp.zero, mp.one)
     hi_delta, hi_factor = hi_params if hi_params is not None else (mp.zero, mp.one)
+    exhausted = False
 
     for _ in range(max_steps):
         if not (lo_active or hi_active):
-            return None
+            break
         if lo_active:
             lo = midpoint - lo_delta
             lo_val = _eval_or_discontinuity(function, lo)
@@ -336,6 +339,7 @@ def _remaining_sign_change(
                     return left, lo
                 lo_active = False
             elif lo_delta >= lo_limit:
+                exhausted = True
                 lo_active = False
             else:
                 lo_delta = min(lo_limit, lo_delta * lo_factor)
@@ -347,10 +351,11 @@ def _remaining_sign_change(
                     return hi, right
                 hi_active = False
             elif hi_delta >= hi_limit:
+                exhausted = True
                 hi_active = False
             else:
                 hi_delta = min(hi_limit, hi_delta * hi_factor)
-    if evidence is not None and (lo_active or hi_active):
+    if evidence is not None and (exhausted or lo_active or hi_active):
         evidence["refinement_incomplete"] = True
     return None
 
@@ -403,6 +408,7 @@ def bisect_scan_bracket(
                 _pop_extra_zero(extra_exact_zeros, evidence)
                 return mp.zero
             left, right = remaining
+            orig_left, orig_right = remaining
     for _ in range(10_000):
         if right - left <= mp.eps * max(abs(left), abs(right), right - left):
             break
@@ -417,6 +423,7 @@ def bisect_scan_bracket(
                 _pop_extra_zero(extra_exact_zeros, evidence)
                 return midpoint
             left, right = remaining
+            orig_left, orig_right = remaining
             continue
         if (value < 0) == negative_left:
             left = midpoint

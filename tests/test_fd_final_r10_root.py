@@ -266,3 +266,12 @@ def test_r9_10_discontinuity_error_strips_english_prefix_from_chinese_half():
     assert "Failed to evaluate" not in zh
     assert "除以零" in zh
     assert "division by zero" in en.lower()
+
+
+def test_r10_scaled_quadratic_falls_back_to_exact_bisection():
+    result = _scan("1e6*(x**2-33)", "5", "5.8", 17, 2)
+    assert len(result.roots) == 1
+    assert result.residual_norm == 0
+    assert not result.warnings
+    with precision_guard(57):
+        assert abs(result.roots[0].value - mp.sqrt(33)) < mp.mpf("1e-16")
