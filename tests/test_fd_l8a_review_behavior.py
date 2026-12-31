@@ -5,6 +5,7 @@ import csv
 import io
 import json
 import re
+import shutil
 import subprocess
 from html.parser import HTMLParser
 
@@ -188,7 +189,10 @@ if(elements.stats_descriptive_options.style.display !== 'none') throw Error('tri
 elements.stats_workflow.value='grouped_statistics'; elements.stats_workflow.events.change();
 if(elements.stats_value_columns.hidden) throw Error('grouped value columns hidden');
 """.replace('IDS', json.dumps(controls)).replace('SCRIPT', script)
-    result = subprocess.run(['/opt/homebrew/bin/node', '-e', harness], capture_output=True, text=True)
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node is not installed')
+    result = subprocess.run([node, '-e', harness], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
 

@@ -76,5 +76,5 @@ def _bound_slack(bound: mp.mpf, interval_width: mp.mpf) -> mp.mpf:
 def _finite_bound(value: str, label: str) -> mp.mpf:
     numeric = mp.mpf(value)
     if not mp.isfinite(numeric):
-        raise ValueError(f"{label} must be finite.")
+        raise ValueError(_dual_msg(f"{label} 必须为有限值。", f"{label} must be finite."))
     return numeric

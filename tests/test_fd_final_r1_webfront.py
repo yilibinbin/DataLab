@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 
 import pytest
 
@@ -79,8 +80,16 @@ class WorkflowOptions(HTMLParser):
 
 
 def _node(script: str):
-    node = shutil.which("node") or "/opt/homebrew/bin/node"
-    completed = subprocess.run([node, "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    with tempfile.NamedTemporaryFile("w", suffix=".cjs", encoding="utf-8", delete=False) as handle:
+        handle.write(script)
+        script_path = Path(handle.name)
+    try:
+        completed = subprocess.run([node, str(script_path)], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    finally:
+        script_path.unlink(missing_ok=True)
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
 

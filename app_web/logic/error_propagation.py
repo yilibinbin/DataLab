@@ -232,7 +232,7 @@ def _run_error_propagation(data_text: str, constants_text: str, form, lang: str 
         )
         core_result = create_core_session_service().submit(request)
         if core_result.status is not ResultStatus.SUCCEEDED:
-            message = _core_failure_message(core_result.payload, "Error propagation failed.")
+            message = _core_failure_message(core_result.payload, "误差传递计算失败。 / Error propagation failed.")
             raise ValueError(message)
         results = uncertainty_payload_to_results(core_result.payload)
         warnings.extend(core_result.warnings)

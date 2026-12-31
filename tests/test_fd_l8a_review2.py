@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 
 import pytest
@@ -125,7 +126,10 @@ p.value='alpha'; p.events.change(); if(v.value!=='0.5') throw Error('alpha defau
 v.value='4'; p.value='span'; p.events.change(); if(v.value!=='4') throw Error('custom overwritten');
 v.value=''; p.value='alpha'; p.events.change(); if(v.value!=='0.5') throw Error('empty default');
 '''.replace('SCRIPT', script.group(0))
-    result = subprocess.run(['/opt/homebrew/bin/node', '-e', harness], capture_output=True, text=True)
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node is not installed')
+    result = subprocess.run([node, '-e', harness], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
 

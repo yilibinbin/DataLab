@@ -259,7 +259,7 @@ def _latex_for(workflow: str, snapshot: Mapping[str, object], payload: Mapping[s
 def _run_advanced_statistics_impl(data_text: str, form, *, lang: str = "zh", precision_override: int | None = None, bootstrap_resamples: int | None = None) -> AdvancedStatsResultBundle:
     workflow = _text(form, "stats_workflow", "standard")
     if workflow == "standard":
-        raise ValueError("standard statistics must use the standard Web path. / standard statistics must use the standard Web path.")
+        raise ValueError("标准统计请使用标准 Web 路径。 / standard statistics must use the standard Web path.")
     precision = precision_override if precision_override is not None else parse_web_precision(form.get("stats_mp_precision"), default=16)
     uncertainty_digits = _int_or_default(form.get("stats_uncertainty_digits"), 1)
     headers, raw_rows = parse_statistics_table(data_text)
@@ -278,19 +278,19 @@ def _run_advanced_statistics_impl(data_text: str, form, *, lang: str = "zh", pre
     elif workflow == "time_series_rolling":
         plan = build_time_series_statistics_requests(**kwargs, lang=lang, request_id_prefix="web-statistics-time-series")
     else:
-        raise ValueError(f"Unsupported statistics workflow: {workflow} / Unsupported statistics workflow: {workflow}")
+        raise ValueError(f"不支持的统计工作流：{workflow} / Unsupported statistics workflow: {workflow}")
     service = create_core_session_service()
     payloads: list[dict[str, object]] = []
     warnings: list[str] = []
     for request in plan.requests:
         envelope = service.submit(request)
         if envelope.status is not ResultStatus.SUCCEEDED:
-            raise ValueError(_core_failure_message(envelope.payload, "Statistics failed. / Statistics failed."))
+            raise ValueError(_core_failure_message(envelope.payload, "统计计算失败。 / Statistics failed."))
         if isinstance(envelope.payload, Mapping):
             payloads.append(dict(envelope.payload))
         warnings.extend(_merged_core_warnings(envelope.payload, envelope.warnings))
     if not payloads:
-        raise ValueError("Statistics produced no result. / Statistics produced no result.")
+        raise ValueError("统计未产生结果。 / Statistics produced no result.")
     payload = payloads[0]
     if workflow in {"bootstrap_confidence_intervals", "time_series_rolling"} and len(payloads) > 1:
         payload = merge_statistics_workflow_payloads(workflow, payloads)

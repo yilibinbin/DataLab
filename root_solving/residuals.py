@@ -281,10 +281,10 @@ def bounded_scan_minimum(
     except _Float64UnderflowError:
         return None
     if not getattr(result, "success", False):
-        raise ValueError("SciPy scan minimum refinement did not converge.")
+        raise ValueError(_dual_msg("SciPy 扫描极小值精化未收敛。", "SciPy scan minimum refinement did not converge."))
     minimum = mp.mpf(str(result.x))
     if not mp.isfinite(minimum):
-        raise ValueError("SciPy scan minimum must be finite.")
+        raise ValueError(_dual_msg("SciPy 扫描极小值必须为有限值。", "SciPy scan minimum must be finite."))
     evidence["final_width"] = min(width, 2 * (math.sqrt(math.ulp(1.0)) * abs(minimum) + xatol))
     return minimum
 

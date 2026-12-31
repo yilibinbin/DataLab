@@ -263,6 +263,7 @@ def test_check_http_timeouts_use_remaining_budget(qtbot: Any, update_window: Any
 
     monkeypatch.setattr(update_checker, "_urlopen", latest)
     monkeypatch.setattr(update_payload, "_urlopen", manifest)
+    monkeypatch.setattr(update_payload, "current_platform_key", lambda: "macos-arm64")
     monkeypatch.setattr(update_payload, "loads_manifest", lambda _data: {})
     monkeypatch.setattr(update_payload, "select_update_payload", lambda **_kwargs: UpdatePayload("999.0.0", "", "", "https://github.com/releases", asset()))
     controller = UpdateController(update_window, check_timeout=0.4)
