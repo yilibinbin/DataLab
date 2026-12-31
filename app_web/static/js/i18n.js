@@ -22,6 +22,13 @@
       'stream.connectionLost': '进度连接中断，计算状态未知。',
       'stream.resubmit': '重新提交',
 
+      // Workbench empty state
+      'workbench.emptyTitle': '等待计算结果',
+      'workbench.emptyHint': '在左侧配置数据与方法后点击提交，此处将实时显示结果表、诊断指标、图像与 LaTeX 导出。',
+      'workbench.emptyStep1': '粘贴或上传数据',
+      'workbench.emptyStep2': '选择方法与精度',
+      'workbench.emptyStep3': '运行并导出 LaTeX',
+
       // Collaboration
       'collab.open': '协作',
       'collab.close': '关闭',
@@ -544,6 +551,13 @@
       'stream.cancelled': 'Cancelled',
       'stream.connectionLost': 'Progress connection lost; computation status is unknown.',
       'stream.resubmit': 'Resubmit',
+
+      // Workbench empty state
+      'workbench.emptyTitle': 'Ready for results',
+      'workbench.emptyHint': 'Configure data and method on the left and submit to view tables, diagnostics, plots, and LaTeX exports here.',
+      'workbench.emptyStep1': 'Paste or upload data',
+      'workbench.emptyStep2': 'Select method & precision',
+      'workbench.emptyStep3': 'Run & export LaTeX',
 
       // Collaboration
       'collab.open': 'Collaborate',
