@@ -447,9 +447,9 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
         )
         max_roots = _scan_max_roots(scan_config)
         unique_candidates = unique_candidates[:max_roots]
-        returned_backends = {c.evidence["backend"] for c in unique_candidates if "backend" in c.evidence}
+        returned_backends = {str(c.evidence["backend"]) for c in unique_candidates if "backend" in c.evidence}
         if not returned_backends:
-            returned_backends = {c.evidence["backend"] for c in root_candidates if "backend" in c.evidence} or bracket_backends
+            returned_backends = {str(c.evidence["backend"]) for c in root_candidates if "backend" in c.evidence} or bracket_backends
         warnings = [*scan_refinement_warnings(unique_candidates, incomplete, valid_candidates.values(), cluster_tolerance), *summarize_bracket_discontinuities(bracket_discontinuities)]
         if not unique_candidates:
             if warnings:
