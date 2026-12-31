@@ -76,6 +76,7 @@ _TOKENS: dict[str, tuple[str, str]] = {
     "region_bg": ("#f3f5f7", "#181a1f"),       # app/region background
     "surface_raised": ("#f8fafc", "#262b34"),  # buttons / tab base (was #303746/#2b313a/#2a313c/#222833 dark)
     "surface_hover": ("#eef2f7", "#303746"),   # button/tab hover
+    "accent": ("#2563eb", "#2563eb"),          # primary action accent
 }
 
 
@@ -699,7 +700,7 @@ def workbench_toolbar_style(*, dark: bool | None = None) -> str:
     bg = "#20242b" if dark else "#f8fafc"
     fg = "#e5e7eb" if dark else "#1f2328"
     hover = _tok("surface_hover", dark)
-    active = "#2563eb"
+    active = _tok("accent", dark)
     return f"""
 QFrame#workbench_toolbar {{
     background: {bg};

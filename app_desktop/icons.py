@@ -257,12 +257,18 @@ def checkmark_icon_url(*, color: str) -> str:
     if cached and Path(cached).is_file():
         return cached
     if _CHECKMARK_DIR is None or not _CHECKMARK_DIR.is_dir():
-        _CHECKMARK_DIR = Path(tempfile.mkdtemp(prefix="datalab_icons_"))
+        try:
+            _CHECKMARK_DIR = Path(tempfile.mkdtemp(prefix="datalab_icons_"))
+        except OSError:
+            return ""
         atexit.register(shutil.rmtree, _CHECKMARK_DIR, ignore_errors=True)
     safe_hex = color.lstrip("#").lower()
     path = _CHECKMARK_DIR / f"check_{safe_hex}.png"
     pixmap = render_icon_pixmap("check", color=color, size=12)
-    if not pixmap.save(str(path), "PNG"):
+    try:
+        if not pixmap.save(str(path), "PNG"):
+            return ""
+    except OSError:
         return ""
     url = path.as_posix()
     _CHECKMARK_URLS[color] = url

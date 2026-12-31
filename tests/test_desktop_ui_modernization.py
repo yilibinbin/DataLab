@@ -120,6 +120,24 @@ def test_checkbox_checked_disabled_and_empty_state_typography() -> None:
         assert "QLabel#workbench_result_empty_hint" in detail_qss
 
 
+def test_checkmark_icon_url_handles_temp_dir_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tempfile
+    from PySide6.QtWidgets import QApplication
+    import app_desktop.icons as icons
+    from app_desktop.theme_controls import modern_controls_style
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(icons, "_CHECKMARK_DIR", None)
+    monkeypatch.setattr(icons, "_CHECKMARK_URLS", {})
+
+    def _boom(**_kwargs: Any) -> str:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(tempfile, "mkdtemp", _boom)
+    assert icons.checkmark_icon_url(color="#ffffff") == ""
+    assert "QCheckBox::indicator:checked:disabled" in modern_controls_style(dark=True)
+
+
 def test_empty_state_keeps_label_contract_and_quick_actions(qtbot: Any) -> None:
     from PySide6.QtWidgets import QApplication
     from app_desktop.window import ExtrapolationWindow

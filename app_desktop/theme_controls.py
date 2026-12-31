@@ -17,13 +17,15 @@ from app_desktop.theme import (
 
 
 def _palette(dark: bool) -> dict[str, str]:
+    accent = _tok("accent", dark)
+    chip_bg = _tok("surface_raised", dark) if dark else _tok("surface_hover", dark)
     if dark:
         return {
             "input_bg": "#1a1e24",
             "input_border": "#323947",
             "input_hover": "#465063",
             "focus": "#3b82f6",
-            "accent": "#2563eb",
+            "accent": accent,
             "accent_hover": "#1d4ed8",
             "accent_pressed": "#1e40af",
             "disabled_bg": "#1d2128",
@@ -33,15 +35,15 @@ def _palette(dark: bool) -> dict[str, str]:
             "checked_disabled_border": "#46679e",
             "check_fg": "#ffffff",
             "check_disabled_fg": "#cbd5e1",
-            "chip_bg": "#262b34",
+            "chip_bg": chip_bg,
             "handle_hover": "rgba(59, 130, 246, 0.35)",
         }
     return {
         "input_bg": "#ffffff",
         "input_border": "#cbd5e1",
         "input_hover": "#94a3b8",
-        "focus": "#2563eb",
-        "accent": "#2563eb",
+        "focus": accent,
+        "accent": accent,
         "accent_hover": "#1d4ed8",
         "accent_pressed": "#1e40af",
         "disabled_bg": "#f1f5f9",
@@ -51,7 +53,7 @@ def _palette(dark: bool) -> dict[str, str]:
         "checked_disabled_border": "#60a5fa",
         "check_fg": "#ffffff",
         "check_disabled_fg": "#eff6ff",
-        "chip_bg": "#eef2f7",
+        "chip_bg": chip_bg,
         "handle_hover": "rgba(37, 99, 235, 0.25)",
     }
 
