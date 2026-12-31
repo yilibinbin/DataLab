@@ -1405,19 +1405,9 @@ def build_right_panel(self, layout: QVBoxLayout):
     self.workbench_result_details_title.setObjectName("workbench_result_details_title")
     self._register_text(self.workbench_result_details_title, "结果详情", "Result details")
     details_layout.addWidget(self.workbench_result_details_title)
-    self.workbench_result_details_empty_panel = QWidget()
-    self.workbench_result_details_empty_panel.setObjectName("workbench_result_details_empty_panel")
-    empty_layout = QVBoxLayout(self.workbench_result_details_empty_panel)
-    empty_layout.setContentsMargins(8, 8, 8, 8)
-    empty_layout.setSpacing(6)
-    empty_layout.addStretch(1)
-    self.workbench_result_details_empty_label = QLabel(self._tr("暂无结果详情", "No result details"))
-    self.workbench_result_details_empty_label.setObjectName("workbench_result_details_empty_label")
-    self.workbench_result_details_empty_label.setWordWrap(True)
-    self.workbench_result_details_empty_label.setAlignment(Qt.AlignCenter)
-    self._register_text(self.workbench_result_details_empty_label, "暂无结果详情", "No result details")
-    empty_layout.addWidget(self.workbench_result_details_empty_label)
-    empty_layout.addStretch(1)
+    from app_desktop.empty_state import build_result_empty_panel
+
+    self.workbench_result_details_empty_panel = build_result_empty_panel(self)
     details_layout.addWidget(self.workbench_result_details_empty_panel, 1)
 
     self.tabs = QTabWidget()
@@ -1590,8 +1580,11 @@ def build_right_panel(self, layout: QVBoxLayout):
     controls_layout.addWidget(self.log_y_checkbox)
     controls_layout.addStretch()
     # Navigation controls aligned to the right on the same row
+    from app_desktop.icons import make_icon, toolbar_icon_colors
+
+    _nav_fg, _nav_dis = toolbar_icon_colors(dark=is_dark_theme())["default"]
     self.image_prev_btn = QPushButton()
-    self.image_prev_btn.setIcon(self.style().standardIcon(QStyle.SP_ArrowLeft))
+    self.image_prev_btn.setIcon(make_icon("chevron_left", color=_nav_fg, disabled_color=_nav_dis, size=18))
     self._register_text(self.image_prev_btn, "", "", "setText")
     self._register_text(self.image_prev_btn, "上一张", "Previous", "setToolTip")
     self.image_prev_btn.clicked.connect(self._on_image_prev)
@@ -1603,7 +1596,7 @@ def build_right_panel(self, layout: QVBoxLayout):
     self.image_page_spin.valueChanged.connect(self._on_image_page_changed)
     self.result_plot_page_spin = self.image_page_spin
     self.image_next_btn = QPushButton()
-    self.image_next_btn.setIcon(self.style().standardIcon(QStyle.SP_ArrowRight))
+    self.image_next_btn.setIcon(make_icon("chevron_right", color=_nav_fg, disabled_color=_nav_dis, size=18))
     self._register_text(self.image_next_btn, "", "", "setText")
     self._register_text(self.image_next_btn, "下一张", "Next", "setToolTip")
     self.image_next_btn.clicked.connect(self._on_image_next)

@@ -2310,9 +2310,26 @@ class ExtrapolationWindow(
             self._refresh_main_splitter_left_min_width()
         strip = getattr(self, "_result_status_strip", None)
         if strip is not None:
-            from app_desktop.theme import result_overview_card_style
+            from app_desktop.theme_controls import status_strip_style
 
-            strip.setStyleSheet(result_overview_card_style(dark=new_dark))
+            strip.setStyleSheet(status_strip_style(dark=new_dark))
+        from app_desktop.workbench_toolbar import refresh_workbench_toolbar_icons
+
+        refresh_workbench_toolbar_icons(self, dark=new_dark)
+        from app_desktop.icons import make_icon, toolbar_icon_colors
+
+        from app_desktop.empty_state import refresh_empty_state_icon
+
+        refresh_empty_state_icon(self, dark=new_dark)
+        nav_fg, nav_dis = toolbar_icon_colors(dark=new_dark)["default"]
+        if hasattr(self, "image_prev_btn"):
+            self.image_prev_btn.setIcon(make_icon("chevron_left", color=nav_fg, disabled_color=nav_dis, size=18))
+        if hasattr(self, "image_next_btn"):
+            self.image_next_btn.setIcon(make_icon("chevron_right", color=nav_fg, disabled_color=nav_dis, size=18))
+        for dlg_attr in ("compute_options_dialog", "latex_options_dialog"):
+            dlg = getattr(self, dlg_attr, None)
+            if dlg is not None and hasattr(dlg, "refresh_theme_style"):
+                dlg.refresh_theme_style(dark=new_dark)
         self._refresh_result_status_strip_safe()
 
     def _update_theme_from_palette(self, *args):

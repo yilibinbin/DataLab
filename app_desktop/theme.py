@@ -300,29 +300,21 @@ def pdf_preview_caption_style() -> str:
     return "font-weight: bold; margin-top: 12px;"
 
 
-def tutorial_overlay_style() -> str:
-    return """
-TutorialOverlay {
-    background: rgba(0, 0, 0, 120);
-}
-QWidget#card {
-    background: white;
-    border-radius: 10px;
-}
-"""
+def tutorial_overlay_style(*, dark: bool | None = None) -> str:
+    dark = is_dark_theme() if dark is None else bool(dark)
+    bg = _tok("card_bg", dark)
+    bd = _tok("border", dark)
+    return f"TutorialOverlay {{ background: rgba(0, 0, 0, 140); }}\nQWidget#card {{ background: {bg}; border: 1px solid {bd}; border-radius: 10px; }}\n"
 
 
-def tutorial_overlay_title_style() -> str:
-    # The tutorial card is always white — pin the title to dark text (like the body) so it stays
-    # readable when the OS is in dark mode (otherwise it inherits the near-white default). (G-1.)
-    return f"font-size: 16pt; font-weight: 600; color: {_tok('text_primary', False)};"
+def tutorial_overlay_title_style(*, dark: bool | None = None) -> str:
+    dark = is_dark_theme() if dark is None else bool(dark)
+    return f"font-size: 16pt; font-weight: 600; color: {_tok('text_primary', dark)};"
 
 
-def tutorial_overlay_body_style() -> str:
-    # The tutorial card is ALWAYS white (single-theme by design), so body text must be DARK in both
-    # themes — use the light-theme primary text, not the theme-following token (which would be the
-    # near-white dark-theme value on a white card → unreadable). (Codex review R-2.)
-    return f"font-size: 11pt; color: {_tok('text_primary', False)};"
+def tutorial_overlay_body_style(*, dark: bool | None = None) -> str:
+    dark = is_dark_theme() if dark is None else bool(dark)
+    return f"font-size: 11pt; color: {_tok('text_primary', dark)};"
 
 
 def result_tab_pane_style() -> str:
@@ -397,12 +389,15 @@ QTabWidget#result_detail_tabs::pane {{
 }}
 QTabWidget#result_detail_tabs QTabBar::tab {{
     min-width: 28px;
-    padding: 5px 5px;
-    font-size: 12px;
+    padding: 6px 12px;
+    font-size: 13px;
     color: {muted_fg};
     background: {tab_bg};
     border: 1px solid {border};
     border-bottom: none;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    margin-right: 2px;
 }}
 QTabWidget#result_detail_tabs QTabBar::tab:selected {{
     color: {selected_fg};
@@ -559,7 +554,6 @@ QLabel[datalab_result_summary_value="true"] {{
 
 def data_input_card_style(*, dark: bool | None = None) -> str:
     dark = is_dark_theme() if dark is None else bool(dark)
-    panel_bg = _tok("card_bg", dark)
     border = _tok("border", dark)
     title_fg = _tok("text_primary", dark)
     muted_fg = _tok("text_muted", dark)
@@ -568,9 +562,8 @@ def data_input_card_style(*, dark: bool | None = None) -> str:
     button_hover = _tok("surface_hover", dark)
     return f"""
 QGroupBox#manual_box {{
-    background: {panel_bg};
-    border: 1px solid {border};
-    border-radius: {REGION_RADIUS}px;
+    background: transparent;
+    border: none;
     margin-top: 0px;
 }}
 QLabel#manual_data_title {{
@@ -724,6 +717,26 @@ QFrame#workbench_toolbar QToolButton#workbench_run_button {{
     color: #ffffff;
     background: {active};
     border-color: {active};
+    font-weight: 600;
+}}
+QFrame#workbench_toolbar QToolButton#workbench_run_button:hover {{
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+}}
+QFrame#workbench_toolbar QToolButton#workbench_run_button:pressed {{
+    background: #1e40af;
+}}
+QFrame#workbench_toolbar QToolButton#workbench_run_button:disabled {{
+    background: {_tok("surface_raised", dark)};
+    border-color: {border};
+    color: {_tok("text_muted", dark)};
+}}
+QFrame#workbench_toolbar QToolButton#workbench_stop_button:enabled {{
+    color: {"#fca5a5" if dark else "#dc2626"};
+    border-color: {"rgba(239, 68, 68, 0.45)" if dark else "rgba(220, 38, 38, 0.35)"};
+}}
+QFrame#workbench_toolbar QToolButton#workbench_stop_button:disabled {{
+    color: {_tok("text_muted", dark)};
 }}
 """
 
@@ -734,48 +747,21 @@ def workbench_region_style(*, dark: bool | None = None) -> str:
     panel_bg = _tok("card_bg", dark)
     border = _tok("border", dark)
     fg = _tok("text_primary", dark)
+    from app_desktop.theme_controls import modern_controls_style
     return f"""
-QWidget#workbench_root {{
-    background: {app_bg};
-}}
+QWidget#workbench_root {{ background: {app_bg}; }}
+QScrollArea#workbench_workspace_canvas {{ background: {app_bg}; color: {fg}; border: none; border-radius: 0px; }}
 QScrollArea#workbench_config_rail,
-QScrollArea#workbench_workspace_canvas,
-QFrame#workbench_result_rail {{
-    background: {panel_bg};
-    color: {fg};
-    border: 1px solid {border};
-    border-radius: {REGION_RADIUS}px;
-}}
+QFrame#workbench_result_rail {{ background: {panel_bg}; color: {fg}; border: 1px solid {border}; border-radius: {REGION_RADIUS}px; }}
 QFrame#workbench_workspace_canvas_content QGroupBox,
-QFrame#workbench_result_rail QWidget#workbench_result_overview_panel {{
-    border: 1px solid {border};
-    border-radius: {REGION_RADIUS}px;
-    background: {panel_bg};
-}}
-/* A styled QGroupBox border drops Qt's native title-band reservation, so the
-   title overlaps the first control. Reserve the band (mirrors the config_card
-   rule) for every titled box reparented into the canvas. */
-QFrame#workbench_workspace_canvas_content QGroupBox {{
-    margin-top: {GROUPBOX_TITLE_CLEARANCE}px;
-}}
-QFrame#workbench_workspace_canvas_content QGroupBox::title {{
-    subcontrol-origin: margin;
-    subcontrol-position: top left;
-    left: 8px;
-    top: 0px;
-    padding: 0 3px;
-}}
+QFrame#workbench_result_rail QWidget#workbench_result_overview_panel {{ border: 1px solid {border}; border-radius: {REGION_RADIUS}px; background: {panel_bg}; }}
+QFrame#workbench_workspace_canvas_content QGroupBox {{ margin-top: {GROUPBOX_TITLE_CLEARANCE}px; }}
+QFrame#workbench_workspace_canvas_content QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 8px; top: 0px; padding: 0 3px; }}
 QFrame#workbench_workspace_canvas_content QLabel,
 QFrame#workbench_config_rail_content QLabel,
-QFrame#workbench_result_rail QLabel {{
-    color: {fg};
-}}
-QFrame#workbench_status_strip {{
-    background: {app_bg};
-    color: {fg};
-    border-top: 1px solid {border};
-}}
-""" + scrollbar_style(dark=dark)
+QFrame#workbench_result_rail QLabel {{ color: {fg}; }}
+QFrame#workbench_status_strip {{ background: {app_bg}; color: {fg}; border-top: 1px solid {border}; }}
+""" + scrollbar_style(dark=dark) + modern_controls_style(dark=dark)
 
 
 def compact_button_style() -> str:
