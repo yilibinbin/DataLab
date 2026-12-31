@@ -24,13 +24,14 @@ from root_solving.models import (
     immutable_mapping,
 )
 from root_solving.residuals import (
+    BracketDiscontinuityError,
     ScanRootCandidate as _ScanRootCandidate,
-    bisect_scan_bracket,
     bounded_scan_minimum,
-    brentq_scan_bracket,
     deduplicate_scan_root_candidates as _deduplicate_scan_root_candidates,
     golden_section_iteration_count,
     join_scan_diagnostics,
+    refine_scalar_bracket,
+    scan_bracket_tolerance,
     scan_candidate_is_valid,
     scan_candidate_tolerance,
     scan_refinement_warnings,
@@ -321,6 +322,8 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
         configured_scan_step = (upper - lower) / sample_count
         root_candidates: list[_ScanRootCandidate] = []
         incomplete: list[tuple[_ScanRootCandidate, bool]] = []
+        bracket_warnings: list[str] = []
+        used_backends: set[str] = set()
 
         def local_tolerance(*values: mp.mpf) -> mp.mpf:
             return scan_candidate_tolerance(
@@ -361,16 +364,21 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                     "left_value": left_y, "right_value": right_y, "sample_index": index,
                 }
                 extra_zeros: list[mp.mpf] = []
-                tolerance = local_tolerance(left_y, right_y)
-                value = _refine_scalar_bracket(
-                    system, unknown.name, left_x, right_x, problem.precision, evidence, extra_zeros,
-                    scaled_tolerance=tolerance if tolerance < residual_tolerance else None,
+                tolerance = scan_bracket_tolerance(
+                    residual_tolerance, left_x, left_y, right_x, right_y,
+                    system.nominal_inputs, configured_tolerance=bool(scan_config.residual_tolerance),
                 )
-                root_candidates.append(_ScanRootCandidate(
-                    value, frozenset({"bracketed_sign_change"}), evidence, residual_tolerance=tolerance,
-                ))
-                for zero_x in extra_zeros:
-                    root_candidates.append(_ScanRootCandidate(zero_x, evidence={"kind": "exact_sample", "sample": zero_x}))
+                try:
+                    value = _refine_scalar_bracket(
+                        system, unknown.name, left_x, right_x, problem.precision, evidence, extra_zeros,
+                        tolerance if tolerance < residual_tolerance else None, used_backends,
+                    )
+                except BracketDiscontinuityError as exc:
+                    bracket_warnings.append(str(exc))
+                else:
+                    root_candidates.append(_ScanRootCandidate(value, frozenset({"bracketed_sign_change"}), evidence, residual_tolerance=tolerance))
+                finally:
+                    root_candidates.extend(_ScanRootCandidate(z, evidence={"kind": "exact_sample", "sample": z}) for z in extra_zeros)
 
         triples = zip(samples, samples[1:], samples[2:], strict=False)
         for index, (left, center, right) in enumerate(triples, start=2):
@@ -381,7 +389,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                 continue
             if abs(center_y) < abs(left_y) and abs(center_y) < abs(right_y):
                 evidence = {"kind": "local_minimum", "left": left_x, "right": right_x, "sample_index": index}
-                candidate = _refine_abs_minimum(system, unknown.name, left_x, right_x, problem.precision, evidence)
+                candidate = _refine_abs_minimum(system, unknown.name, left_x, right_x, problem.precision, evidence, used_backends)
                 residual = abs(_evaluate_scan_point(system, unknown.name, candidate))
                 candidate_tolerance = local_tolerance(left_y, center_y, right_y)
                 valid = scan_candidate_is_valid(residual, candidate_tolerance)
@@ -436,7 +444,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
         )
         max_roots = _scan_max_roots(scan_config)
         unique_candidates = unique_candidates[:max_roots]
-        warnings = scan_refinement_warnings(unique_candidates, incomplete, valid_candidates.values(), cluster_tolerance)
+        warnings = [*scan_refinement_warnings(unique_candidates, incomplete, valid_candidates.values(), cluster_tolerance), *bracket_warnings]
         if not unique_candidates:
             if warnings:
                 raise ValueError(join_scan_diagnostics(warnings))
@@ -460,7 +468,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
         }
         candidate = _Candidate(
             unique_roots,
-            "scipy" if problem.precision <= 16 else "mpmath",
+            "mpmath" if (problem.precision > 16 or (used_backends and "scipy" not in used_backends)) else "scipy",
             warnings=tuple(warnings),
             details=details,
         )
@@ -488,47 +496,30 @@ def _evaluate_scan_point(system: RootExpressionSystem, unknown_name: str, value:
 
 
 def _refine_scalar_bracket(
-    system: RootExpressionSystem,
-    unknown_name: str,
-    lower: mp.mpf,
-    upper: mp.mpf,
-    precision: int,
-    evidence: dict[str, object],
-    extra_exact_zeros: list[mp.mpf] | None = None,
-    scaled_tolerance: mp.mpf | None = None,
+    system: RootExpressionSystem, unknown_name: str, lower: mp.mpf, upper: mp.mpf, precision: int,
+    evidence: dict[str, object], extra_exact_zeros: list[mp.mpf] | None = None,
+    scaled_tolerance: mp.mpf | None = None, used_backends: set[str] | None = None,
 ) -> mp.mpf:
-    def function(value: mp.mpf) -> mp.mpf:
-        return system.evaluate({unknown_name: value})
-
-    try:
-        if precision <= 16:
-            root = brentq_scan_bracket(function, lower, upper)
-        else:
-            root = _finite_mpf(solve_normalized_anderson(function, (lower, upper)), "mpmath scan root")
-        # Coordinate convergence can still miss a much smaller local residual target.
-        if lower <= root <= upper:
-            if scaled_tolerance is None or scan_candidate_is_valid(abs(function(root)), scaled_tolerance):
-                return root
-    except Exception:  # The sampled sign change still gives a bisection bracket.
-        pass
     with precision_guard(max(16, precision), clamp_max=MAX_MPMATH_DPS):
-        if precision < 16:
-            system = replace(system, precision=16)
-        return bisect_scan_bracket(function, lower, upper, evidence, extra_exact_zeros)
+        active = replace(system, precision=16) if precision < 16 else system
+        return refine_scalar_bracket(
+            lambda value: active.evaluate({unknown_name: value}),
+            lower, upper, precision, evidence, extra_exact_zeros, scaled_tolerance, used_backends,
+        )
 
 
 def _refine_abs_minimum(
-    system: RootExpressionSystem,
-    unknown_name: str,
-    lower: mp.mpf,
-    upper: mp.mpf,
-    precision: int,
-    evidence: dict[str, object],
+    system: RootExpressionSystem, unknown_name: str, lower: mp.mpf, upper: mp.mpf, precision: int,
+    evidence: dict[str, object], used_backends: set[str] | None = None,
 ) -> mp.mpf:
     if precision <= 16:
         minimum = bounded_scan_minimum(lambda x: system.evaluate({unknown_name: x}), lower, upper, evidence)
         if minimum is not None:
+            if used_backends is not None:
+                used_backends.add("scipy")
             return minimum
+    if used_backends is not None:
+        used_backends.add("mpmath")
     return _golden_section_abs_minimum(system, unknown_name, lower, upper, max(16, precision), evidence)
 
 
