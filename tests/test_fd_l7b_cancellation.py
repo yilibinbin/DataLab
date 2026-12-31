@@ -19,25 +19,38 @@ def test_real_sse_deadline_interrupts_point_loop(monkeypatch, model):
     original_power = auto_models.mp.power
     calls = []
 
+    real_monotonic = time.monotonic
+    deadline_start = None
+
     def slow_power(*args, **kwargs):
+        nonlocal deadline_start
+        if deadline_start is None:
+            deadline_start = real_monotonic()
         calls.append(1)
         time.sleep(0.01)
         return original_power(*args, **kwargs)
 
+    def point_clock():
+        if deadline_start is not None:
+            return real_monotonic() - deadline_start
+        return 0.0
+
     monkeypatch.setattr(auto_models.mp, "power", slow_power)
-    # Long enough to reach the first basis evaluation under parallel load; 0.3 s / 10 ms per call stays far below 100 rows.
-    monkeypatch.setattr(sse, "MAX_SSE_WALLCLOCK_SECONDS", 0.3)
+    monkeypatch.setattr(sse, "time", type("Clock", (), {"monotonic": staticmethod(point_clock)}))
+    # Start the deadline on entering the point loop so runner setup jitter cannot expire before the first call;
+    # 0.15 s / 10 ms per call still interrupts far below 100 rows.
+    monkeypatch.setattr(sse, "MAX_SSE_WALLCLOCK_SECONDS", 0.15)
     app = server.create_app()
     app.config["TESTING"] = True
     values = ",".join(str(i) for i in range(1, 101))
-    started = time.monotonic()
     response = app.test_client().get(
         "/api/fit/stream", query_string={"x": values, "y": values, "model": model},
         buffered=True,
     )
-    elapsed = time.monotonic() - started
     assert b'"error": "Timeout"' in response.data
     assert calls, "must reach the real per-point basis evaluation"
+    assert deadline_start is not None
+    elapsed = real_monotonic() - deadline_start
     assert elapsed < 1.0, f"deadline did not interrupt the fit: {elapsed:.3f}s"
     assert len(calls) < 100, "must stop before constructing all rows"
 
