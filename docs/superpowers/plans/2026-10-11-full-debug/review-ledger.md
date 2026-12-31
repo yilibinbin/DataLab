@@ -408,3 +408,7 @@ L6a-2…5 ✅。
 - **第 8 轮合并后全量（`ssh cinbao-mac`，用户要求远端测试、不在本地测试）**（`5901e22`，arm64 macOS 26.5.2，Python 3.13.18，PySide6 6.12.1，mypy 2.5.0，ruff 0.17.8，无 TeX）：
   - 全量 pytest（`-n 4 --timeout=300 --timeout-method=thread`）：**5535 passed / 122 skipped / 0 failed**（210.63 s；122 skipped 含无 TeX/Poppler/GS 环境的 E2E 跳过）。
   - `ruff check .` 通过；`mypy shared fitting extrapolation_methods datalab_latex`（97 文件）通过；`uv lock --check` 通过；wheel 隔离安装冒烟（离线复用 uv 缓存 venv，8 必选成员、9 包安装路径、6 Web 路由、CLI `datalab batch`、`import app_desktop.window`）通过。
+- **复审 r8 结果**（范围 `aa0733a..620cfcd`；证据 `_fd-tools/final/rr8/findings_r8.md`）：
+  - 审查方：Codex `gpt-6.3-astra --effort persistent`（patch is incorrect 0.99；753 s）、Antigravity `gemini-4-hydrogen-xhigh`（patch is incorrect 0.95；550 s）、CodeRabbit CLI（`review_completed`，2 major，11 文件）。W1/W5/W8/W9/W10/P612/M25/D1 全部关闭；p=16–60（135/135 与 270/270）及三个历史反例通过。
+  - 在远端 `cinbao-mac` 独立复现确认 10 项（阻断 F1–F7：窄区间无下限 `local_tolerance` 误拒光滑根、偶重根续搜仍接受极点、剩余变号极点异常丢弃已确认精确根、主路径 `brentq`/`anderson` 绕过偶重根延续、端点尺度检查误拒 π、跨零括号空跑 10003 步、1-ULP 括号误报极点；同批 F8–F10：`bisect_scan_bracket` 有限坐标校验、次正规回退后端标记 `mpmath`、float64 `xatol/3` 与函数值下溢准入）。
+- **第 9 轮启动**：在隔离 worktree `fr9-root` 直接按第一性原理实现 F1–F10（全部新逻辑放 `root_solving/residuals.py`，`solver.py` 保持 ≤1115 行），全部测试/探针/1000 例差分模糊闸门均在 `ssh cinbao-mac` 上执行。
