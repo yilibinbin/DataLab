@@ -378,8 +378,16 @@ QWidget#workbench_result_details_empty_panel {{
     background: transparent;
 }}
 QLabel#workbench_result_details_empty_label {{
+    color: {title_fg};
+    font-size: 16px;
+    font-weight: 600;
+}}
+QLabel#workbench_result_empty_hint {{
     color: {muted_fg};
     font-size: 13px;
+}}
+QLabel[datalab_shortcut_chip="true"] {{
+    color: {muted_fg};
 }}
 QTabWidget#result_detail_tabs::pane {{
     border: 1px solid {border};

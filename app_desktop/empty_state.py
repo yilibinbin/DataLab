@@ -32,7 +32,7 @@ def build_result_empty_panel(owner: Any) -> QWidget:
 
     card = QWidget()
     card.setObjectName("workbench_empty_card")
-    card.setMaximumWidth(460)
+    card.setMaximumWidth(500)
     card_layout = QVBoxLayout(card)
     card_layout.setContentsMargins(16, 16, 16, 16)
     card_layout.setSpacing(10)
@@ -53,7 +53,7 @@ def build_result_empty_panel(owner: Any) -> QWidget:
     owner.workbench_result_details_empty_label = title
     card_layout.addWidget(title)
 
-    hint_zh = "录入数据或打开内置示例，然后按 ⌘/Ctrl + Enter 运行计算。"
+    hint_zh = "录入数据或打开示例，按 ⌘/Ctrl + Enter 运行计算。"
     hint_en = "Enter data or open a bundled example, then press ⌘/Ctrl + Enter to run."
     hint = QLabel(owner._tr(hint_zh, hint_en))
     hint.setObjectName("workbench_result_empty_hint")

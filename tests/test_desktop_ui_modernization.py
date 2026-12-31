@@ -13,6 +13,20 @@ import pytest
 pytest.importorskip("PySide6")
 
 
+@pytest.fixture(autouse=True)
+def _restore_qapp_theme_state():
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    orig_palette = app.palette()
+    orig_style = app.styleSheet()
+    try:
+        yield
+    finally:
+        app.setPalette(orig_palette)
+        app.setStyleSheet(orig_style)
+
+
 def test_pure_qt_icons_render_hidpi_without_qtsvg() -> None:
     from PySide6.QtWidgets import QApplication
     from app_desktop.icons import ICON_NAMES, make_icon, render_icon_pixmap
@@ -47,6 +61,63 @@ def test_toolbar_uses_vector_icons_and_refreshes_on_theme_toggle(qtbot: Any) -> 
     win.set_theme_mode("light")
     for btn in buttons:
         assert not btn.icon().isNull(), btn.objectName()
+
+
+def test_make_toolbar_button_accepts_vector_name_and_standard_pixmap(qtbot: Any) -> None:
+    from PySide6.QtWidgets import QApplication, QStyle, QWidget
+    from app_desktop.workbench_toolbar import make_toolbar_button
+
+    QApplication.instance() or QApplication([])
+    owner = QWidget()
+    qtbot.addWidget(owner)
+
+    vec_btn = make_toolbar_button(
+        owner, "运行", "Run", "test_vec_btn", "play",
+        tooltip_zh="运行", tooltip_en="Run",
+    )
+    std_btn = make_toolbar_button(
+        owner, "确定", "OK", "test_std_btn", QStyle.StandardPixmap.SP_DialogOkButton,
+        tooltip_zh="确定", tooltip_en="OK",
+    )
+    qtbot.addWidget(vec_btn)
+    qtbot.addWidget(std_btn)
+    assert vec_btn.property("datalab_icon_name") == "play"
+    assert not vec_btn.icon().isNull()
+    assert std_btn.property("datalab_icon_name") is None
+    assert not std_btn.icon().isNull()
+
+
+def test_checkbox_checked_disabled_and_empty_state_typography() -> None:
+    from pathlib import Path
+    import re
+    from PySide6.QtWidgets import QApplication
+    from app_desktop.theme import result_detail_card_style
+    from app_desktop.theme_controls import modern_controls_style
+
+    QApplication.instance() or QApplication([])
+    for dark in (False, True):
+        qss = modern_controls_style(dark=dark)
+        disabled_idx = qss.index("QCheckBox::indicator:disabled")
+        checked_disabled_idx = qss.index("QCheckBox::indicator:checked:disabled")
+        assert checked_disabled_idx > disabled_idx
+        checked_block = qss[checked_disabled_idx : qss.index("}", checked_disabled_idx)]
+        m = re.search(r'image:\s*url\("([^"]+)"\)', checked_block)
+        assert m is not None and Path(m.group(1)).is_file()
+        disabled_block = qss[disabled_idx : qss.index("}", disabled_idx)]
+        assert disabled_block != checked_block
+
+        disabled_bg = re.search(r"background:\s*([^;]+);", disabled_block)
+        checked_bg = re.search(r"background:\s*([^;]+);", checked_block)
+        assert disabled_bg and checked_bg and disabled_bg.group(1).strip() != checked_bg.group(1).strip()
+
+        detail_qss = result_detail_card_style(dark=dark)
+        empty_match = re.search(
+            r"QLabel#workbench_result_details_empty_label\s*\{([^}]*)\}", detail_qss
+        )
+        assert empty_match is not None
+        assert "font-size: 16px;" in empty_match.group(1)
+        assert "font-weight: 600;" in empty_match.group(1)
+        assert "QLabel#workbench_result_empty_hint" in detail_qss
 
 
 def test_empty_state_keeps_label_contract_and_quick_actions(qtbot: Any) -> None:

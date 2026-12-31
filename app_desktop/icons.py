@@ -7,11 +7,15 @@ frozen desktop bundles by ``DataLab.spec`` and ``test_packaging_qt_excludes``).
 
 from __future__ import annotations
 
+import atexit
 from functools import lru_cache
+from pathlib import Path
+import shutil
+import tempfile
 from typing import Callable
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPen, QPixmap
 
 _DrawFn = Callable[[QPainter, QColor, float], None]
 
@@ -211,6 +215,16 @@ def _draw_sparkles(p: QPainter, c: QColor, s: float) -> None:
     p.drawLine(QPointF(s * 0.70, s * 0.22), QPointF(s * 0.86, s * 0.22))
 
 
+def _draw_check(p: QPainter, c: QColor, s: float) -> None:
+    p.setPen(_make_pen(c, s * 0.14))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    path = QPainterPath()
+    path.moveTo(s * 0.22, s * 0.54)
+    path.lineTo(s * 0.42, s * 0.74)
+    path.lineTo(s * 0.78, s * 0.28)
+    p.drawPath(path)
+
+
 _ICON_DRAWERS: dict[str, _DrawFn] = {
     "file_plus": _draw_file_plus,
     "folder_open": _draw_folder_open,
@@ -225,9 +239,34 @@ _ICON_DRAWERS: dict[str, _DrawFn] = {
     "chevron_left": _draw_chevron_left,
     "chevron_right": _draw_chevron_right,
     "sparkles": _draw_sparkles,
+    "check": _draw_check,
 }
 
 ICON_NAMES: tuple[str, ...] = tuple(_ICON_DRAWERS.keys())
+
+_CHECKMARK_DIR: Path | None = None
+_CHECKMARK_URLS: dict[str, str] = {}
+
+
+def checkmark_icon_url(*, color: str) -> str:
+    """Render and cache a crisp PNG checkmark for QSS ``QCheckBox::indicator``."""
+    global _CHECKMARK_DIR
+    if QGuiApplication.instance() is None:
+        return ""
+    cached = _CHECKMARK_URLS.get(color)
+    if cached and Path(cached).is_file():
+        return cached
+    if _CHECKMARK_DIR is None or not _CHECKMARK_DIR.is_dir():
+        _CHECKMARK_DIR = Path(tempfile.mkdtemp(prefix="datalab_icons_"))
+        atexit.register(shutil.rmtree, _CHECKMARK_DIR, ignore_errors=True)
+    safe_hex = color.lstrip("#").lower()
+    path = _CHECKMARK_DIR / f"check_{safe_hex}.png"
+    pixmap = render_icon_pixmap("check", color=color, size=12)
+    if not pixmap.save(str(path), "PNG"):
+        return ""
+    url = path.as_posix()
+    _CHECKMARK_URLS[color] = url
+    return url
 
 
 def render_icon_pixmap(name: str, *, color: str, size: int = 20) -> QPixmap:

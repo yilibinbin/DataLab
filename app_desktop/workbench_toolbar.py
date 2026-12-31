@@ -91,7 +91,7 @@ def make_toolbar_button(
     text_zh: str,
     text_en: str,
     object_name: str,
-    icon_name: str,
+    icon: str | QStyle.StandardPixmap,
     *methods: str,
     tooltip_zh: str,
     tooltip_en: str,
@@ -99,11 +99,18 @@ def make_toolbar_button(
 ) -> QToolButton:
     button = QToolButton()
     button.setObjectName(object_name)
-    button.setProperty("datalab_icon_name", icon_name)
-    button.setProperty("datalab_icon_role", icon_role)
     button.setText(_translate(owner, text_zh, text_en))
     button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-    button.setIcon(_icon_for_role(icon_name, icon_role, dark=is_dark_theme()))
+    if isinstance(icon, str):
+        button.setProperty("datalab_icon_name", icon)
+        button.setProperty("datalab_icon_role", icon_role)
+        button.setIcon(_icon_for_role(icon, icon_role, dark=is_dark_theme()))
+    else:
+        style_fn = getattr(owner, "style", None)
+        if callable(style_fn):
+            owner_style = style_fn()
+            if owner_style is not None:
+                button.setIcon(owner_style.standardIcon(icon))
     button.setIconSize(QSize(20, 20))
     button.setAutoRaise(True)
     button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)

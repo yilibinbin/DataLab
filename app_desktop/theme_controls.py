@@ -6,6 +6,7 @@ Kept separate from ``app_desktop/theme.py`` so ``theme.py`` stays under the
 
 from __future__ import annotations
 
+from app_desktop.icons import checkmark_icon_url
 from app_desktop.theme import (
     RADIUS_CARD,
     RADIUS_CONTROL,
@@ -28,6 +29,10 @@ def _palette(dark: bool) -> dict[str, str]:
             "disabled_bg": "#1d2128",
             "disabled_fg": "#64748b",
             "check_border": "#525d70",
+            "checked_disabled_bg": "#334e7c",
+            "checked_disabled_border": "#46679e",
+            "check_fg": "#ffffff",
+            "check_disabled_fg": "#cbd5e1",
             "chip_bg": "#262b34",
             "handle_hover": "rgba(59, 130, 246, 0.35)",
         }
@@ -42,6 +47,10 @@ def _palette(dark: bool) -> dict[str, str]:
         "disabled_bg": "#f1f5f9",
         "disabled_fg": "#94a3b8",
         "check_border": "#94a3b8",
+        "checked_disabled_bg": "#93c5fd",
+        "checked_disabled_border": "#60a5fa",
+        "check_fg": "#ffffff",
+        "check_disabled_fg": "#eff6ff",
         "chip_bg": "#eef2f7",
         "handle_hover": "rgba(37, 99, 235, 0.25)",
     }
@@ -57,6 +66,12 @@ def modern_controls_style(*, dark: bool | None = None) -> str:
     raised = _tok("surface_raised", dark)
     hover = _tok("surface_hover", dark)
     card_bg = _tok("card_bg", dark)
+    checked_url = checkmark_icon_url(color=p["check_fg"])
+    checked_disabled_url = checkmark_icon_url(color=p["check_disabled_fg"])
+    checked_img = f'image: url("{checked_url}");' if checked_url else ""
+    checked_disabled_img = (
+        f'image: url("{checked_disabled_url}");' if checked_disabled_url else ""
+    )
 
     return f"""
 QWidget#workbench_root QLineEdit,
@@ -141,11 +156,18 @@ QWidget#workbench_root QCheckBox::indicator:checked,
 QDialog QCheckBox::indicator:checked {{
     background: {p['accent']};
     border-color: {p['accent']};
+    {checked_img}
 }}
 QWidget#workbench_root QCheckBox::indicator:disabled,
 QDialog QCheckBox::indicator:disabled {{
     background: {p['disabled_bg']};
     border-color: {border};
+}}
+QWidget#workbench_root QCheckBox::indicator:checked:disabled,
+QDialog QCheckBox::indicator:checked:disabled {{
+    background: {p['checked_disabled_bg']};
+    border-color: {p['checked_disabled_border']};
+    {checked_disabled_img}
 }}
 QWidget#workbench_root QPushButton,
 QDialog QPushButton {{
