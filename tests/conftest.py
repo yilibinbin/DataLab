@@ -47,20 +47,6 @@ def _restore_mpmath_precision():
 
 
 @pytest.fixture(autouse=True)
-def _flush_deferred_qt_deletes():
-    """Destroy widgets pytest-qt closed with deleteLater() before the next test starts.
-
-    pytest-qt only calls processEvents(), which skips deferred deletions, so closed
-    windows otherwise accumulate until a later test spins an event loop and pays for
-    hundreds of them at once (seen as a multi-second stall that timed out waitUntil).
-    """
-    yield
-    qtcore = sys.modules.get("PySide6.QtCore")
-    if qtcore is not None and qtcore.QCoreApplication.instance() is not None:
-        qtcore.QCoreApplication.sendPostedEvents(None, qtcore.QEvent.Type.DeferredDelete)
-
-
-@pytest.fixture(autouse=True)
 def _isolate_qt_user_state(request, tmp_path, monkeypatch):
     if not {"qtbot", "qapp"}.intersection(request.fixturenames):
         return
@@ -78,3 +64,21 @@ def _isolate_qt_user_state(request, tmp_path, monkeypatch):
         ),
     )
     monkeypatch.setattr(update_payload, "update_cache_dir", lambda: tmp_path / "update-cache")
+
+
+@pytest.fixture(autouse=True)
+def _flush_deferred_qt_deletes(_isolate_qt_user_state):
+    """Destroy widgets pytest-qt closed with deleteLater() before the next test starts.
+
+    pytest-qt only calls processEvents(), which skips deferred deletions, so closed
+    windows otherwise accumulate until a later test spins an event loop and pays for
+    hundreds of them at once (seen as a multi-second stall that timed out waitUntil).
+    Depends on _isolate_qt_user_state so LIFO teardown flushes deletions after qtbot
+    closes widgets and while monkeypatched QSettings/cache paths are still active,
+    with a bounded loop for chained destroyed -> deleteLater() signals.
+    """
+    yield
+    qtcore = sys.modules.get("PySide6.QtCore")
+    if qtcore is not None and qtcore.QCoreApplication.instance() is not None:
+        for _ in range(3):
+            qtcore.QCoreApplication.sendPostedEvents(None, qtcore.QEvent.Type.DeferredDelete)
