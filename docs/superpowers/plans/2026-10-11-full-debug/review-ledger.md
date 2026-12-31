@@ -394,3 +394,10 @@ L6a-2…5 ✅。
 - **第 7 轮合并后全量的间歇失败（main 既有，已修）**：`test_pdf_preview_raster_backend.py::test_raster_backend_ui_updates_on_main_thread` 在三次全量中都失败于同一工作进程。根因：pytest-qt 测试结束时对窗口 `close()`、`deleteLater()` 后只调 `processEvents()`（不处理延迟删除），一个工作进程里积压约 300 个隐藏主窗口、约 35 万控件，后续第一次转事件循环耗时 7–8 s，超过该测试 5 s 的等待。main 506b9c3 按同一顺序复现。修复：`tests/conftest.py` 自动 fixture 在每个测试后处理延迟删除（新增回归测试先红后绿）；该顺序回放 2/2 通过。另：单进程回放脚本早期缺 `__main__` 保护，曾造成误导性的 output_inversion 失败与错误的二分结论，已更正并在进度中记录。
 - **第 7 轮合并后全量**（091abba + 台账）：**5614 passed / 9 skipped / 0 failed**；ruff、mypy 97、wheel 冒烟通过（4 进程 279 s，较修复前快约 50 s）。
 - **复审 r7 启动**：范围 `0649159..027b980`（含 conftest 延迟删除修复 Q1）；Codex gpt-6.3-astra max、Antigravity gemini-4-hydrogen-xhigh、CodeRabbit CLI（committed，base 0649159）。
+- **复审 r7 结果**（范围 `0649159..2d70dee`；证据 `_fd-tools/final/rr7/findings_r7.md`，探针 `rr7/probe_r7.py`）：
+  - 审查方：Codex gpt-6.3-astra max（patch is incorrect 0.98；Z1/Z2/Z4/Z5/Z7 关闭，Z3/Z6/Z9/Q1 部分）；Antigravity gemini-4-hydrogen-xhigh（patch is incorrect 0.95；Z1–Z7 关闭，Z9/Q1 部分）；CodeRabbit CLI（committed，base 0649159，`review_completed`，1 条 minor）。
+  - **阻断 8 项**（协调者均在 HEAD、r6、main 独立复现）：W1 brentq 未随极小值同步缩放 `xtol` 致重复根/挤掉真根（r7）；W2 二分命中偶重根提前返回静默丢弃变号奇重根（r7）；W3 二分把缩放后的极点误报为收敛根且括号未走 `scan_candidate_tolerance`（r7）；W4 二分预算按初始尺度计算导致小根提前截断（r7）；W5 `slack` 下限 `1` 在极小尺度退化为 $O(N\cdot M)$（r7）；W6 `xatol` 在 `[0,1e-321]` 下溢为零中断扫描丢精确根（r7）；W7 二分未检查端点零值与异号前提（r7）；W8 `test_qt_deferred_delete_hygiene.py` 跨测试全局耦合（r7）。
+  - **同批修 2 项**：W9 `scan_refinement_warning` 英文回退阈值收紧至 `<= 95`（防 301 字符越界）；W10 收紧 `test_fd_final_r7_root.py` 微小区间精度断言。
+  - **驳回 1 项**：D1 诱饵极小值（精确残差均低于默认容差；缩放到 `[0,1]` 后 main/r6/HEAD 返回相同结果）。
+  - 信息性注记：`_flush_deferred_qt_deletes` 移至 `_isolate_qt_user_state` 之后并做有界循环以清理链式 `deleteLater()`。
+- **第 8 轮启动**：按用户指示继续沿用原工作流（后续复审 Codex 腿改用 `gpt-6.3-astra --effort persistent`；本地三路复审通过后推送分支并开 PR，触发 Greptile / CodeRabbit / Codex 云端审查，三者至少一个完成）。两个隔离 worktree：`fr8-qtflush`（W8 + teardown 顺序/链式清理）与 `fr8-root`（W1–W7、W9–W10，Codex gpt-6.3-astra xhigh 实现，以差分模糊闸门 G1=G2=0 为硬验收）。
