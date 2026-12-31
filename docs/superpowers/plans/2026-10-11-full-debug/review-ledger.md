@@ -425,3 +425,11 @@ L6a-2…5 ✅。
   - 差分模糊测试闸门（`cinbao-mac`，`--jobs 6`，398.4 s；拉回 `_fd-tools/fuzz/out/r10.jsonl`）：`main` `1173/353/323/263`、`r9` `600/16/35/46`、`r10` **`563/8/35/28`**、`improvements vs prev=36`、**G1=0、G2=0**。
   - 合并后首次全量捕获 4 项（`822fb2e` 修复）：`test_phase0_precision_guardrails`（`_micro_bisect_classify` 的 `mp.workdps` 改为 `precision_guard`），及 `test_fd_final_r4_root.py` 3 个旧用例（因 R10 已让 `1e6*(x**2-33)` 在 `p=17` 精确收敛 `residual_norm == 0`，补桩保留 R4 契约验证，并在 R10 新增未打桩精确收敛回归）。同步收紧 `_remaining_sign_change`（亚 ULP / `exhausted` 判定）并在跳过精确零点时更新 `orig_left, orig_right = remaining`。
   - 最终全量验证（`ssh cinbao-mac`，`822fb2e`，`PATH` 含 `/opt/homebrew/bin`，无 TeX）：pytest `-n 4 --timeout=300 --timeout-method=thread` **5593 passed / 124 skipped / 0 failed**（193.13 s），`ruff check .`、`mypy`（97 文件）、`uv lock --check`（84 包）、离线缓存隔离 venv wheel 冒烟（9 包、8 必选成员、6/6 Web 路由 + 文档、CLI `datalab batch`、`import app_desktop.window`）、`probe_root_accuracy.py`（13/13，病态缩放 `1.19e-81`）、`probe_r7.py` 全部通过。
+- **复审 r10 结果**（范围 `fca6bc8..42664c7`；证据 `_fd-tools/final/rr10/findings_r10.md`）：
+  - Antigravity `gemini-4-hydrogen-xhigh`（859 s，`rc=0`）：**R9-1–R9-11 全部 11 项已关闭**；另提 2 项 P2（其中 `AGY-P2-2` 实测已由除零拒绝）及 2 项 P1。
+  - Codex `gpt-6.3-astra --effort persistent`（960 s，`rc=0`）：`patch is incorrect`（0.98），4 项关闭 / 7 项部分，15 条发现（6×P3、4×P2、5×P1，多数为针对探针步长/原点策略构造的白盒对抗表达式；`CX-P2-3` 实测 `0.125 s` 已拒收）。
+  - CodeRabbit CLI：连续 2 次遭遇服务端 `TRPCWebSocketClosedError`（3m46s / 1m39s）；未静默豁免，转由 PR 提交后的 GitHub 云端审查兜底。
+- **用户决定（2026-12-31，Option 1）与收口补丁**（`981ea83` + mypy 类型修复 `28a08b4`）：
+  - 仅修复 4 项轻量确定小问题（不扩新启发式）：① `_micro_bisect_classify` 升精度两端同号返回 `"discontinuity"`；② `solver.py` 增 `bracket_backends` 回退避免仅剩无后端 `exact_sample` 时误标 `scipy`；③ `_remaining_sign_change` 防 `max_steps=1` 除零；④ 对齐 `test_r9_4` 单根表达式、补 3 项单测、修正 `final-r9-root.md`/`final-r10-root.md` 措辞与行数统计。`residuals.py` **790 行**（≤800），`solver.py` **1115 行**（≤1116）。
+  - 远端 `cinbao-mac` 验证：`981ea83` 全量 pytest **5596 passed / 124 skipped / 0 failed**（187.51 s），定向测试 160 passed / 2 skipped，`probe_root_accuracy.py` 13/13（病态缩放 `1.19e-81`）、`probe_r7.py` 通过；`28a08b4`（`returned_backends` 补 `str(...)`）后 `ruff check .`、`mypy`（97 文件 0 错误）、`uv lock --check`（84 包）及 R10/严格类型/行数守卫（37 passed / 2 skipped）全部通过。
+  - **PR 阶段**：推送 `fix/full-debug-20261011` 至 `origin`（不动 `main`）并开非草稿 PR，触发 Greptile / CodeRabbit / Codex 云端审查及 GitHub Actions CI。
