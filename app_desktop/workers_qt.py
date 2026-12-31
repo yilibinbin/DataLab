@@ -662,7 +662,7 @@ class _LatexCompileOutcome:
 
 def _looks_like_plain_tex_output(output: str) -> bool:
     lower = output.lower()
-    return "format=pdftex" in lower or "\\documentclass" in lower and "undefined control sequence" in lower
+    return "format=pdftex" in lower or ("\\documentclass" in lower and "undefined control sequence" in lower)
 
 
 class _LatexCompileWorker(QThread):

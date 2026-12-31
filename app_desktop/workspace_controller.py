@@ -781,12 +781,6 @@ def _restore_root_config(window: Any, config: Any, *, restore_constants: bool = 
     _restore_display_units_controls(window, "root", units, include_constants=True)
 
 
-def _set_checked_if(window: Any, attr: str, value: Any) -> None:
-    widget = getattr(window, attr, None)
-    if widget is not None and value is not None and hasattr(widget, "setChecked"):
-        widget.setChecked(bool(value))
-
-
 def _restore_common_config(window: Any, common: Any, latex: Any) -> None:
     """Restore the mode-independent common + latex settings. These are captured
     at save (config.common / config.latex) but were never read back, silently

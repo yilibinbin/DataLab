@@ -237,7 +237,6 @@ def build_menu(self):
     menubar = self.menuBar()
 
     file_menu = menubar.addMenu("文件")
-    file_menu.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DirIcon))
     self._register_text(file_menu, "文件", "File", "setTitle")
 
     new_workspace_action = QAction("新建工作区", self)
@@ -279,12 +278,10 @@ def build_menu(self):
     self._register_text(save_workspace_as_action, "工作区另存为…", "Save Workspace As…", "setText")
 
     examples_menu = menubar.addMenu("示例")
-    examples_menu.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_FileDialogListView))
     self._register_text(examples_menu, "示例", "Examples", "setTitle")
     examples_menu.addAction(open_example_workspace_action)
 
     lang_menu = menubar.addMenu("语言")
-    lang_menu.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxInformation))
     self._register_text(lang_menu, "语言", "Language", "setTitle")
     action_lang_auto = QAction("自动", self)
     action_lang_auto.triggered.connect(lambda: self._on_language_change(0))
@@ -300,7 +297,6 @@ def build_menu(self):
     self._register_text(action_lang_en, "English", "English", "setText")
 
     theme_menu = menubar.addMenu("主题")
-    theme_menu.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DesktopIcon))
     self._register_text(theme_menu, "主题", "Theme", "setTitle")
     theme_group = QActionGroup(self)
     theme_group.setExclusive(True)
@@ -315,7 +311,6 @@ def build_menu(self):
         self._register_text(action, zh, en, "setText")
 
     help_menu = menubar.addMenu("帮助")
-    help_menu.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxQuestion))
     self._register_text(help_menu, "帮助", "Help", "setTitle")
 
     project_action = QAction("项目主页", self)

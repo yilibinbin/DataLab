@@ -143,6 +143,7 @@ def _build_palette(dark: bool) -> QPalette:
         palette.setColor(QPalette.ColorRole.ButtonText, text)
         palette.setColor(QPalette.ColorRole.Highlight, accent)
         palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
+        palette.setColor(QPalette.ColorRole.PlaceholderText, QColor("#64748b"))
         return palette
     base = QColor("#1d1f21")
     alt = QColor("#25282b")
@@ -159,6 +160,9 @@ def _build_palette(dark: bool) -> QPalette:
     palette.setColor(QPalette.ColorRole.ButtonText, text)
     palette.setColor(QPalette.ColorRole.Highlight, accent)
     palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#0d1117"))
+    palette.setColor(QPalette.ColorRole.PlaceholderText, QColor("#8b949e"))
+    palette.setColor(QPalette.ColorRole.Mid, QColor("#4b5563"))
+    palette.setColor(QPalette.ColorRole.Dark, QColor("#374151"))
     return palette
 
 
@@ -185,6 +189,7 @@ def _resource_search_roots() -> list[Path]:
     roots.append(module_root.parent)
     roots.append(module_root / "windows")
     roots.append(module_root / "_internal")
+    roots.append(Path(sys.prefix) / "share" / "datalab" / "icons")
     roots.append(Path.cwd())
     return roots
 

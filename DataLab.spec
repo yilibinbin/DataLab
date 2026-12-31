@@ -62,6 +62,7 @@ datas = [
 binaries = []
 hiddenimports = [
     "certifi",
+    "cryptography",
     "mpmath",
     "sympy",
     "scipy",
@@ -70,7 +71,7 @@ hiddenimports = [
     "emcee.backends",
     "corner",
 ]
-for _pkg in ("certifi", "mpmath", "sympy", "scipy", "emcee", "corner"):
+for _pkg in ("certifi", "cryptography", "mpmath", "sympy", "scipy", "emcee", "corner"):
     _d, _b, _h = collect_all(_pkg)
     datas += _d
     binaries += _b

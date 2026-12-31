@@ -127,6 +127,7 @@ datalab = "cli.main:main"
 
 [tool.setuptools]
 py-modules = [
+    "data_extrapolation_gui",
     "data_extrapolation_latex_latest",
     "formula_help",
     "statistics_utils",
@@ -164,6 +165,7 @@ examples = ["*.txt", "*.json", "recipes/*.json", "workspaces/*.datalab"]
 [tool.setuptools.data-files]
 "share/datalab/docs/web" = ["docs/web/*.md"]
 "share/datalab/docs/desktop" = ["docs/desktop/*.md", "docs/desktop/manifest.json"]
+"share/datalab/icons" = ["DataLab.png"]
 
 # ------------------------------------------------------------------
 # Test configuration (Phase 4 #22 + #24)

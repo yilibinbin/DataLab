@@ -92,7 +92,7 @@
       <div class="method-block" data-fit-mode="custom" style="{% if mode == 'custom' %}display:block{% endif %}">
         <label class="field-label" for="fit_custom_expr" data-i18n="fit.customExprLabel">自定义模型表达式</label>
         <input id="fit_custom_expr" name="fit_custom_expr" type="text" data-i18n-placeholder="fit.customExprPlaceholder" placeholder="如 A*x**(-p) + C" value="{{ request.form.get('fit_custom_expr', '') }}">
-        <button type="button" class="help-btn" onclick="window.uiSpecsModule && window.uiSpecsModule.showFunctionHelp()" data-i18n-title="extrap.functionHelpBtn" data-i18n-aria="extrap.functionHelpBtn" title="函数提示" aria-label="函数提示" style="margin-left: 8px;">?</button>
+        <button type="button" class="help-btn" data-action="function-help" data-i18n-title="extrap.functionHelpBtn" data-i18n-aria="extrap.functionHelpBtn" title="函数提示" aria-label="函数提示" style="margin-left: 8px;">?</button>
         <label class="field-label" for="fit_custom_params" data-i18n="fit.customParamsLabel">参数配置 (JSON)</label>
         <textarea id="fit_custom_params" name="fit_custom_params" rows="6" spellcheck="false">{{ request.form.get('fit_custom_params', '{\n  \"A\": {\"initial\": 1.0},\n  \"p\": {\"initial\": 1.0},\n  \"C\": {\"initial\": 0.0}\n}') }}</textarea>
         <label class="field-label" for="fit_var_mapping" data-i18n="fit.varMappingLabel">变量映射 (var: 列名，每行一对，留空默认 x)</label>
@@ -470,7 +470,7 @@
   <div class="latex-block">
     <div class="label" data-i18n="label.latexTable">LaTeX 表格</div>
     <div class="muted" data-i18n="fit.latexCopyHint">可直接复制到 .tex。</div>
-    <div class="md-output"><pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" onclick="window.DataLabFeedback && window.DataLabFeedback.copyCode(this)">复制</button><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
+    <div class="md-output"><pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" data-action="copy-code">复制</button><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
     {% if result.pdf_b64 %}
       <a class="download" href="data:application/pdf;base64,{{ result.pdf_b64 }}" download="fitting_results.pdf" data-i18n="btn.downloadPDF">下载 PDF</a>
       <div class="pdf-view" data-pdf="{{ result.pdf_b64 }}">

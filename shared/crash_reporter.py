@@ -39,6 +39,7 @@ import traceback
 from types import TracebackType
 from typing import Any, Callable, Optional
 from urllib import error as _urlerror
+from urllib import parse as _urlparse
 from urllib import request as _urlrequest
 
 # Standard signature of ``sys.excepthook`` — see the CPython docs
@@ -182,6 +183,12 @@ def send_crash_report(
             len(body), MAX_REPORT_BYTES,
         )
         body = body[:MAX_REPORT_BYTES]
+    parsed = _urlparse.urlparse(target)
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower()
+    if scheme != "https" and not (scheme == "http" and host in {"localhost", "127.0.0.1", "::1"}):
+        _logger.warning("crash_reporter: rejecting unsafe URL scheme/host: %s", scheme)
+        return False
     req = _urlrequest.Request(
         target, data=body, method="POST",
         headers={

@@ -415,6 +415,8 @@ $commonArgs = @(
     # certifi provides the CA bundle used by the frozen update checker.
     "--hidden-import", "certifi",
     "--collect-all", "certifi",
+    "--hidden-import", "cryptography",
+    "--collect-all", "cryptography",
     "--hidden-import", "mpmath",
     "--collect-all", "mpmath",
     "--hidden-import", "sympy",

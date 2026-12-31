@@ -169,7 +169,7 @@
 
   <div class="latex-block">
     <div class="label" data-i18n="label.latexTable">LaTeX 表格</div>
-    <div class="md-output"><pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" onclick="window.DataLabFeedback && window.DataLabFeedback.copyCode(this)">复制</button><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
+    <div class="md-output"><pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" data-action="copy-code">复制</button><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
     {% if result.pdf_b64 %}
       <a class="download" href="data:application/pdf;base64,{{ result.pdf_b64 }}" download="statistics.pdf" data-i18n="btn.downloadPDF">下载 PDF</a>
       <div class="pdf-view" data-pdf="{{ result.pdf_b64 }}">

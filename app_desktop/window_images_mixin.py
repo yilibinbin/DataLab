@@ -371,18 +371,21 @@ class WindowImagesMixin:
             base_path = None
         if base_path:
             image_path = base_path.with_name(f"{base_path.stem}_{prefix}_batch{batch_idx}.png")
-        else:
-            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=f"_{prefix}_batch{batch_idx}.png")
-            tmp.write(plot_bytes)
-            tmp.flush()
-            tmp.close()
-            image_path = Path(tmp.name)
-            if not hasattr(self, "_temp_batch_images"):
-                self._temp_batch_images = []
-            self._temp_batch_images.append(image_path)
+            try:
+                image_path.write_bytes(plot_bytes)
+            except OSError as exc:  # noqa: BLE001
+                self._append_log(self._tr(f"写入批次图像失败: {exc}", f"Failed to write batch image: {exc}"))
+                return None
+            return image_path
         try:
-            image_path.write_bytes(plot_bytes)
+            with tempfile.NamedTemporaryFile(delete=False, suffix=f"_{prefix}_batch{batch_idx}.png") as tmp:
+                tmp.write(plot_bytes)
+                tmp.flush()
+                image_path = Path(tmp.name)
         except OSError as exc:  # noqa: BLE001
             self._append_log(self._tr(f"写入批次图像失败: {exc}", f"Failed to write batch image: {exc}"))
             return None
+        if not hasattr(self, "_temp_batch_images"):
+            self._temp_batch_images = []
+        self._temp_batch_images.append(image_path)
         return image_path

@@ -244,8 +244,7 @@ class WindowI18nMixin:
                 ui_langs.extend([s.lower() for s in QLocale().uiLanguages()])
             except Exception:
                 pass
-            seen = set()
-            ui_langs = [u for u in ui_langs if not (u in seen or seen.add(u))]
+            ui_langs = list(dict.fromkeys(ui_langs))
             for entry in ui_langs:
                 if "zh" in entry:
                     return _cache(_LANG_ZH)
@@ -415,6 +414,8 @@ class WindowI18nMixin:
             self.refresh_workbench_data_summary()
         if hasattr(self, "_refresh_main_splitter_left_min_width"):
             self._refresh_main_splitter_left_min_width()
+        if hasattr(self, "_refresh_result_status_strip_safe"):
+            self._refresh_result_status_strip_safe()
 
     def _on_language_change(self, index: int):
         if index == 0:
