@@ -220,6 +220,8 @@ def test_prompt_engine_selection_updates_combo(qtbot: Any, tmp_path: Path, monke
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **kw: (str(fake_bin), ""))
     win._prompt_engine_selection()
     assert win.latex_engine_combo.currentData() == str(fake_bin)
+    win._apply_language("en")
+    assert win.latex_engine_combo.currentData() == str(fake_bin)
 
 
 def test_standard_statistics_worker_stashes_latex_inputs(qtbot: Any, tmp_path: Path) -> None:
@@ -257,3 +259,36 @@ def test_standard_statistics_worker_stashes_latex_inputs(qtbot: Any, tmp_path: P
         win._on_calc_finished(res)
     tex_path = win.generate_statistics_latex_on_demand()
     assert tex_path is not None and Path(tex_path).is_file()
+
+
+def test_workspace_resave_does_not_keep_old_attachment_for_new_missing_path(qtbot: Any, tmp_path: Path) -> None:
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    from app_desktop import workspace_controller as wc
+    from app_desktop.window import ExtrapolationWindow
+
+    QApplication.instance() or QApplication([])
+    src_file = tmp_path / "data.csv"
+    src_file.write_text("A B\n1 2\n", encoding="utf-8")
+    win = ExtrapolationWindow()
+    qtbot.addWidget(win)
+    win.data_file_edit.setText(str(src_file))
+    bundle1 = wc.capture_workspace(win, title="first")
+    win._workspace_attachments = dict(bundle1.attachments)
+    win.data_file_edit.setText(str(tmp_path / "other_missing.csv"))
+    bundle2 = wc.capture_workspace(win, title="second")
+    assert bundle2.attachments["attachments/sources/input.bin"] == b""
+
+
+def test_generate_latex_routes_statistics_workflow(qtbot: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    from app_desktop.window import ExtrapolationWindow
+
+    QApplication.instance() or QApplication([])
+    win = ExtrapolationWindow()
+    qtbot.addWidget(win)
+    win._last_result_kind = "statistics_grouped"
+    win._last_latex_inputs = {"statistics_workflow": {"workflow_mode": "grouped_statistics"}}
+    monkeypatch.setattr(win, "generate_statistics_latex_on_demand", lambda: "/tmp/grouped.tex")
+    assert win.generate_latex_for_current_result() == "/tmp/grouped.tex"

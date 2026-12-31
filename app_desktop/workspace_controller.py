@@ -271,13 +271,19 @@ def _capture_data_section(window: Any, *, constants: bool = False) -> tuple[dict
         # Guard the file read (review P-A): if the file was moved/deleted/unreadable since the
         # user picked it, saving the workspace must NOT crash. Keep the source as "file" and the
         # path (so the user can re-point it), but attach empty content rather than raising.
+        source_paths = getattr(window, "_workspace_source_paths", None)
+        if not isinstance(source_paths, dict):
+            source_paths = {}
+            window._workspace_source_paths = source_paths
         try:
             raw = Path(path_text).read_bytes()
+            source_paths[section_name] = path_text
         except OSError:
             existing = (getattr(window, "_workspace_attachments", None) or {}).get(
                 f"attachments/sources/{section_name}.bin"
             )
-            raw = bytes(existing) if isinstance(existing, (bytes, bytearray)) and existing else b""
+            same_path = source_paths.get(section_name) == path_text
+            raw = bytes(existing) if same_path and isinstance(existing, (bytes, bytearray)) and existing else b""
         decoded_text, encoding = _decode_bytes(raw)
         raw_path = f"attachments/sources/{section_name}.bin"
         attachments[raw_path] = raw
@@ -1943,6 +1949,12 @@ def _restore_data_section(window: Any, section: dict[str, Any], *, constants: bo
         source_path_label = str(section.get("source_path_label") or "")
         keep_path = (source_kind == "file") and bool(source_path_label) and Path(source_path_label).exists()
         file_edit.setText(source_path_label if keep_path else "")
+        if source_kind == "file" and source_path_label:
+            source_paths = getattr(window, "_workspace_source_paths", None)
+            if not isinstance(source_paths, dict):
+                source_paths = {}
+                window._workspace_source_paths = source_paths
+            source_paths["constants" if constants else "input"] = source_path_label
     if stack is not None:
         stack.setCurrentIndex(1 if source_kind in {"manual_text", "file"} else 0)
     canonical = section.get("canonical_table") or {}

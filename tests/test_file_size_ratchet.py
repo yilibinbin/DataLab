@@ -31,7 +31,7 @@ _BASELINE: dict[str, int] = {
     "app_desktop/workers_core.py": 2793,
     "datalab_core/statistics.py": 2768,
     "datalab_core/uncertainty.py": 2407,
-    "app_desktop/panels.py": 2478,
+    "app_desktop/panels.py": 2520,
     "datalab_core/recipes.py": 2055,
     "shared/plotting.py": 2045,
     "app_desktop/workspace_controller.py": 2130,

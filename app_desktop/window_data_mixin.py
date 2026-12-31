@@ -417,8 +417,13 @@ class WindowDataMixin:
             if editor is not None and hasattr(editor, "numeric_mode")
             else "uncertainty"
         )
+        constants_visible = bool(
+            self._constants_visibility_state()[0]
+            if hasattr(self, "_constants_visibility_state")
+            else True
+        )
         c_edit = getattr(self, "constants_file_edit", None)
-        c_path_text = c_edit.text().strip() if c_edit is not None else ""
+        c_path_text = c_edit.text().strip() if (constants_visible and c_edit is not None) else ""
         if c_path_text:
             c_path = Path(c_path_text)
             if not c_path.exists() or c_path.is_dir():

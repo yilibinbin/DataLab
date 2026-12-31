@@ -614,11 +614,22 @@ class WindowExtrapolationMixin:
                     store = getattr(self, "_last_latex_inputs", None)
                     if isinstance(store, dict):
                         store.pop("statistics_workflow", None)
+                    single_entry = display_batches[0] if len(display_batches) == 1 else None
+                    stashed_rows = (
+                        single_entry.get("rows")
+                        if isinstance(single_entry, Mapping) and single_entry.get("rows") is not None
+                        else result.payload.get("rows")
+                    ) or []
+                    stashed_sigmas = (
+                        single_entry.get("sigma_rows")
+                        if isinstance(single_entry, Mapping) and single_entry.get("sigma_rows") is not None
+                        else result.payload.get("sigma_rows")
+                    ) or []
                     self.remember_latex_inputs(
                         "statistics",
                         {
-                            "rows": result.payload.get("rows") or [],
-                            "sigma_rows": result.payload.get("sigma_rows") or [],
+                            "rows": stashed_rows,
+                            "sigma_rows": stashed_sigmas,
                             "display_batches": display_batches,
                             "value_col_joined": str(result.payload.get("value_col") or ""),
                         },

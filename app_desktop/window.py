@@ -3170,7 +3170,7 @@ class ExtrapolationWindow(
             if key not in order:
                 order.append(key)
         for key in order:
-            if key in store:
+            if key in store or (key == "statistics" and "statistics_workflow" in store):
                 method = getattr(self, builders[key], None)
                 if callable(method):
                     return method()

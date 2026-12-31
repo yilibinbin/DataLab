@@ -977,13 +977,13 @@ def build_left_panel(self):
     self.manual_data_help_btn.setToolTip(
         self._tr(
             "输入数据：每列一个变量，每行一组数据；也可用上方“数据文件”从文件读取。",
-            "Data input: one variable per column, one sample per row; or read from a file via 数据文件 above.",
+            "Data input: one variable per column, one sample per row; or read from a file via Data file above.",
         )
     )
     self._register_text(
         self.manual_data_help_btn,
         "输入数据：每列一个变量，每行一组数据；也可用上方“数据文件”从文件读取。",
-        "Data input: one variable per column, one sample per row; or read from a file via 数据文件 above.",
+        "Data input: one variable per column, one sample per row; or read from a file via Data file above.",
         "setToolTip",
     )
     self.manual_data_help_btn.clicked.connect(self._show_data_file_hint)
@@ -2123,6 +2123,11 @@ def populate_latex_engine_combo(self) -> None:
 
     if current is not None:
         idx = combo.findData(current)
+        if idx < 0 and isinstance(current, str) and current not in {"auto", "bundled", "local"}:
+            from pathlib import Path
+            if Path(current).exists():
+                combo.addItem(f"{Path(current).name} ({current})", current)
+                idx = combo.count() - 1
         combo.setCurrentIndex(idx if idx >= 0 else 0)
     combo.blockSignals(False)
 

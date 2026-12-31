@@ -73,7 +73,7 @@ from shared.uncertainty import parse_uncertainty_format
 from datalab_latex.latex_tables_fitting import build_fitting_comparison_latex_block
 
 _logger = logging.getLogger(__name__)
-WEB_MAX_IMPLICIT_ITERATIONS = 1000
+WEB_MAX_IMPLICIT_ITERATIONS = 10000
 
 
 @dataclass
