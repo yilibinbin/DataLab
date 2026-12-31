@@ -55,7 +55,7 @@
     </nav>
     <div class="top-actions">
       {% if collab_enabled %}
-      <button id="collab-open" type="button" aria-haspopup="dialog" aria-controls="collab-dialog" data-i18n="collab.open">协作</button>
+      <button id="collab-open" class="collab-trigger" type="button" aria-haspopup="dialog" aria-controls="collab-dialog" data-i18n="collab.open">协作</button>
       {% endif %}
       <select id="lang-toggle" class="lang-select" data-i18n-aria="aria.langToggle" aria-label="语言切换">
         <option value="zh">中文</option>
@@ -67,20 +67,24 @@
 
   {% if collab_enabled %}
   <section id="collab-dialog" class="collab-dialog" role="dialog" aria-modal="true" aria-labelledby="collab-title" hidden>
-    <h2 id="collab-title" data-i18n="collab.open">协作</h2>
-    <button id="collab-close" type="button" data-i18n="collab.close">关闭</button>
+    <div class="collab-dialog-header">
+      <h2 id="collab-title" data-i18n="collab.open">协作</h2>
+      <button id="collab-close" class="collab-close-btn" type="button" data-i18n="collab.close">关闭</button>
+    </div>
     <label for="collab-name" data-i18n="collab.name">显示名</label>
     <input id="collab-name" type="text" maxlength="128" autocomplete="nickname">
     <div class="collab-actions">
-      <button id="collab-create" type="button" data-i18n="collab.create">创建会话</button>
-      <button id="collab-join" type="button" data-i18n="collab.join">加入会话</button>
-      <button id="collab-leave" type="button" data-i18n="collab.leave">离开</button>
+      <button id="collab-create" class="collab-btn-primary" type="button" data-i18n="collab.create">创建会话</button>
+      <button id="collab-join" class="collab-btn-secondary" type="button" data-i18n="collab.join">加入会话</button>
+      <button id="collab-leave" class="collab-btn-danger" type="button" data-i18n="collab.leave">离开</button>
     </div>
     <label for="collab-link" data-i18n="collab.link">分享链接（持有者可读写）</label>
-    <input id="collab-link" type="text" readonly>
-    <button id="collab-copy" type="button" data-i18n="collab.copy">复制链接</button>
-    <h3 data-i18n="collab.participants">参与者</h3>
-    <ul id="collab-participants"></ul>
+    <div class="collab-link-row">
+      <input id="collab-link" type="text" readonly>
+      <button id="collab-copy" class="collab-btn-secondary" type="button" data-i18n="collab.copy">复制链接</button>
+    </div>
+    <h3 class="collab-subtitle" data-i18n="collab.participants">参与者</h3>
+    <ul id="collab-participants" class="collab-participants"></ul>
   </section>
   <p id="collab-status" class="collab-notice" role="status" aria-live="polite"></p>
   {% endif %}
@@ -104,10 +108,13 @@
 
   <main class="page">
     <div id="stream-progress" class="stream-progress" role="status" aria-live="polite" hidden>
+      <span class="stream-dot" aria-hidden="true"></span>
       <span id="stream-stage" data-i18n="stream.stage.queued">排队等待计算</span>
-      <span data-i18n="stream.elapsed">已用时间</span> <span id="stream-elapsed">00:00</span>
-      <button id="stream-cancel" type="button" data-i18n="stream.cancel">取消</button>
-      <button id="stream-resubmit" type="button" data-i18n="stream.resubmit" hidden>重新提交</button>
+      <span class="stream-elapsed-wrap"><span data-i18n="stream.elapsed">已用时间</span> <span id="stream-elapsed">00:00</span></span>
+      <div class="stream-actions">
+        <button id="stream-cancel" type="button" data-i18n="stream.cancel">取消</button>
+        <button id="stream-resubmit" type="button" data-i18n="stream.resubmit" hidden>重新提交</button>
+      </div>
     </div>
     {% block content %}{% endblock %}
   </main>

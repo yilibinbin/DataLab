@@ -14,6 +14,8 @@
   </div>
 </section>
 
+<div class="workbench-shell{% if result %} has-results{% endif %}">
+<div class="workbench-config">
 <form class="panel" method="post" data-stream-endpoint="/api/run/roots" novalidate>
   <!-- CSRF Protection -->
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -111,7 +113,8 @@
     <span class="muted" data-i18n="roots.submitHint">从给定初值出发数值求根。</span>
   </div>
 </form>
-
+</div>
+<div class="workbench-output">
 {% if result %}
 <section class="results">
   <div class="results-header">
@@ -172,7 +175,11 @@
   </div>
   {% endif %}
 </section>
+{% else %}
+{% include 'partials/workbench_empty.html' %}
 {% endif %}
+</div>
+</div>
 {% endblock %}
 
 {% block extra_scripts %}
