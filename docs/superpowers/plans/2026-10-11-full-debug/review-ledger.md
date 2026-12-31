@@ -412,3 +412,7 @@ L6a-2…5 ✅。
   - 审查方：Codex `gpt-6.3-astra --effort persistent`（patch is incorrect 0.99；753 s）、Antigravity `gemini-4-hydrogen-xhigh`（patch is incorrect 0.95；550 s）、CodeRabbit CLI（`review_completed`，2 major，11 文件）。W1/W5/W8/W9/W10/P612/M25/D1 全部关闭；p=16–60（135/135 与 270/270）及三个历史反例通过。
   - 在远端 `cinbao-mac` 独立复现确认 10 项（阻断 F1–F7：窄区间无下限 `local_tolerance` 误拒光滑根、偶重根续搜仍接受极点、剩余变号极点异常丢弃已确认精确根、主路径 `brentq`/`anderson` 绕过偶重根延续、端点尺度检查误拒 π、跨零括号空跑 10003 步、1-ULP 括号误报极点；同批 F8–F10：`bisect_scan_bracket` 有限坐标校验、次正规回退后端标记 `mpmath`、float64 `xatol/3` 与函数值下溢准入）。
 - **第 9 轮启动**：在隔离 worktree `fr9-root` 直接按第一性原理实现 F1–F10（全部新逻辑放 `root_solving/residuals.py`，`solver.py` 保持 ≤1115 行），全部测试/探针/1000 例差分模糊闸门均在 `ssh cinbao-mac` 上执行。
+- **补修第 9 轮验收与合并**（基于 `e80b619`；报告 `reports/final-r9-root.md`）：
+  - `fr9-root`（`ca533a5`，合并 `b549f56`）：F1–F10 全部修复并已在 `cinbao-mac` 验证（RED 28/30 failed → GREEN R8+R9 `60 passed`；`p=16..60` 135/135；7 探针全部通过；`solver.py` 降至 **1106 行**，`residuals.py` 536 行）。
+  - 差分模糊测试闸门（`cinbao-mac`，`--jobs 6`，393.1 s；拉回 `_fd-tools/fuzz/out/r9.jsonl`）：`main` `1173/353/323/263`、`r8` `602/16/35/46`、`r9` `600/16/35/46`、`improvements vs prev=2`、**G1=0、G2=0**。
+  - 全量验证（`ssh cinbao-mac`，`b549f56`，无 TeX）：pytest `-n 4` **5565 passed / 122 skipped / 0 failed**（201.92 s），`ruff check .`、`mypy`（97 文件）、`uv lock --check`、离线缓存隔离 venv wheel 冒烟全部通过。`fr9-root` worktree 已删除。
