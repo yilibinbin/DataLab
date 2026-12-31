@@ -25,6 +25,7 @@ from app_desktop.ui_schema_binder import bind_choices, bind_field
 from app_desktop.ui_schema_runtime import register_schema_text_refresh
 from app_desktop.views import helpers as view_helpers
 from shared.ui_schema import ChoiceSpec, FormFieldSpec, LocalizedText
+from shared.ui_specs import FITTING_SCALE_ERRORS_FIELD
 
 
 def build_fitting_mode_view(owner: Any) -> QGroupBox:
@@ -562,6 +563,41 @@ def build_fitting_mode_view(owner: Any) -> QGroupBox:
         "setToolTip",
     )
     weight_row.addWidget(owner.fit_weighted_checkbox)
+    scale_field = FITTING_SCALE_ERRORS_FIELD
+    owner.fit_scale_errors_checkbox = QCheckBox(scale_field.label.zh)
+    owner._register_text(owner.fit_scale_errors_checkbox, scale_field.label.zh, scale_field.label.en)
+    owner.fit_scale_errors_checkbox.setChecked(bool(scale_field.default_value))
+    # The option only changes weighted fits (absolute vs relative sigma).
+    owner.fit_scale_errors_checkbox.setEnabled(owner.fit_weighted_checkbox.isChecked())
+    owner.fit_weighted_checkbox.toggled.connect(owner.fit_scale_errors_checkbox.setEnabled)
+    weight_row.addWidget(owner.fit_scale_errors_checkbox)
+    owner.fit_scale_errors_help_btn = QPushButton("?")
+    owner.fit_scale_errors_help_btn.setFlat(True)
+    owner.fit_scale_errors_help_btn.setMaximumWidth(30)
+    owner.fit_scale_errors_help_btn.clicked.connect(owner._show_fit_scale_errors_help)
+    weight_row.addWidget(owner.fit_scale_errors_help_btn)
+    weight_row.addStretch()
+    scale_lang = "en" if bool(getattr(owner, "_is_en", lambda: False)()) else "zh"
+    bind_field(
+        field=scale_field,
+        widget=owner.fit_scale_errors_checkbox,
+        help_button=owner.fit_scale_errors_help_btn,
+        lang=scale_lang,
+    )
+    register_schema_text_refresh(
+        owner,
+        scale_field,
+        widget=owner.fit_scale_errors_checkbox,
+        help_button=owner.fit_scale_errors_help_btn,
+    )
+    view_helpers.configure_help_button(
+        owner,
+        owner.fit_scale_errors_help_btn,
+        name_zh="帮助：按 √χ²_red 缩放参数误差",
+        name_en="Help: scale parameter errors by √χ²_red",
+        description_zh="打开参数误差口径（绝对 σ 与按 √χ²_red 缩放）的帮助说明",
+        description_en="Open help on parameter-error conventions (absolute σ vs scaled by √χ²_red)",
+    )
     fit_layout.addLayout(weight_row)
     fit_layout.addWidget(
         view_helpers.make_display_unit_controls(

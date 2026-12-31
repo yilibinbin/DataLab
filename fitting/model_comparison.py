@@ -6,6 +6,8 @@ from typing import Literal, Protocol
 
 import mpmath as mp
 
+from shared.cancellation import CoreJobCancelled
+
 from .auto_models import AutoModelDefinition, fit_linear_model
 from .hp_fitter import FitResult
 from .model_parser import infer_parameter_names
@@ -27,6 +29,7 @@ class _RunnerLike(Protocol):
         precision: int = 80,
         weights: list[mp.mpf] | None = None,
         data_sigmas: list[mp.mpf | None] | None = None,
+        scale_errors_by_reduced_chi2: bool = False,
     ) -> FitResult: ...
 
 
@@ -129,7 +132,13 @@ def compare_selected_fits(
     data_sigmas: Sequence[mp.mpf | None] | None = None,
     variable_data: Mapping[str, Sequence[mp.mpf]] | None = None,
     runner: _RunnerLike | None = None,
+    scale_errors_by_reduced_chi2: bool = False,
 ) -> FitComparisonResult:
+    """Fit each selected candidate with the same weights and error convention.
+
+    ``scale_errors_by_reduced_chi2`` applies to every candidate, so all rows share
+    one AIC/BIC convention (see ``fitting.statistics.compute_fit_statistics``).
+    """
     entries: list[FitComparisonEntry] = []
     rows: list[FitComparisonRow] = []
     x_series = [mp.mpf(value) for value in x_data]
@@ -153,11 +162,14 @@ def compare_selected_fits(
                 data_sigmas=sigma_list,
                 variable_data=variable_series,
                 runner=fit_runner,
+                scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
             )
         except ValueError as exc:
             if candidate.kind == "runner" and not catch_runner_value_errors:
                 raise
             error = str(exc)
+        except CoreJobCancelled:
+            raise
         except _EXPECTED_CANDIDATE_FAILURES as exc:
             error = str(exc)
         entry = FitComparisonEntry(
@@ -183,7 +195,11 @@ def _run_candidate(
     data_sigmas: list[mp.mpf | None] | None,
     variable_data: dict[str, Sequence[mp.mpf]],
     runner: _RunnerLike,
+    scale_errors_by_reduced_chi2: bool = False,
 ) -> FitResult:
+    # Only forward the option when it is enabled so injected runners written
+    # against the original signature keep working for the default convention.
+    scale_kwargs = {"scale_errors_by_reduced_chi2": True} if scale_errors_by_reduced_chi2 else {}
     if candidate.kind == "linear":
         if candidate.linear_definition is None:
             raise ValueError("Linear comparison candidate is missing a model definition.")
@@ -194,6 +210,7 @@ def _run_candidate(
             precision=precision,
             weights=weights,
             data_sigmas=data_sigmas,
+            **scale_kwargs,
         )
     if candidate.kind == "runner":
         if candidate.problem is None:
@@ -205,6 +222,7 @@ def _run_candidate(
             precision=precision,
             weights=weights,
             data_sigmas=data_sigmas,
+            **scale_kwargs,
         )
     raise ValueError(f"Unsupported comparison candidate kind: {candidate.kind}.")
 

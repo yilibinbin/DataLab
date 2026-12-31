@@ -162,6 +162,19 @@ def test_root_recipe_rejects_scan_config_until_workspace_persistence_exists() ->
         normalize_recipe(recipe)
 
 
+def test_root_recipe_rejects_monte_carlo_samples_above_core_limit() -> None:
+    from shared.precision import MAX_MC_SAMPLES
+
+    recipe = _recipe()
+    recipe["configuration"]["root_solving"]["uncertainty_options"] = {
+        "method": "monte_carlo",
+        "monte_carlo_samples": MAX_MC_SAMPLES + 1,
+    }
+
+    with pytest.raises(RecipeValidationError, match="must not exceed"):
+        normalize_recipe(recipe)
+
+
 def _apply_request(*, target_column: str) -> dict[str, Any]:
     return {
         "schema": "datalab.recipe.apply.v1",

@@ -29,8 +29,22 @@ def compute_fit_statistics(
     *,
     free_param_count: int,
     validate_weights: bool = False,
+    known_sigma: bool = False,
 ) -> FitStatistics:
-    """Compute shared weighted least-squares fit statistics."""
+    """Compute shared weighted least-squares fit statistics.
+
+    AIC/BIC (``k`` free parameters, ``n`` points) depend on the noise model:
+
+    - ``known_sigma=True`` with weights (weights are 1/σ² of known absolute
+      errors): AIC = χ² + 2k, BIC = χ² + k·ln n. The model-independent
+      constant Σ ln(2πσᵢ²) of the Gaussian log-likelihood is omitted.
+    - otherwise (unweighted, or weights treated as relative): the noise scale is
+      estimated from the residuals, AIC = n·ln(χ²/n) + 2k and
+      BIC = n·ln(χ²/n) + k·ln n.
+
+    Criteria from the two conventions are not comparable; every candidate in one
+    model comparison must be fitted with the same convention.
+    """
 
     row_count = len(targets)
     if row_count == 0:
@@ -80,6 +94,10 @@ def compute_fit_statistics(
         r2 = mp.mpf("1") if chi2 == 0 else mp.nan
     else:
         r2 = mp.mpf("1") - chi2 / sst
+    if known_sigma and weights:
+        aic = chi2 + 2 * free_param_count
+        bic = chi2 + free_param_count * mp.log(row_count)
+        return FitStatistics(chi2, reduced, r2, rmse, aic, bic, dof)
     eps = noise_floor()
     noise = chi2 / row_count if chi2 > eps else eps
     aic = 2 * free_param_count + row_count * mp.log(noise)

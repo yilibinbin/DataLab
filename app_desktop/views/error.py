@@ -144,6 +144,18 @@ def build_error_mode_view(owner: Any) -> QGroupBox:
         )
     )
     owner.error_units_inputs_editor.setProperty("datalab_schema_key", "error.units.inputs")
+    view_helpers.configure_help_button(
+        owner, owner.error_units_inputs_editor.help_button,
+        name_zh="帮助：输入单位", name_en="Help: input units",
+        description_zh="输入列的单位。符号使用公式中的列名或规范化后的变量名，例如 A 或 distance。",
+        description_en="Units for input columns. Symbols use formula column names or canonical variable names, such as A or distance.",
+    )
+    owner._register_text(
+        owner.error_units_inputs_editor,
+        "输入列的单位。符号使用公式中的列名或规范化后的变量名，例如 A 或 distance。",
+        "Units for input columns. Symbols use formula column names or canonical variable names, such as A or distance.",
+        "setToolTip",
+    )
     owner.error_units_constants_editor = ConstantsEditor(min_rows=2, checked=True, checkbox_text="")
     owner.error_units_constants_editor.setObjectName("error_units_constants_editor")
     owner.error_units_constants_editor.set_table_headers(owner._tr("符号", "Symbol"), owner._tr("单位", "Unit"))
@@ -154,6 +166,18 @@ def build_error_mode_view(owner: Any) -> QGroupBox:
         )
     )
     owner.error_units_constants_editor.setProperty("datalab_schema_key", "error.units.constants")
+    view_helpers.configure_help_button(
+        owner, owner.error_units_constants_editor.help_button,
+        name_zh="帮助：常数单位", name_en="Help: constant units",
+        description_zh="常数的单位。符号必须与左侧常数表中的常数名一致。",
+        description_en="Units for constants. Symbols must match names in the left constants table.",
+    )
+    owner._register_text(
+        owner.error_units_constants_editor,
+        "常数的单位。符号必须与左侧常数表中的常数名一致。",
+        "Units for constants. Symbols must match names in the left constants table.",
+        "setToolTip",
+    )
     output_row = QHBoxLayout()
     output_row.addWidget(QLabel(owner._tr("输出 result 单位：", "Output result unit:")))
     owner.error_units_output_edit = QLineEdit()

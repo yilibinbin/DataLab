@@ -31,14 +31,12 @@ LATEX_TIMEOUT = int(os.environ.get('DATALAB_LATEX_TIMEOUT', '30'))  # seconds
 LATEX_MAX_CPU_TIME = int(os.environ.get('DATALAB_LATEX_MAX_CPU', '60'))  # seconds
 LATEX_MAX_MEMORY = int(os.environ.get('DATALAB_LATEX_MAX_MEM', '512')) * 1024 * 1024  # bytes
 LATEX_MAX_FILE_SIZE = int(os.environ.get('DATALAB_LATEX_MAX_FILE', '50')) * 1024 * 1024  # bytes
-# NOTE:
-# RLIMIT_NPROC limits the total number of processes for the user.
-# A too-small value can break XeLaTeX/LuaLaTeX on desktop machines where the user
-# already has many running processes, leading to errors like:
-#   "! I can't write on file `fitting.pdf'."
-# Keep a conservative default that still prevents runaway forking but avoids
-# breaking normal GUI usage. Users can override via DATALAB_LATEX_MAX_PROC.
-LATEX_MAX_PROCESSES = int(os.environ.get('DATALAB_LATEX_MAX_PROC', '2048'))
+# RLIMIT_NPROC counts every process of the user, not just the LaTeX child, so a
+# fixed default broke XeLaTeX on busy desktops ("! I can't write on file
+# `document.pdf'."). It is therefore opt-in: set DATALAB_LATEX_MAX_PROC to enable it.
+# Shell escape is disabled separately, so TeX cannot spawn arbitrary programs.
+_max_proc_text = os.environ.get('DATALAB_LATEX_MAX_PROC', '').strip()
+LATEX_MAX_PROCESSES = int(_max_proc_text) if _max_proc_text else None
 
 
 # Patterns for the ``validate_latex_content`` shell-escape pre-filter. Compiled
@@ -83,7 +81,8 @@ def _preexec_limit_resources():
     _set_soft_limit(resource.RLIMIT_CPU, LATEX_MAX_CPU_TIME)
     _set_soft_limit(resource.RLIMIT_AS, LATEX_MAX_MEMORY)
     _set_soft_limit(resource.RLIMIT_FSIZE, LATEX_MAX_FILE_SIZE)
-    _set_soft_limit(resource.RLIMIT_NPROC, LATEX_MAX_PROCESSES)
+    if LATEX_MAX_PROCESSES is not None:
+        _set_soft_limit(resource.RLIMIT_NPROC, LATEX_MAX_PROCESSES)
 
 
 def compile_latex_safe(
@@ -134,7 +133,9 @@ def compile_latex_safe(
         return None
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        tex_path = Path(tmpdir) / f"{label}.tex"
+        # Keep the on-disk name constant. ``label`` is user-facing text and may
+        # contain spaces or path separators; it must never influence a path.
+        tex_path = Path(tmpdir) / "document.tex"
         tex_path.write_text(tex_text, encoding="utf-8")
 
         # Build command with security flags
@@ -155,6 +156,17 @@ def compile_latex_safe(
                 'timeout': LATEX_TIMEOUT,
                 'text': True,
             }
+            proc_env = os.environ.copy()
+            proc_env["openin_any"] = "p"
+            proc_env["openout_any"] = "p"
+            proc_env["shell_escape"] = "f"
+            # LuaTeX/luaotfload needs a writable font cache. Keep both cache
+            # roots inside the isolated working directory so paranoid kpathsea
+            # mode does not fall back to a user-global cache.
+            proc_env["TEXMFVAR"] = tmpdir
+            proc_env["TEXMFCONFIG"] = tmpdir
+            proc_env.pop("TEXMFOUTPUT", None)
+            proc_kwargs["env"] = proc_env
 
             # Add resource limits on POSIX systems
             if HAS_RESOURCE and hasattr(subprocess, 'Popen'):
@@ -215,17 +227,15 @@ def _extract_latex_error(log: str) -> str:
     if not log:
         return "Unknown error"
 
-    # Look for common error patterns
+    # Return only the first explicit TeX error line. Context lines may contain
+    # paths or other source text and are not suitable for a user-facing summary.
     lines = log.splitlines()
 
-    for i, line in enumerate(lines):
+    for line in lines:
         if line.startswith("!"):
-            # LaTeX error line, get next few lines for context
-            error_lines = [line] + lines[i+1:min(i+4, len(lines))]
-            return " ".join(error_lines)[:200]
+            return line[:200]
 
-    # Fallback: return last few lines
-    return " ".join(lines[-5:])[:200]
+    return "Unknown error"
 
 
 def validate_latex_content(tex_text: str) -> tuple[bool, list[str]]:

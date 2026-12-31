@@ -1,0 +1,182 @@
+{% if result %}
+{% if result.result.advanced %}
+  {% set workflow_display = namespace(label=result.result.workflow_mode) %}
+  {% for zh, en, value in stats_workflow_choices %}{% if value == result.result.workflow_mode %}{% set workflow_display.label = zh ~ ' / ' ~ en %}{% endif %}{% endfor %}
+{% endif %}
+<section class="results">
+  <div class="results-header">
+    <div>
+      <h2><span data-i18n="stats.resultsTitlePrefix">统计结果 · 模式：</span>{% if result.result.advanced %}<span data-dual-text="{{ workflow_display.label }}">{{ workflow_display.label.split(' / ')[0] }}</span>{% else %}{{ result.result.method_label }}{% endif %}</h2>
+      <p class="muted">
+        mp.dps: {% if result.mp_precision %}{{ result.mp_precision }}{% else %}<span data-i18n="label.default">默认</span>{% endif %}
+        · <span data-i18n="label.rows">行数</span>: {{ result.rows|length }}
+      </p>
+    </div>
+    <div class="controls-inline">
+      <label class="checkbox inline">
+        <input type="checkbox" id="stats-fmt-sci" value="1">
+        <span data-i18n="checkbox.useScientific">使用科学计数法显示结果</span>
+      </label>
+      <label class="field-label inline" for="stats-fmt-digits" data-i18n="extrap.formatDecimalPlacesLabel">小数位数</label>
+      <input id="stats-fmt-digits" type="number" min="0" max="50" value="10" style="width:90px;">
+    </div>
+    {% if warnings %}
+      <div class="pill warn"><span data-i18n="extrap.warningCount">提示</span> {{ warnings|length }}</div>
+    {% endif %}
+  </div>
+
+  {% if warnings %}
+    <ul class="warning-list">
+      {% for w in warnings %}
+        <li data-dual-text="{{ w }}">{{ w }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  {% if result.result.advanced %}
+  <div class="card"><div class="card-header"><div class="label" data-i18n="stats.coreMetrics">核心统计量</div></div>
+    <div class="table-wrap"><table id="stats-advanced-results">
+      <thead><tr>{% for column in result.result.table_headers %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for row in result.result.table_rows %}<tr>{% for column in result.result.table_headers %}<td{% if column in ('value', 'uncertainty', 'count') %} class="fmt-number" data-raw="{{ row.get(column, '') }}"{% endif %}>{{ row.get(column, '') }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table></div>
+    {% if result.csv_data %}<div style="margin-top:1rem"><a class="download" href="#" id="stats-result-csv-btn" data-i18n="stats.exportResult">导出统计结果 CSV</a><a class="download muted" href="#" id="stats-result-csv-displayed-btn" data-i18n="btn.downloadCSVDisplayed">按显示格式导出</a>{% if result.raw_csv_data %}<a class="download muted" href="#" id="stats-raw-csv-btn" data-i18n="stats.exportRaw">导出原始数据 CSV</a>{% endif %}</div>{% endif %}
+  </div>
+  {% if result.result.diagnostics %}<div class="card"><div class="label" data-i18n="stats.diagnosticsLabel">诊断信息</div><ul>{% for row in result.result.diagnostics %}<li>{{ row.source or '' }} {{ row.value or row.message or row.key }}</li>{% endfor %}</ul></div>{% endif %}
+  {% else %}
+  <div class="grid">
+    <div class="card">
+      <div class="card-header"><div class="label" data-i18n="stats.coreMetrics">核心统计量</div></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="stats.metricName">指标</th>
+              <th data-i18n="stats.metricValue">值</th>
+              <th data-i18n="stats.metricUncertainty">不确定度/备注</th>
+              <th data-i18n="label.latex">LaTeX</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td data-i18n="stats.metricMode">模式</td><td>{{ result.result.method_label }}</td><td></td><td></td></tr>
+            <tr><td data-i18n="stats.metricCount">数据点数</td><td class="fmt-number" data-raw="{{ result.rows|length }}">{{ result.rows|length }}</td><td></td><td></td></tr>
+            <tr><td data-i18n="stats.metricMean">均值</td><td class="fmt-number" data-raw="{{ result.result.mean }}">{{ result.result.mean }}</td><td class="fmt-number" data-raw="{{ result.result.std_mean }}">{{ result.result.std_mean }}</td><td class="strong">{{ result.result.mean_latex }}</td></tr>
+            {% if result.result.trimmed_mean is defined and result.result.trimmed_mean|string|lower != 'nan' %}
+              <tr><td data-i18n="stats.metricTrimmedMean">修剪均值</td><td class="fmt-number" data-raw="{{ result.result.trimmed_mean }}">{{ result.result.trimmed_mean }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.mean_ci_lower is defined %}
+              <tr><td data-i18n="stats.metricMeanCiLower">均值 95% CI 下限</td><td class="fmt-number" data-raw="{{ result.result.mean_ci_lower }}">{{ result.result.mean_ci_lower }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.mean_ci_upper is defined %}
+              <tr><td data-i18n="stats.metricMeanCiUpper">均值 95% CI 上限</td><td class="fmt-number" data-raw="{{ result.result.mean_ci_upper }}">{{ result.result.mean_ci_upper }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.mean_ci_margin is defined %}
+              <tr><td data-i18n="stats.metricMeanCiMargin">均值 95% CI 半宽</td><td class="fmt-number" data-raw="{{ result.result.mean_ci_margin }}">{{ result.result.mean_ci_margin }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.mean_sample_se_for_ci is defined %}
+              <tr><td data-i18n="stats.metricMeanSampleSeForCi">CI 样本标准误差</td><td class="fmt-number" data-raw="{{ result.result.mean_sample_se_for_ci }}">{{ result.result.mean_sample_se_for_ci }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.weighted_se_known_sigma is defined %}
+              <tr><td data-i18n="stats.metricWeightedSeKnownSigma">已知 σ 加权 CI 标准误差</td><td class="fmt-number" data-raw="{{ result.result.weighted_se_known_sigma }}">{{ result.result.weighted_se_known_sigma }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.mean_ci_dof is defined %}
+              <tr><td data-i18n="stats.metricMeanCiDof">CI 自由度</td><td class="fmt-number" data-raw="{{ result.result.mean_ci_dof }}">{{ result.result.mean_ci_dof }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.mean_ci_critical_value is defined %}
+              <tr><td data-i18n="stats.metricMeanCiCritical">CI 临界值</td><td class="fmt-number" data-raw="{{ result.result.mean_ci_critical_value }}">{{ result.result.mean_ci_critical_value }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.mean_ci_method_label %}
+              <tr><td data-i18n="stats.metricMeanCiMethod">CI 方法</td><td>{{ result.result.mean_ci_method_label }}</td><td></td><td></td></tr>
+            {% endif %}
+            <tr><td data-i18n="stats.metricStd">标准差</td><td class="fmt-number" data-raw="{{ result.result.std }}">{{ result.result.std }}</td><td></td><td></td></tr>
+            {% if result.result.variance is defined and result.result.variance|string|lower != 'nan' %}
+              <tr><td data-i18n="stats.metricVariance">方差</td><td class="fmt-number" data-raw="{{ result.result.variance }}">{{ result.result.variance }}</td><td></td><td></td></tr>
+            {% endif %}
+            <tr><td data-i18n="stats.metricMin">最小值</td><td class="fmt-number" data-raw="{{ result.result.v_min }}">{{ result.result.v_min }}</td><td></td><td></td></tr>
+            <tr><td data-i18n="stats.metricMax">最大值</td><td class="fmt-number" data-raw="{{ result.result.v_max }}">{{ result.result.v_max }}</td><td></td><td></td></tr>
+            {% if result.result.median is defined and result.result.median|string|lower != 'nan' %}
+              <tr><td data-i18n="stats.metricMedian">中位数</td><td class="fmt-number" data-raw="{{ result.result.median }}">{{ result.result.median }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.q1 is defined and result.result.q1|string|lower != 'nan' %}
+              <tr><td data-i18n="stats.metricQ1">第一四分位数 Q1</td><td class="fmt-number" data-raw="{{ result.result.q1 }}">{{ result.result.q1 }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.q3 is defined and result.result.q3|string|lower != 'nan' %}
+              <tr><td data-i18n="stats.metricQ3">第三四分位数 Q3</td><td class="fmt-number" data-raw="{{ result.result.q3 }}">{{ result.result.q3 }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.iqr is defined and result.result.iqr|string|lower != 'nan' %}
+              <tr><td data-i18n="stats.metricIqr">四分位距 IQR</td><td class="fmt-number" data-raw="{{ result.result.iqr }}">{{ result.result.iqr }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.mad is defined and result.result.mad|string|lower != 'nan' %}
+              <tr><td data-i18n="stats.metricMad">中位数绝对偏差 MAD</td><td class="fmt-number" data-raw="{{ result.result.mad }}">{{ result.result.mad }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.skewness is defined and result.result.skewness|string|lower != 'nan' %}
+              <tr><td data-i18n="stats.metricSkewness">偏度</td><td class="fmt-number" data-raw="{{ result.result.skewness }}">{{ result.result.skewness }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.excess_kurtosis is defined and result.result.excess_kurtosis|string|lower != 'nan' %}
+              <tr><td data-i18n="stats.metricExcessKurtosis">超额峰度</td><td class="fmt-number" data-raw="{{ result.result.excess_kurtosis }}">{{ result.result.excess_kurtosis }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.effective_n %}
+              <tr><td data-i18n="stats.metricEffectiveN">有效点数 n_eff</td><td class="fmt-number" data-raw="{{ result.result.effective_n }}">{{ result.result.effective_n }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.weighted_chi_square is defined %}
+              <tr><td data-i18n="stats.metricWeightedChiSquare">加权均值 χ²</td><td class="fmt-number" data-raw="{{ result.result.weighted_chi_square }}">{{ result.result.weighted_chi_square }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.weighted_consistency_dof is defined %}
+              <tr><td data-i18n="stats.metricWeightedConsistencyDof">加权一致性自由度</td><td class="fmt-number" data-raw="{{ result.result.weighted_consistency_dof }}">{{ result.result.weighted_consistency_dof }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.weighted_reduced_chi_square is defined %}
+              <tr><td data-i18n="stats.metricWeightedReducedChiSquare">加权约化 χ²</td><td class="fmt-number" data-raw="{{ result.result.weighted_reduced_chi_square }}">{{ result.result.weighted_reduced_chi_square }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.birge_ratio is defined %}
+              <tr><td data-i18n="stats.metricBirgeRatio">Birge 比率</td><td class="fmt-number" data-raw="{{ result.result.birge_ratio }}">{{ result.result.birge_ratio }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.zero_sigma_anchor %}
+              <tr><td data-i18n="stats.metricZeroSigmaAnchor">零 σ 锚定</td><td>{{ result.result.zero_sigma_anchor }}</td><td></td><td></td></tr>
+            {% endif %}
+            {% if result.result.dropped %}
+              <tr><td data-i18n="stats.metricDropped">忽略的数据点</td><td class="fmt-number" data-raw="{{ result.result.dropped }}">{{ result.result.dropped }}</td><td></td><td></td></tr>
+            {% endif %}
+          </tbody>
+        </table>
+        {% if result.csv_data %}
+          <div style="margin-top: 1rem;">
+            <a class="download" href="#" id="stats-result-csv-btn" data-i18n="stats.exportResult">导出统计结果 CSV</a>
+            <a class="download muted" href="#" id="stats-result-csv-displayed-btn" data-i18n="btn.downloadCSVDisplayed">按显示格式导出</a>
+            {% if result.raw_csv_data %}
+              <a class="download muted" href="#" id="stats-raw-csv-btn" style="margin-left: 0.75rem;" data-i18n="stats.exportRaw">导出原始数据 CSV</a>
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% endif %}
+  {% if result.plot_b64_list %}
+  <div class="grid">
+    {% for plot_b64 in result.plot_b64_list %}
+    <div class="card">
+      <div class="card-header"><div class="label" data-i18n="stats.plotLabel">统计图表</div></div>
+      <img src="data:image/png;base64,{{ plot_b64 }}" data-i18n-alt="stats.plotAlt" alt="统计图表" style="width: 100%; max-width: 600px; height: auto;">
+    </div>
+    {% endfor %}
+  </div>
+  {% elif result.plot_b64 %}
+  <div class="card">
+    <div class="card-header"><div class="label" data-i18n="stats.plotLabel">统计图表</div></div>
+    <img src="data:image/png;base64,{{ result.plot_b64 }}" data-i18n-alt="stats.plotAlt" alt="统计图表" style="width: 100%; max-width: 600px; height: auto;">
+  </div>
+  {% endif %}
+
+  <div class="latex-block">
+    <div class="label" data-i18n="label.latexTable">LaTeX 表格</div>
+    <div class="md-output"><pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" onclick="window.DataLabFeedback && window.DataLabFeedback.copyCode(this)">复制</button><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
+    {% if result.pdf_b64 %}
+      <a class="download" href="data:application/pdf;base64,{{ result.pdf_b64 }}" download="statistics.pdf" data-i18n="btn.downloadPDF">下载 PDF</a>
+      <div class="pdf-view" data-pdf="{{ result.pdf_b64 }}">
+        <iframe class="pdf-frame" title="PDF 预览" data-i18n-title="label.pdfPreviewTitle" width="100%" height="500" frameborder="0"></iframe>
+        <div class="pdf-fallback" data-i18n="label.pdfFallback">若未显示，请下载 PDF 查看。</div>
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}

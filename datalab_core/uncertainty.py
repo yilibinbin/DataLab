@@ -16,8 +16,10 @@ from .numeric_payload import (
 from .results import AnalysisRow, ResultEnvelope, ResultKind, ResultStatus, analysis_rows_to_json
 from .session import check_cancelled
 from .table_payload import normalize_headers, normalize_segments
+from shared.compute_budget import ComputeBudgetError
+from shared.bilingual import _dual_msg
 from shared.error_propagation_engine import _apply_aliases, _normalize_header_to_symbol, apply_formula_to_data
-from shared.precision import precision_guard
+from shared.precision import MAX_MPMATH_DPS, MAX_MC_SAMPLES, precision_guard
 from shared.unit_annotations import ACTIVE_UNIT_MODES, UnitAnnotationError, normalize_unit_annotations
 from shared.unit_expression_validation import UnitExpressionError, validate_expression_units
 from shared.uncertainty import UncertainValue
@@ -128,7 +130,7 @@ def run_uncertainty(request: ComputeJobRequest) -> ResultEnvelope:
         if request.options.precision_digits is None
         else request.options.precision_digits
     )
-    with precision_guard(precision_digits) as precision_used:
+    with precision_guard(precision_digits, clamp_max=MAX_MPMATH_DPS) as precision_used:
         check_cancelled()
         headers = _required_string_sequence(request.inputs.get("headers"), field_name="headers")
         values = _required_matrix(request.inputs.get("values"), field_name="values", headers=headers)
@@ -1059,6 +1061,11 @@ def normalize_uncertainty_propagation_config(
         normalized_samples = DEFAULT_MONTE_CARLO_SAMPLE_COUNT
     if normalized_samples is not None and normalized_samples < 100:
         raise ValueError("propagation.mc_samples must be at least 100 when Monte Carlo propagation is used.")
+    if normalized_samples is not None and normalized_samples > MAX_MC_SAMPLES:
+        raise ComputeBudgetError(_dual_msg(
+            f"Monte Carlo 样本数不能超过 {MAX_MC_SAMPLES}（实际 {normalized_samples}）。",
+            f"Monte Carlo sample count must not exceed {MAX_MC_SAMPLES} (got {normalized_samples}).",
+        ))
     return {
         "method": "monte_carlo",
         "order": normalized_order,
@@ -2319,12 +2326,22 @@ def _normalize_constants(constants: Mapping[str, Any], *, digit_hint: int) -> di
     if not isinstance(constants, Mapping):
         raise TypeError("constants must be a mapping.")
     normalized: dict[str, dict[str, str]] = {}
+    raw_names_by_normalized: dict[str, str] = {}
     for raw_name, raw_value in constants.items():
         if not isinstance(raw_name, str):
             raise TypeError("constant names must be strings.")
         name = raw_name.strip()
         if not name:
             raise ValueError("constant names must not be empty.")
+        previous_raw_name = raw_names_by_normalized.get(name)
+        if previous_raw_name is not None:
+            raise ValueError(
+                _dual_msg(
+                    f"常数名称冲突：{previous_raw_name!r} 与 {raw_name!r} 都规范化为 {name!r}。",
+                    f"Constant name conflict: {previous_raw_name!r} and {raw_name!r} both normalize to {name!r}.",
+                )
+            )
+        raw_names_by_normalized[name] = raw_name
         value, uncertainty = _split_constant_value(raw_value)
         normalized[name] = {
             "value": numeric_to_payload_string(

@@ -50,6 +50,11 @@ from fitting.diagnostic_formatting import (
     fitting_diagnostic_view,
 )
 from fitting.hp_fitter import FitResult
+from shared.fitting_uncertainty import (
+    ERROR_SCALING_NOTE_EN,
+    ERROR_SCALING_NOTE_ZH,
+    errors_scaled_by_reduced_chi2,
+)
 from shared.unit_annotations import unit_annotation_text, unit_annotations_for_labels
 
 from . import fitting_latex_writer as _fit_latex_writer
@@ -311,6 +316,21 @@ class WindowFittingFormattersMixin:
                 self._tr(
                     "**说明**: 使用测量不确定度加权拟合。",
                     "**Note**: Weighted by measurement uncertainty.",
+                )
+            )
+        if errors_scaled_by_reduced_chi2(fit_result.details):
+            lines.append(
+                self._tr(
+                    f"**说明**: {ERROR_SCALING_NOTE_ZH}。",
+                    f"**Note**: {ERROR_SCALING_NOTE_EN}.",
+                )
+            )
+        mcmc = fit_result.details.get("mcmc_refinement")
+        if isinstance(mcmc, Mapping) and mcmc.get("seed") is not None:
+            lines.append(
+                self._tr(
+                    f"**说明**: MCMC 随机种子 = {mcmc['seed']}。",
+                    f"**Note**: MCMC seed = {mcmc['seed']}.",
                 )
             )
         note = fit_result.details.get("uncertainty_note")

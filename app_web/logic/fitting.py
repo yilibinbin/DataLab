@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app_web.progress import report_stage
+
 import json
 import logging
 from collections.abc import Mapping, Sequence
@@ -44,6 +46,7 @@ from shared.formula_export import inline_formula_summary_or_none
 
 from .common import (
     _core_failure_message,
+    _input_error_with_context,
     _encode_b64,
     _format_number,
     _format_with_precision,
@@ -53,8 +56,13 @@ from .common import (
     _merged_core_warnings,
     _norm_token,
     _parse_int,
+    parse_web_precision,
 )
-from shared.fitting_uncertainty import fit_uncertainty_policy
+from shared.fitting_uncertainty import (
+    ERROR_SCALING_NOTE_LATEX,
+    errors_scaled_by_reduced_chi2,
+    fit_uncertainty_policy,
+)
 from shared.uncertainty import parse_uncertainty_format
 from datalab_latex.latex_tables_fitting import build_fitting_comparison_latex_block
 
@@ -113,23 +121,18 @@ def _parse_fit_data(text: str):
     def _parse_value(token: str, line_num: int) -> tuple[mp.mpf, mp.mpf | None]:
         """Parse a single value token, extracting value and optional uncertainty."""
         token = _norm_token(token)
-        if "(" in token and ")" in token:
-            try:
+        try:
+            if "(" in token and ")" in token:
                 uv = parse_uncertainty_format(token, lang="zh")
                 val = mp.mpf(uv.value)
                 sig = mp.mpf(uv.uncertainty) if uv.uncertainty > 0 else None
                 return val, sig
-            except Exception:
-                # If parentheses format fails, try plain number
-                pass
-        try:
             return mp.mpf(token), None
-        except Exception as exc:
-            raise ValueError(
-                _dual_msg(
-                    f"第 {line_num} 行无法解析数值: {token} ({exc})",
-                    f"Could not parse numeric value on line {line_num}: {token} ({exc})",
-                )
+        except ValueError as exc:
+            raise _input_error_with_context(
+                exc,
+                f"第 {line_num} 行无法解析数值: {token}",
+                f"Could not parse numeric value on line {line_num}: {token}",
             ) from exc
 
     rows: list[tuple[mp.mpf, ...]] = []
@@ -384,6 +387,7 @@ def _generate_fitting_latex(
     model_expression: object | None = None,
     diagnostic_entries: list[tuple[str, str]] | None = None,
     diagnostic_warnings: list[str] | None = None,
+    errors_scaled: bool = False,
 ) -> str:
     """
     Generate LaTeX document for fitting results.
@@ -395,6 +399,7 @@ def _generate_fitting_latex(
         use_dcolumn: Whether to use dcolumn package for alignment
         caption: Optional table caption
         latex_precision: Precision for LaTeX formatting
+        errors_scaled: Parameter errors were rescaled by sqrt(chi^2_red); noted in the output
 
     Returns:
         LaTeX document as string
@@ -486,7 +491,9 @@ def _generate_fitting_latex(
         ).rstrip("\n")
     )
 
-    _table_caption = caption if caption else f"Fitting Results: {latex_escape(best_label)}"
+    _table_caption = caption if caption else ""
+    def _table_title(suffix: str) -> str:
+        return f"{_table_caption} — {suffix}" if _table_caption else suffix
 
     lines.extend(
         [
@@ -503,6 +510,9 @@ def _generate_fitting_latex(
     if formula_summary is not None:
         lines.append("")
         lines.append(f"Formula: {formula_summary}")
+    if errors_scaled:
+        lines.append("")
+        lines.append(ERROR_SCALING_NOTE_LATEX)
     lines.append("")
 
     # Parameters table
@@ -540,7 +550,7 @@ def _generate_fitting_latex(
             [
                 "\\begin{table}[!ht]",
                 "\\centering",
-                "\\caption{Fitted Parameters}",
+                f"\\caption{{{latex_escape(_table_title('Fitted Parameters'))}}}",
                 f"\\begin{{tabular}}{{{col_spec}}}",
                 "\\toprule",
                 "Parameter & \\multicolumn{1}{c}{value} \\\\",
@@ -601,7 +611,7 @@ def _generate_fitting_latex(
             [
                 "\\begin{table}[!ht]",
                 "\\centering",
-                "\\caption{Goodness of Fit Metrics}",
+                f"\\caption{{{latex_escape(_table_title('Goodness of Fit Metrics'))}}}",
                 f"\\begin{{tabular}}{{{col_spec}}}",
                 "\\toprule",
                 "Metric & \\multicolumn{1}{c}{Value} \\\\",
@@ -634,7 +644,7 @@ def _generate_fitting_latex(
                 "",
                 "\\begin{table}[!ht]",
                 "\\centering",
-                "\\caption{Fitting Diagnostics}",
+                f"\\caption{{{latex_escape(_table_title('Fitting Diagnostics'))}}}",
                 f"\\begin{{tabular}}{{{col_spec}}}",
                 "\\toprule",
                 "Diagnostic & \\multicolumn{1}{c}{Value} \\\\",
@@ -660,22 +670,29 @@ def _generate_fitting_latex(
 
 def _parse_comparison_candidates(raw_candidates: object) -> list[dict[str, Any]]:
     if raw_candidates is None or not str(raw_candidates).strip():
-        raise ValueError("comparison candidates must be provided.")
+        raise ValueError(_dual_msg("必须提供比较候选模型配置。", "comparison candidates must be provided."))
     try:
         decoded = json.loads(str(raw_candidates))
-    except Exception as exc:
-        raise ValueError(f"comparison candidates must be valid JSON: {exc}") from exc
+    except ValueError as exc:
+        raise _input_error_with_context(
+            exc, "比较候选模型配置必须为有效 JSON", "comparison candidates must be valid JSON",
+        ) from exc
 
     candidates = decoded.get("candidates") if isinstance(decoded, Mapping) else decoded
     if isinstance(candidates, (str, bytes, bytearray, memoryview)) or not isinstance(candidates, Sequence):
-        raise ValueError("comparison candidates must be a JSON list or an object with a candidates list.")
+        raise ValueError(_dual_msg(
+            "比较候选模型配置必须是 JSON 列表，或包含 candidates 列表的对象。",
+            "comparison candidates must be a JSON list or an object with a candidates list.",
+        ))
     normalized: list[dict[str, Any]] = []
     for index, candidate in enumerate(candidates, start=1):
         if not isinstance(candidate, Mapping):
-            raise ValueError(f"comparison candidates[{index}] must be an object.")
+            raise ValueError(_dual_msg(
+                f"比较候选模型 candidates[{index}] 必须是对象。", f"comparison candidates[{index}] must be an object."
+            ))
         normalized.append({str(key): value for key, value in candidate.items()})
     if not normalized:
-        raise ValueError("comparison candidates must contain at least one candidate.")
+        raise ValueError(_dual_msg("比较候选模型配置至少需要一个候选。", "comparison candidates must contain at least one candidate."))
     return normalized
 
 
@@ -736,7 +753,7 @@ def _generate_fitting_comparison_latex(
 
 @mpmath_synchronized
 def _run_fit(data_text: str, form) -> FitResultBundle:
-    mp_precision = _parse_int(form.get("fit_mp_precision")) or 80
+    mp_precision = parse_web_precision(form.get("fit_mp_precision"), default=80)
     log_scale = (form.get("fit_log_scale") or "").strip().lower()
     fit_mode = _normalize_fit_mode(form.get("fit_mode"))
     custom_expr = (form.get("fit_custom_expr") or "").strip()
@@ -747,6 +764,7 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
     pade_m = _parse_int(form.get("fit_pade_m")) or 1
     pade_n = _parse_int(form.get("fit_pade_n")) or 1
     use_weights = _is_checked(form, "fit_weighted", False)
+    scale_errors_by_reduced_chi2 = _is_checked(form, "fit_scale_errors", False)
     refine_with_mcmc = _is_checked(form, "fit_mcmc_refine", False)
     target_column = (form.get("fit_target_column") or "").strip()
     x_column = (form.get("fit_x_column") or "").strip()
@@ -836,6 +854,7 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
                 precision_digits=mp_precision,
                 uncertainty_digits=result_digits,
                 request_id="web-fitting-comparison",
+                scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
             )
             core_result = run_fitting_comparison(request)
         if core_result.status is not ResultStatus.SUCCEEDED:
@@ -851,6 +870,7 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
             raise ValueError("fitting comparison output could not be rendered.")
         summary_text, csv_rows, csv_headers = outputs
         comparison_rows = build_comparison_table_rows_from_payload(core_result.payload)
+        report_stage("latex")
         latex_text = _generate_fitting_comparison_latex(
             comparison_rows,
             use_dcolumn=use_dcolumn,
@@ -860,6 +880,7 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
         comparison_warnings = _merged_core_warnings(core_result.payload, core_result.warnings)
         pdf_b64 = None
         if compile_pdf:
+            report_stage("pdf")
             validated_engine = validate_latex_engine(latex_engine)
             pdf_bytes = compile_latex_safe(latex_text, validated_engine, comparison_warnings, "fitting")
             if pdf_bytes:
@@ -1026,12 +1047,9 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
                         normalized_cfg[str(name)] = {"initial": conf}
                 parameter_config = normalized_cfg
                 parameter_names = list(normalized_cfg.keys())
-            except Exception as exc:
-                raise ValueError(
-                    _dual_msg(
-                        f"自定义模型解析失败: {exc}",
-                        f"Failed to parse custom model: {exc}",
-                    )
+            except ValueError as exc:
+                raise _input_error_with_context(
+                    exc, "自定义模型参数配置 JSON 解析失败", "Failed to parse custom model parameter config JSON",
                 ) from exc
             model_expr = custom_expr
             variable_map = dict(var_mapping) if var_mapping else {"x": x_column}
@@ -1059,6 +1077,7 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
             pade_n=pade_n,
             weighted=use_weights,
             refine_with_mcmc=refine_with_mcmc,
+            scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
             label=best_label,
             weights=fit_weights,
             precision_digits=mp_precision,
@@ -1076,53 +1095,59 @@ def _run_fit(data_text: str, form) -> FitResultBundle:
         metrics = _collect_metrics(fit_res)
         diagnostic_correlations, diagnostic_residuals = _collect_diagnostic_display(fit_res)
         summary_text = summarize_fit_result(fit_res)
-        plot_b64 = _render_plot(fit_res)
+        if generate_plots:
+            report_stage("plots")
+    plot_b64 = _render_plot(fit_res)
 
-    csv_data = None
-    if fit_res:
-        fit_rows = _format_fit_rows(fit_res, expression_for_csv, mp_precision)
-        if fit_rows:
-            csv_headers = ["batch", "section", "name", "value", "uncertainty", "stat_error", "sys_error", "note"]
-            csv_data = _generate_csv_from_rows(fit_rows, headers=csv_headers)
+    with _precision_guard(mp_precision):
+        csv_data = None
+        if fit_res:
+            fit_rows = _format_fit_rows(fit_res, expression_for_csv, mp_precision)
+            if fit_rows:
+                csv_headers = ["batch", "section", "name", "value", "uncertainty", "stat_error", "sys_error", "note"]
+                csv_data = _generate_csv_from_rows(fit_rows, headers=csv_headers)
 
-    diagnostic_latex_entries: list[tuple[str, str]] = []
-    diagnostic_latex_warnings: list[str] = []
-    if fit_res:
-        from statistics_utils import latex_escape
+        diagnostic_latex_entries: list[tuple[str, str]] = []
+        diagnostic_latex_warnings: list[str] = []
+        if fit_res:
+            from statistics_utils import latex_escape
 
-        def _format_latex_diagnostic_value(value: object) -> str:
-            return format_value_for_latex_file(
-                mp.mpf(value),
-                None,
-                use_dcolumn=use_dcolumn,
-                latex_input_decimals=latex_precision or 10,
-                is_input=True,
-                latex_group_size=max(0, int(latex_group_size)),
-                uncertainty_digits=result_digits,
+            def _format_latex_diagnostic_value(value: object) -> str:
+                return format_value_for_latex_file(
+                    mp.mpf(value),
+                    None,
+                    use_dcolumn=use_dcolumn,
+                    latex_input_decimals=latex_precision or 10,
+                    is_input=True,
+                    latex_group_size=max(0, int(latex_group_size)),
+                    uncertainty_digits=result_digits,
+                )
+
+            diagnostic_latex_entries, diagnostic_latex_warnings = build_fitting_diagnostic_latex_entries(
+                fit_res,
+                format_value=_format_latex_diagnostic_value,
+                escape_text=latex_escape,
             )
 
-        diagnostic_latex_entries, diagnostic_latex_warnings = build_fitting_diagnostic_latex_entries(
-            fit_res,
-            format_value=_format_latex_diagnostic_value,
-            escape_text=latex_escape,
+        report_stage("latex")
+        latex_text = _generate_fitting_latex(
+            best_label=best_label,
+            params=params,
+            metrics=metrics,
+            use_dcolumn=use_dcolumn,
+            caption=caption,
+            latex_precision=latex_precision or 10,
+            latex_group_size=latex_group_size,
+            uncertainty_digits=result_digits,
+            model_expression=expression_for_latex,
+            diagnostic_entries=diagnostic_latex_entries,
+            diagnostic_warnings=diagnostic_latex_warnings,
+            errors_scaled=bool(fit_res is not None and errors_scaled_by_reduced_chi2(fit_res.details)),
         )
-
-    latex_text = _generate_fitting_latex(
-        best_label=best_label,
-        params=params,
-        metrics=metrics,
-        use_dcolumn=use_dcolumn,
-        caption=caption,
-        latex_precision=latex_precision or 10,
-        latex_group_size=latex_group_size,
-        uncertainty_digits=result_digits,
-        model_expression=expression_for_latex,
-        diagnostic_entries=diagnostic_latex_entries,
-        diagnostic_warnings=diagnostic_latex_warnings,
-    )
 
     pdf_b64 = None
     if compile_pdf:
+        report_stage("pdf")
         validated_engine = validate_latex_engine(latex_engine)
         pdf_bytes = compile_latex_safe(latex_text, validated_engine, warnings, "fitting")
         if pdf_bytes:

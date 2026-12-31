@@ -50,11 +50,9 @@ def test_compile_rejects_lowercase_functions_like_safe_eval():
 
 
 def test_compiled_evaluator_still_blocks_attribute_access():
-    # Security boundary is unchanged: attribute-access gadgets are rejected at
-    # evaluation, exactly as safe_eval rejects them.
-    fn = compile_expression("a.__class__")
-    with pytest.raises(ValueError):
-        fn({"a": mp.mpf("1")})
+    # The shared parse entry now rejects unsupported syntax before evaluation.
+    with pytest.raises(ValueError, match=" / "):
+        compile_expression("a.__class__")
 
 
 def test_compile_reports_parse_errors():

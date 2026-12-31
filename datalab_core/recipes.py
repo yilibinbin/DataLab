@@ -8,6 +8,9 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from .jobs import JobMode
+from shared.precision import MAX_MC_SAMPLES
+from shared.compute_budget import ComputeBudgetError
+from shared.bilingual import _dual_msg
 
 RECIPE_SCHEMA = "datalab.recipe.v1"
 RECIPE_SCHEMA_VERSION = 1
@@ -76,6 +79,8 @@ _FITTING_CONFIG_KEYS = {
     "variables",
     "target_column",
     "weighted",
+    "scale_errors_by_reduced_chi2",
+    "mcmc_seed",
     "constraints_enabled",
     "parameter_rows",
 }
@@ -86,6 +91,10 @@ _FITTING_PARAMETER_KEYS = {"name", "initial", "fixed", "min", "max"}
 
 class RecipeValidationError(ValueError):
     """Raised when a declarative recipe or apply request is malformed."""
+
+
+class RecipeComputeBudgetError(RecipeValidationError, ComputeBudgetError):
+    """A recipe requests resources above the core budget."""
 
 
 @dataclass(frozen=True)
@@ -685,6 +694,8 @@ def _build_fitting_request_from_patch(
         parameter_config=parameter_config,
         parameter_names=tuple(parameter_config),
         weighted=bool(fitting_config.get("weighted", False)),
+        scale_errors_by_reduced_chi2=bool(fitting_config.get("scale_errors_by_reduced_chi2", False)),
+        mcmc_seed=fitting_config.get("mcmc_seed"),
         precision_digits=precision_digits,
         uncertainty_digits=uncertainty_digits,
         request_id=f"recipe-{normalized_recipe_id(recipe)}",
@@ -830,7 +841,7 @@ def _resolved_fitting_config(recipe: Mapping[str, Any], apply_request: Mapping[s
         apply_request,
         field_name="configuration.fitting.target_column",
     )
-    return {
+    result = {
         "model": str(fitting["model"]),
         "expression": str(fitting["expression"]),
         "target_column": target_column,
@@ -850,6 +861,11 @@ def _resolved_fitting_config(recipe: Mapping[str, Any], apply_request: Mapping[s
         },
         "implicit": {},
     }
+    if bool(fitting.get("scale_errors_by_reduced_chi2", False)):
+        result["scale_errors_by_reduced_chi2"] = True
+    if fitting.get("mcmc_seed") is not None:
+        result["mcmc_seed"] = fitting["mcmc_seed"]
+    return result
 
 
 def _require_apply_bindings_for_required_roles(recipe: Mapping[str, Any], apply_request: Mapping[str, Any]) -> None:
@@ -1364,6 +1380,11 @@ def _normalize_error_configuration(
     )
     if mc_samples < 100:
         raise RecipeValidationError("configuration.error.mc_samples must be at least 100")
+    if mc_samples > MAX_MC_SAMPLES:
+        raise RecipeComputeBudgetError(_dual_msg(
+            f"configuration.error.mc_samples 不能超过 {MAX_MC_SAMPLES}（实际 {mc_samples}）。",
+            f"configuration.error.mc_samples must not exceed {MAX_MC_SAMPLES} (got {mc_samples}).",
+        ))
     mc_seed = (
         _optional_int(value.get("mc_seed"), default=0, field_name="configuration.error.mc_seed")
         if value.get("mc_seed") is not None
@@ -1523,6 +1544,13 @@ def _normalize_root_uncertainty_options(value: Any) -> dict[str, object]:
         raise RecipeValidationError(
             "configuration.root_solving.uncertainty_options.monte_carlo_samples must be at least 100"
         )
+    if monte_carlo_samples > MAX_MC_SAMPLES:
+        raise RecipeComputeBudgetError(_dual_msg(
+            f"configuration.root_solving.uncertainty_options.monte_carlo_samples "
+            f"不能超过 {MAX_MC_SAMPLES}（实际 {monte_carlo_samples}）。",
+            f"configuration.root_solving.uncertainty_options.monte_carlo_samples "
+            f"must not exceed {MAX_MC_SAMPLES} (got {monte_carlo_samples}).",
+        ))
     monte_carlo_seed = _optional_root_numeric_text(
         value.get("monte_carlo_seed"),
         field_name="configuration.root_solving.uncertainty_options.monte_carlo_seed",
@@ -1564,6 +1592,8 @@ def _normalize_fitting_configuration(
     )
     _validate_placeholder_binding(target_namespace, target_role, route=route, declared_roles=declared_roles)
     weighted = _optional_bool(value.get("weighted"), default=False, field_name="configuration.fitting.weighted")
+    scale_errors = _optional_bool(value.get("scale_errors_by_reduced_chi2"), default=False, field_name="configuration.fitting.scale_errors_by_reduced_chi2")
+    mcmc_seed = _optional_int_or_none_from_config(value.get("mcmc_seed"), field_name="configuration.fitting.mcmc_seed")
     constraints_enabled = _optional_bool(
         value.get("constraints_enabled"),
         default=False,
@@ -1588,6 +1618,8 @@ def _normalize_fitting_configuration(
         "variables": variables,
         "target_column": f"${{inputs.{target_namespace}.{target_role}}}",
         "weighted": weighted,
+        "scale_errors_by_reduced_chi2": scale_errors,
+        "mcmc_seed": mcmc_seed,
         "constraints_enabled": constraints_enabled,
         "parameter_rows": parameter_rows,
     }

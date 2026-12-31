@@ -15,10 +15,10 @@ Query-string schema::
     x=1,2,3,4,5         # comma-separated x values
     y=2,4,6,8,10        # comma-separated y values (must match x length)
     model=polynomial    # single-model endpoint only; explicit public model
-    precision=50        # optional; clamped to [10, 1000]
+    precision=50        # optional; minimum 10, maximum min(Web cap, 1000)
 
 Hardening:
-- Precision clamp mirrors shared.precision bounds — no DoS via
+- Precision validation mirrors shared.precision bounds — no DoS via
   precision=1e9.
 - x/y length mismatch → single ``error`` event (not a 500).
 - Unknown model identifier → single ``error`` event.
@@ -47,10 +47,11 @@ import threading
 import time
 from typing import Iterator
 
-from flask import Blueprint, Response, request
+from flask import Blueprint, Response, request, stream_with_context
 
 from app_web._security_shim import mpmath_lock
 from app_web.streaming import SSE_CONTENT_TYPE, sse_stream
+from app_web.logic.common import parse_web_precision
 
 __all__ = ["bp", "build_sse_response"]
 
@@ -217,6 +218,16 @@ def _client_ip() -> str:
     return request.remote_addr or "unknown"
 
 
+def _client_disconnected() -> bool:
+    """Best-effort detection of a closed WSGI request input stream."""
+
+    try:
+        input_stream = request.environ.get("wsgi.input")
+    except RuntimeError:
+        return False
+    return bool(getattr(input_stream, "closed", False))
+
+
 def _parse_numeric_csv_strings(
     raw: str | None, field_name: str
 ) -> list[str]:
@@ -260,15 +271,8 @@ def _parse_numeric_csv_strings(
 
 
 def _parse_precision(raw: str | None, default: int = 50) -> int:
-    """Parse + clamp precision to [10, 1000]. Same bounds as
-    shared.precision — keeps DoS protection consistent."""
-    if not raw:
-        return default
-    try:
-        value = int(raw)
-    except (TypeError, ValueError):
-        return default
-    return max(10, min(1000, value))
+    """Parse precision using the stricter of the Web and SSE limits."""
+    return parse_web_precision(raw, default=default, ceiling=1000)
 
 
 _PUBLIC_SSE_MODEL_ALIASES = {
@@ -412,36 +416,93 @@ def _single_fit_events(
     yield ("progress", {"model": model_id, "status": "fitting"})
 
     deadline = time.monotonic() + MAX_SSE_WALLCLOCK_SECONDS
+
+    def cancellation_checker() -> bool:
+        return time.monotonic() >= deadline or _client_disconnected()
+
+    lock_acquired = False
+    deferred_error: tuple[str, dict] | None = None
     try:
-        with _MP_SERIAL_LOCK, precision_guard(precision):
-            xs, ys = _materialise_mpf_pairs(xs_str, ys_str, precision)
-            build_request, rehydrate_result, result_status, service_factory = _core_fitting_runtime()
-            request = build_request(
-                model_type=model_id,
-                headers=("x", "y"),
-                data_rows=list(zip(xs, ys, strict=True)),
-                variable_map={"x": "x"},
-                target_column="y",
-                poly_degree=1,
-                inverse_min=1,
-                inverse_max=3,
-                precision_digits=precision,
-                request_id=f"web-sse-fit-{model_id}",
-            )
-            envelope = service_factory().submit(request)
-            if envelope.status is not result_status.SUCCEEDED:
-                message = str(envelope.payload.get("message") or "Fitting failed.")
-                raise ValueError(message)
-            fit_result = rehydrate_result(envelope.payload["fit_result"])
+        while not lock_acquired:
+            if cancellation_checker():
+                deferred_error = ("error", {
+                    "error": "Timeout",
+                    "message": (
+                        f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
+                        "wall-clock budget for a single stream"
+                    ),
+                })
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                deferred_error = ("error", {
+                    "error": "Timeout",
+                    "message": (
+                        f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
+                        "wall-clock budget for a single stream"
+                    ),
+                })
+                break
+            lock_acquired = _MP_SERIAL_LOCK.acquire(timeout=min(0.1, remaining))
+        if lock_acquired and cancellation_checker():
+            deferred_error = ("error", {
+                "error": "Timeout",
+                "message": (
+                    f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
+                    "wall-clock budget for a single stream"
+                ),
+            })
+        if lock_acquired and deferred_error is None:
+            with precision_guard(precision):
+                xs, ys = _materialise_mpf_pairs(xs_str, ys_str, precision)
+                build_request, rehydrate_result, result_status, service_factory = _core_fitting_runtime()
+                request = build_request(
+                    model_type=model_id,
+                    headers=("x", "y"),
+                    data_rows=list(zip(xs, ys, strict=True)),
+                    variable_map={"x": "x"},
+                    target_column="y",
+                    poly_degree=1,
+                    inverse_min=1,
+                    inverse_max=3,
+                    precision_digits=precision,
+                    request_id=f"web-sse-fit-{model_id}",
+                )
+                try:
+                    service = service_factory(cancellation_checker=cancellation_checker)
+                except TypeError as exc:
+                    if "cancellation_checker" not in str(exc):
+                        raise
+                    service = service_factory()
+                envelope = service.submit(request)
+                if getattr(envelope, "status", None) is result_status.CANCELLED:
+                    deferred_error = ("error", {
+                        "error": "Timeout",
+                        "message": (
+                            f"Fit exceeded the {MAX_SSE_WALLCLOCK_SECONDS:.0f}s "
+                            "wall-clock budget for a single stream"
+                        ),
+                    })
+                elif envelope.status is not result_status.SUCCEEDED:
+                    message = str(envelope.payload.get("message") or "Fitting failed.")
+                    raise ValueError(message)
+                else:
+                    fit_result = rehydrate_result(envelope.payload["fit_result"])
     except Exception as exc:  # noqa: BLE001
         _logger.warning(
             "fit_stream failed: model=%s n_points=%d precision=%d: %s",
             model_id, len(xs_str), precision, exc, exc_info=True,
         )
-        yield ("error", {
+        deferred_error = ("error", {
             "error": type(exc).__name__,
             "message": _sanitise_error_message(exc),
         })
+    finally:
+        if lock_acquired:
+            _MP_SERIAL_LOCK.release()
+
+    if deferred_error is not None:
+        yield deferred_error
         return
 
     if time.monotonic() > deadline:
@@ -487,7 +548,7 @@ def build_sse_response(events: Iterator[tuple[str, dict]]) -> Response:
     default on HTTP/1.1. ``X-Content-Type-Options: nosniff`` belt-
     and-braces against MIME-sniffing.
     """
-    response = Response(sse_stream(events), mimetype=SSE_CONTENT_TYPE)
+    response = Response(stream_with_context(sse_stream(events)), mimetype=SSE_CONTENT_TYPE)
     response.headers["Cache-Control"] = "no-cache, no-transform"
     response.headers["X-Accel-Buffering"] = "no"
     response.headers["X-Content-Type-Options"] = "nosniff"

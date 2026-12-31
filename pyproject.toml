@@ -89,6 +89,7 @@ test = [
     "pytest>=8.0",
     "pytest-qt>=4.4.0",
     "pytest-cov>=5.0.0",
+    "pytest-timeout>=2.3",
 ]
 
 # Benchmarks (Phase 4 #24). Kept separate so benchmark collection
@@ -124,11 +125,21 @@ dev = [
 # can invoke ``datalab batch config.yml`` directly after a pip install.
 datalab = "cli.main:main"
 
+[tool.setuptools]
+py-modules = [
+    "data_extrapolation_latex_latest",
+    "formula_help",
+    "statistics_utils",
+    "desktop_doc_loader",
+]
+
 [tool.setuptools.packages.find]
 # Explicit list mirrors the actual layout; auto-discovery would pick
 # up tests/ and site-packages noise.
 include = [
     "cli*",
+    "datalab_core*",
+    "examples*",
     "shared*",
     "root_solving*",
     "fitting*",
@@ -145,6 +156,15 @@ exclude = [
     "build*",
 ]
 
+[tool.setuptools.package-data]
+app_web = ["templates/**", "static/**"]
+shared = ["help_specs.json"]
+examples = ["*.txt", "*.json", "recipes/*.json", "workspaces/*.datalab"]
+
+[tool.setuptools.data-files]
+"share/datalab/docs/web" = ["docs/web/*.md"]
+"share/datalab/docs/desktop" = ["docs/desktop/*.md", "docs/desktop/manifest.json"]
+
 # ------------------------------------------------------------------
 # Test configuration (Phase 4 #22 + #24)
 # ------------------------------------------------------------------
@@ -158,6 +178,7 @@ addopts = [
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
     "benchmark: marks tests as benchmarks",
+    "timeout: per-test timeout guard (enforced by pytest-timeout)",
 ]
 
 # ------------------------------------------------------------------

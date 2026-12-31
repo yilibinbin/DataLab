@@ -8,6 +8,8 @@ from typing import Callable, Sequence
 from mpmath import mp
 
 from shared.bilingual import _dual_msg
+from shared.cancellation import CoreJobCancelled, check_cancelled
+from shared.fitting_uncertainty import covariance_scale_factor, error_scaling_mode, uses_known_sigma
 from shared.parallel_backend import ParallelMapExecutor
 from shared.parallel_config import ParallelWorkload
 from shared.precision import precision_guard
@@ -175,6 +177,16 @@ def _solve_seed_from_gradients(
     """Root-find the gradient system from one seed. Extracted from the former
     ``_solve_seed`` closure so it can run either in-process or in a pool worker;
     the logic (tolerance / maxsteps tied to mp.dps) is unchanged."""
+
+    def _checked_gradient(func: Callable[..., mp.mpf]) -> Callable[..., mp.mpf]:
+        def wrapped(*values: mp.mpf) -> mp.mpf:
+            check_cancelled()
+            return func(*values)
+
+        return wrapped
+
+    gradient_funcs = tuple(_checked_gradient(func) for func in gradient_funcs)
+    check_cancelled()
     tol = mp.mpf(10) ** (-(mp.dps - 5))
     maxsteps = max(50, mp.dps)
     if len(gradient_funcs) == 1:
@@ -221,6 +233,7 @@ class _SeedSolveResult:
     variant_index: int
     solution: tuple[mp.mpf, ...] | None
     error: str | None = None
+    cancelled: bool = False
 
 
 def _solve_seed_variant_task(task: _SeedSolveTask) -> _SeedSolveResult:
@@ -246,6 +259,8 @@ def _solve_seed_variant_task(task: _SeedSolveTask) -> _SeedSolveResult:
             )
             solution = _solve_seed_from_gradients(gradient_funcs, task.seed_variant)
         return _SeedSolveResult(variant_index=task.variant_index, solution=solution)
+    except CoreJobCancelled as exc:
+        return _SeedSolveResult(variant_index=task.variant_index, solution=None, error=str(exc), cancelled=True)
     except Exception as exc:  # noqa: BLE001 - mirror the serial retry path
         return _SeedSolveResult(variant_index=task.variant_index, solution=None, error=str(exc))
 
@@ -263,6 +278,7 @@ def _compute_statistics(
     targets: Sequence[mp.mpf],
     free_param_count: int,
     weights: list[mp.mpf] | None,
+    known_sigma: bool = False,
 ) -> tuple[
     list[mp.mpf], list[mp.mpf], mp.mpf, mp.mpf, mp.mpf, mp.mpf, mp.mpf, mp.mpf, int
 ]:
@@ -279,6 +295,7 @@ def _compute_statistics(
         weights,
         free_param_count=free_param_count,
         validate_weights=True,
+        known_sigma=known_sigma,
     )
     return (
         fitted,
@@ -317,9 +334,12 @@ def _compute_covariance(
     chi2: mp.mpf,
     dof: int,
     weights: list[mp.mpf] | None,
+    error_scaling: str | None = None,
 ) -> tuple[list[list[mp.mpf]], dict[str, mp.mpf], str | None]:
     if not free_params:
         return [], {}, None
+    if error_scaling is None:
+        error_scaling = error_scaling_mode(weighted=bool(weights))
     n = len(targets)
     k = len(free_params)
     zero = mp.mpf("0")
@@ -349,7 +369,7 @@ def _compute_covariance(
         flagged = [[mp.nan for _ in range(k)] for _ in range(k)]
         cov_warning = "协方差矩阵奇异，参数不确定度不可用。 / Covariance matrix is singular; parameter uncertainties unavailable."
         return flagged, {name: mp.nan for name in free_params}, cov_warning
-    noise = chi2 / dof if dof > 0 else mp.nan
+    noise = covariance_scale_factor(error_scaling, chi2, dof)
     covariance = [[inv[i, j] * noise for j in range(k)] for i in range(k)]
     errors = {
         name: _error_from_variance(covariance[idx][idx])
@@ -480,6 +500,8 @@ def _estimate_systematic_uncertainty(
     for direction, perturbed in (("plus", plus_targets), ("minus", minus_targets)):
         try:
             refits.append(solver(perturbed, base_seed))
+        except CoreJobCancelled:
+            raise
         except Exception as exc:
             notes.append(f"Systematic {direction} refit failed: {exc}")
             refits.append(None)
@@ -537,6 +559,7 @@ def fit_custom_model(
     weights: list[mp.mpf] | None = None,
     data_sigmas: list[mp.mpf | None] | None = None,
     model_factory: Callable[[Sequence[mp.mpf]], ModelSpecification] | None = None,
+    scale_errors_by_reduced_chi2: bool = False,
 ) -> FitResult:
     """Fit a custom (possibly nonlinear/implicit) model to data at high precision.
 
@@ -569,6 +592,12 @@ def fit_custom_model(
             sequence, enabling data-dependent (e.g. implicit) refits during
             systematic estimation. When provided it is used in place of
             ``model``; when None, the parallel seed-solve fast path may apply.
+        scale_errors_by_reduced_chi2: Only meaningful with ``weights``. By
+            default weights are treated as 1/σ² of known (absolute) errors and
+            the covariance is (JᵀWJ)⁻¹; when True it is additionally multiplied
+            by χ²/dof (relative weights). Unweighted fits always estimate the
+            noise from the residuals. The convention is recorded in
+            ``details["error_scaling"]``.
 
     Returns:
         A ``FitResult`` with solved parameters, goodness-of-fit statistics
@@ -636,6 +665,10 @@ def fit_custom_model(
                             "Weights must be positive and finite.",
                         )
                     )
+        error_scaling = error_scaling_mode(
+            weighted=bool(applied_weights),
+            scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
+        )
 
         def _run_once(current_targets: Sequence[mp.mpf], seed_override: tuple[mp.mpf, ...] | None = None) -> _FitComputation:
             current_model = model_factory(current_targets) if model_factory is not None else model
@@ -669,7 +702,13 @@ def fit_custom_model(
                         bic,
                         dof,
                     ) = _compute_statistics(
-                        current_model, solved_params, observations, current_targets, free_param_count, applied_weights
+                        current_model,
+                        solved_params,
+                        observations,
+                        current_targets,
+                        free_param_count,
+                        applied_weights,
+                        uses_known_sigma(error_scaling),
                     )
                     covariance, stat_errors, cov_warning = _compute_covariance(
                         current_model,
@@ -678,8 +717,9 @@ def fit_custom_model(
                         current_targets,
                         parameter_state.free_params,
                         chi2,
-                        dof if dof > 0 else 1,
+                        dof,
                         applied_weights,
+                        error_scaling,
                     )
                     dependent_errors = _propagate_dependent_errors(parameter_state, solved_params, covariance)
                     stat_errors.update(dependent_errors)
@@ -691,6 +731,7 @@ def fit_custom_model(
                         "expression": current_model.expression,
                         "dof": int(dof),
                         "covariance_parameters": list(parameter_state.free_params),
+                        "error_scaling": error_scaling,
                     }
                     if dof <= 0:
                         details["dof_warning"] = (
@@ -723,22 +764,13 @@ def fit_custom_model(
                             free_solution=solution,
                         )
                     )
+                except CoreJobCancelled:
+                    raise
                 except Exception as exc:  # pragma: no cover - retry path
                     last_exc = exc
 
-            # Seed variants solve independently, so the expensive findroot step
-            # can run across a process pool (P1-6). Only the rebuildable-model
-            # case is safe to parallelize: model_factory closures and non-
-            # picklable dependent-parameter definitions can't cross a process
-            # boundary, so those fall back to the in-process solve. The executor
-            # itself also degrades to serial for small variant counts / few
-            # cores, so tiny fits pay no pool overhead.
-            #
-            # Implicit specs are also excluded: the worker rebuilds the model
-            # from a text recipe via build_model_specification(), which produces
-            # a generic evaluator with no per-point closure to solve the implicit
-            # variable (u/delta), so the output expression would raise "Unknown
-            # variable". The serial branch keeps the real implicit closure.
+            # Only rebuildable, picklable non-implicit models cross the worker
+            # boundary. Implicit models need their per-point evaluation closure.
             can_parallelize = (
                 model_factory is None
                 and _dependent_defs_are_picklable(parameter_state)
@@ -752,9 +784,12 @@ def fit_custom_model(
                 if not can_parallelize:
                     solutions: list[tuple[mp.mpf, ...] | None] = []
                     for variant in variants:
+                        check_cancelled()
                         variants_tried += 1
                         try:
                             solutions.append(_solve_seed(variant))
+                        except CoreJobCancelled:
+                            raise
                         except Exception as exc:  # noqa: BLE001 - retry path
                             last_exc = exc
                             solutions.append(None)
@@ -785,7 +820,10 @@ def fit_custom_model(
                 ordered: dict[int, _SeedSolveResult] = {res.variant_index: res for res in results}
                 solutions = []
                 for index in range(len(variants)):
+                    check_cancelled()
                     res = ordered.get(index)
+                    if res is not None and res.cancelled:
+                        raise CoreJobCancelled(res.error or "Core job was cancelled.")
                     if res is None or res.solution is None:
                         if res is not None and res.error:
                             last_exc = ValueError(res.error)
@@ -800,6 +838,7 @@ def fit_custom_model(
             attempted_keys: set[tuple[str, ...]] = set()
             pass1_variants: list[tuple[mp.mpf, ...]] = []
             for seed_variant in _generate_seed_variants(seed):
+                check_cancelled()
                 attempted_keys.add(tuple(mp.nstr(v, 60) for v in seed_variant))
                 pass1_variants.append(seed_variant)
             for solution in _solve_variants(pass1_variants):
@@ -810,6 +849,7 @@ def fit_custom_model(
             if not candidates:
                 pass2_variants: list[tuple[mp.mpf, ...]] = []
                 for seed_variant in _generate_seed_variants_fallback(seed):
+                    check_cancelled()
                     key = tuple(mp.nstr(v, 60) for v in seed_variant)
                     if key in attempted_keys:
                         continue

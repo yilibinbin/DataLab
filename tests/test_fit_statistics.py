@@ -122,7 +122,9 @@ def test_auto_linear_model_uses_shared_fit_statistics(monkeypatch: pytest.Monkey
     )
     calls = []
 
-    def fake_compute_fit_statistics(targets, residuals, weights, *, free_param_count, validate_weights=False):
+    def fake_compute_fit_statistics(
+        targets, residuals, weights, *, free_param_count, validate_weights=False, known_sigma=False
+    ):
         calls.append(
             {
                 "targets": list(targets),
@@ -130,6 +132,7 @@ def test_auto_linear_model_uses_shared_fit_statistics(monkeypatch: pytest.Monkey
                 "weights": weights,
                 "free_param_count": free_param_count,
                 "validate_weights": validate_weights,
+                "known_sigma": known_sigma,
             }
         )
         return sentinel
@@ -148,6 +151,7 @@ def test_auto_linear_model_uses_shared_fit_statistics(monkeypatch: pytest.Monkey
     assert calls[0]["targets"] == [mp.mpf(2 * i + 1) for i in range(5)]
     assert calls[0]["free_param_count"] == 2
     assert calls[0]["validate_weights"] is False
+    assert calls[0]["known_sigma"] is False
     assert result.chi2 == sentinel.chi2
     assert result.reduced_chi2 == sentinel.reduced_chi2
     assert result.aic == sentinel.aic
@@ -172,7 +176,9 @@ def test_observed_implicit_linear_model_uses_shared_fit_statistics(
     )
     calls = []
 
-    def fake_compute_fit_statistics(targets, residuals, weights, *, free_param_count, validate_weights=False):
+    def fake_compute_fit_statistics(
+        targets, residuals, weights, *, free_param_count, validate_weights=False, known_sigma=False
+    ):
         calls.append(
             {
                 "targets": list(targets),
@@ -180,6 +186,7 @@ def test_observed_implicit_linear_model_uses_shared_fit_statistics(
                 "weights": weights,
                 "free_param_count": free_param_count,
                 "validate_weights": validate_weights,
+                "known_sigma": known_sigma,
             }
         )
         return sentinel
@@ -210,6 +217,7 @@ def test_observed_implicit_linear_model_uses_shared_fit_statistics(
     assert calls[0]["targets"] == targets
     assert calls[0]["free_param_count"] == 2
     assert calls[0]["validate_weights"] is False
+    assert calls[0]["known_sigma"] is False
     assert result.chi2 == sentinel.chi2
     assert result.reduced_chi2 == sentinel.reduced_chi2
     assert result.aic == sentinel.aic

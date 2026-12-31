@@ -9,6 +9,42 @@
   // Complete translation dictionaries
   const translations = {
     zh: {
+      // Streaming computation
+      'stream.stage.queued': '排队等待计算',
+      'stream.stage.computing': '计算中',
+      'stream.stage.latex': '生成 LaTeX',
+      'stream.stage.plots': '生成图表',
+      'stream.stage.pdf': '生成 PDF',
+      'stream.stage.rendering': '生成页面',
+      'stream.elapsed': '已用时间',
+      'stream.cancel': '取消',
+      'stream.cancelled': '已取消',
+      'stream.connectionLost': '进度连接中断，计算状态未知。',
+      'stream.resubmit': '重新提交',
+
+      // Collaboration
+      'collab.open': '协作',
+      'collab.close': '关闭',
+      'collab.name': '显示名',
+      'collab.create': '创建会话',
+      'collab.join': '加入会话',
+      'collab.leave': '离开',
+      'collab.link': '分享链接（持有者可读写）',
+      'collab.copy': '复制链接',
+      'collab.participants': '参与者',
+      'collab.connected': '已连接',
+      'collab.disconnected': '已断开连接',
+      'collab.joined': '参与者加入：',
+      'collab.left': '参与者离开：',
+      'collab.error': '协作请求失败，请重试。',
+      'collab.copied': '链接已复制。',
+      'collab.copyFailed': '复制失败，请手动复制链接。',
+      'collab.nameRequired': '请先输入显示名。',
+      'collab.invited': '收到协作邀请，请输入显示名后加入。',
+      'collab.invalidLink': '协作链接无效。',
+      'collab.tooLarge': '同步数据过大（补丁上限 64 KiB，共享状态上限 512 KiB）。',
+      'collab.stateError': '协作操作失败（授权失效或数据过大）。',
+
       // Navigation
       'nav.extrapolation': '序列外推',
       'nav.uncertainty': '误差传递',
@@ -26,7 +62,7 @@
       'aria.themeToggle': '切换主题',
 
       // Footer
-      'footer.version': 'DataLab Web - 版本 1.0',
+      'footer.version': 'DataLab Web - 版本',
       'footer.deployHint': '生产环境部署请参考',
       'footer.docsLink': '使用与技术文档',
       'footer.deployHintSuffix': '。',
@@ -45,6 +81,7 @@
       'btn.run': '运行',
       'btn.download': '下载',
       'btn.downloadCSV': '下载 CSV',
+      'btn.downloadCSVDisplayed': '按显示格式导出',
       'btn.downloadPDF': '下载 PDF',
       'btn.generate': '生成',
       'btn.calculate': '计算',
@@ -67,6 +104,10 @@
       'label.default': '默认',
       'label.latexTable': 'LaTeX 表格',
       'label.pdfFallback': '若预览不可用，请下载 PDF 查看。',
+      'label.tableCaption': '表格标题',
+      'label.pdfPreviewTitle': 'PDF 预览',
+      'feedback.copyFailed': '复制失败：浏览器未允许访问剪贴板。代码已选中，请按 Ctrl+C（Mac 上为 ⌘C）手动复制。',
+      'feedback.pdfPreviewFailed': 'PDF 预览加载失败，请使用上方的“下载 PDF”在系统中查看。',
 
       // Common checkboxes
       'checkbox.useFile': '使用文件输入',
@@ -237,6 +278,9 @@
       'fit.weightLabel': '统计/系统：',
       'fit.weightCheckbox': '统计误差加权 (sigma)',
       'fit.mcmcRefineCheckbox': 'MCMC 精修（多项式/反幂）',
+      'fit.scaleErrorsCheckbox': '按 √χ²_red 缩放参数误差',
+      'fit.scaleErrorsTooltip': '仅对加权拟合有效。默认把 σ 当作已知绝对误差（协方差 (JᵀWJ)⁻¹）；勾选后再乘以 χ²/dof。',
+      'fit.scaleErrorsHelpBtn': '误差口径说明',
       'fit.modeLabel': '拟合模式',
       'fit.modeCustom': '自定义模型表达式',
       'fit.modePoly': '多项式拟合',
@@ -303,6 +347,32 @@
       'stats.chip1': 'σ 加权',
       'stats.chip2': 'mpmath 精度',
       'stats.chip3': 'LaTeX 表格',
+      'stats.workflowLabel': '统计工作流',
+      'stats.valueColumnsLabel': '数值列',
+      'stats.valueColumnsHint': '用逗号选择一个或多个数值列。',
+      'stats.groupColumnLabel': '分组列（可选）',
+      'stats.sigmaColumnLabel': '不确定度列（可选）',
+      'stats.bootstrapTargetLabel': 'Bootstrap 目标',
+      'stats.bootstrapConfidenceLabel': 'Bootstrap 置信水平',
+      'stats.bootstrapResamplesLabel': 'Bootstrap 重采样次数',
+      'stats.bootstrapSeedLabel': 'Bootstrap 随机种子',
+      'stats.hypothesisTestLabel': '假设检验类型',
+      'stats.hypothesisBColumnLabel': '第二列',
+      'stats.hypothesisNullLabel': '零假设参数',
+      'stats.hypothesisAlternativeLabel': '备择假设',
+      'stats.hypothesisAlphaLabel': '显著性水平 α',
+      'stats.hypothesisExpectedSourceLabel': '期望来源',
+      'stats.hypothesisFittedParametersLabel': '拟合参数数',
+      'stats.timeSeriesMethodLabel': '时间序列方法',
+      'stats.timeSeriesTimeColumnLabel': '时间/索引列',
+      'stats.timeSeriesWindowLabel': '窗口大小',
+      'stats.timeSeriesMinPeriodsLabel': '最少点数',
+      'stats.timeSeriesAlignmentLabel': '窗口对齐',
+      'stats.timeSeriesDenominatorLabel': '标准差分母',
+      'stats.timeSeriesEwmaParameterLabel': 'EWMA 参数',
+      'stats.timeSeriesEwmaValueLabel': 'EWMA 数值',
+      'stats.timeSeriesAdjustLabel': 'EWMA adjust',
+      'stats.matrixMissingPolicyLabel': '矩阵缺失值策略',
       'stats.dataLabel': '数据',
       'stats.dataHint': '首行表头，第一列为数值，第二列（可选）为 σ。',
       'stats.dataExample': '支持格式：单列括号不确定度 <code>1.23(4)</code> 或 两列 <code>value sigma</code>。',
@@ -323,7 +393,7 @@
       'stats.sampleHint': '不勾选则使用总体统计 (n 除数)。样本统计用于估计总体参数，总体统计用于描述已知数据集。',
       'stats.trimFractionLabel': '修剪比例（可选）',
       'stats.trimFractionPlaceholder': '留空或 0 表示关闭',
-      'stats.trimFractionHint': '仅用于描述统计；每端按 floor(n × 修剪比例) 删除数据后计算均值。',
+      'stats.trimFractionHint': '用于描述统计或 Bootstrap 修剪均值；每端按 floor(n × 修剪比例) 删除数据后计算均值。',
       'stats.useWeightedVariance': '使用加权方差计算',
       'stats.weightedVarianceHint': '勾选时使用加权平方和计算方差；不勾选时仅用有效点数计算非加权方差。',
       'stats.btnSubmit': '计算统计量并生成 LaTeX',
@@ -361,6 +431,7 @@
       'stats.exportRaw': '导出原始数据 CSV',
       'stats.plotLabel': '统计图表',
       'stats.plotAlt': '统计图表',
+      'stats.diagnosticsLabel': '诊断信息',
 
       // Root solving page
       'roots.eyebrow': '求根 / 方程组',
@@ -386,6 +457,14 @@
       'roots.uncertaintyTaylor': '泰勒展开',
       'roots.uncertaintyMonteCarlo': '蒙特卡洛',
       'roots.uncertaintyHint': '仅当方程含带不确定度的常量时生效。',
+      'roots.constantsLabel': '常数（可选）',
+      'roots.constantsHint': '每行一个常数 <code>名称 数值</code>，数值可用 <code>1.23(4)</code> 记号带不确定度；方程中直接使用常数名。',
+      'roots.constantsPlaceholder': 'A 2.0000(4)',
+      'roots.constantsExample': '示例：<code>A 2.0000(4)</code>，方程 <code>x**2 - A</code>；留空表示不使用常数。',
+      'roots.mcSamplesLabel': '蒙特卡洛样本数',
+      'roots.mcSamplesHint': '留空使用默认值 2000；样本越多越稳定，但耗时更长。',
+      'roots.mcSeedLabel': '随机种子（可选）',
+      'roots.mcSeedHint': '留空表示随机；填写相同的种子可复现结果。',
       'roots.displayDigitsLabel': '结果显示位数',
       'roots.btnSubmit': '求解方程',
       'roots.submitHint': '从给定初值出发数值求根。',
@@ -418,6 +497,7 @@
       'errors.units_unsupported_on_web': '当前模式下不支持启用单位运算（Web 端为只读单位标注）。',
       'errors.help_load_failed': '加载帮助信息失败。',
       'errors.help_not_found': '未找到帮助信息。',
+      'errors.ui_specs_load_failed': '界面参数加载失败：方法参数与帮助可能不可用，请刷新页面重试。',
       'errors.unknown': '发生未知错误。',
 
       // Spreadsheet editor
@@ -429,11 +509,54 @@
       'spreadsheet.editData': '编辑数据',
       'spreadsheet.done': '完成',
       'spreadsheet.clickToEdit': '✎ 编辑',
+      'spreadsheet.closeEditor': '关闭表格编辑器',
+      'spreadsheet.textViewLabel': '表格文本视图',
+      'spreadsheet.clearConfirm': '确定清空表格数据吗？',
+      'spreadsheet.pasteTooLarge': '粘贴内容超过大小上限。',
+      'spreadsheet.pasteTooManyRows': '粘贴内容超过行数上限。',
+      'spreadsheet.pasteTooManyColumns': '粘贴内容超过列数上限。',
+      'spreadsheet.pasteTooManyCells': '粘贴内容超过单元格总数上限。',
       'btn.copyCode': '复制',
       'btn.copied': '已复制',
     },
 
     en: {
+      // Streaming computation
+      'stream.stage.queued': 'Queued for computation',
+      'stream.stage.computing': 'Computing',
+      'stream.stage.latex': 'Generating LaTeX',
+      'stream.stage.plots': 'Generating plots',
+      'stream.stage.pdf': 'Generating PDF',
+      'stream.stage.rendering': 'Rendering page',
+      'stream.elapsed': 'Elapsed',
+      'stream.cancel': 'Cancel',
+      'stream.cancelled': 'Cancelled',
+      'stream.connectionLost': 'Progress connection lost; computation status is unknown.',
+      'stream.resubmit': 'Resubmit',
+
+      // Collaboration
+      'collab.open': 'Collaborate',
+      'collab.close': 'Close',
+      'collab.name': 'Display name',
+      'collab.create': 'Create session',
+      'collab.join': 'Join session',
+      'collab.leave': 'Leave',
+      'collab.link': 'Share link (holders can read and edit)',
+      'collab.copy': 'Copy link',
+      'collab.participants': 'Participants',
+      'collab.connected': 'Connected',
+      'collab.disconnected': 'Disconnected',
+      'collab.joined': 'Participant joined:',
+      'collab.left': 'Participant left:',
+      'collab.error': 'Collaboration request failed. Please retry.',
+      'collab.copied': 'Link copied.',
+      'collab.copyFailed': 'Copy failed. Please copy the link manually.',
+      'collab.nameRequired': 'Enter a display name first.',
+      'collab.invited': 'Invitation received. Enter a display name to join.',
+      'collab.invalidLink': 'Invalid collaboration link.',
+      'collab.tooLarge': 'Data too large (64 KiB patch, 512 KiB shared state limit).',
+      'collab.stateError': 'Collaboration operation failed (authorization expired or data too large).',
+
       // Navigation
       'nav.extrapolation': 'Extrapolation',
       'nav.uncertainty': 'Error Propagation',
@@ -451,7 +574,7 @@
       'aria.themeToggle': 'Toggle theme',
 
       // Footer
-      'footer.version': 'DataLab Web - v1.0',
+      'footer.version': 'DataLab Web - Version',
       'footer.deployHint': 'For production deployment, refer to',
       'footer.docsLink': 'Documentation',
       'footer.deployHintSuffix': '.',
@@ -470,6 +593,7 @@
       'btn.run': 'Run',
       'btn.download': 'Download',
       'btn.downloadCSV': 'Download CSV',
+      'btn.downloadCSVDisplayed': 'Export as displayed',
       'btn.downloadPDF': 'Download PDF',
       'btn.generate': 'Generate',
       'btn.calculate': 'Calculate',
@@ -492,6 +616,10 @@
       'label.default': 'Default',
       'label.latexTable': 'LaTeX Table',
       'label.pdfFallback': 'If preview is unavailable, please download the PDF.',
+      'label.tableCaption': 'Table caption',
+      'label.pdfPreviewTitle': 'PDF preview',
+      'feedback.copyFailed': 'Copy failed: the browser blocked clipboard access. The code is now selected; press Ctrl+C (⌘C on Mac) to copy it.',
+      'feedback.pdfPreviewFailed': 'The PDF preview could not be loaded. Use “Download PDF” above to open it in your viewer.',
 
       // Common checkboxes
       'checkbox.useFile': 'Use file input',
@@ -577,15 +705,15 @@
       'extrap.formatDecimalPlacesLabel': 'Decimal places',
       'extrap.formatSignificantDigitsLabel': 'Significant digits',
       'extrap.formatDigitsLabel': 'Display digits',
-      'extrap.warningLabel': 'Warnings',
-      'extrap.tableResult': 'Extrapolated Value',
-      'extrap.tableUncertainty': 'Uncertainty',
-      'extrap.tableLatex': 'LaTeX Format',
-      'extrap.downloadCSV': 'Download CSV',
-      'extrap.plotsLabel': 'Extrapolation Trend Plots',
-      'extrap.plotsHint': 'Rendered with Matplotlib showing data points and fitted curves.',
-      'extrap.latexLabel': 'LaTeX Table',
-      'extrap.pdfFallback': 'If preview unavailable, use "Download PDF" to open in system viewer.',
+      'extrap.formatControlLabel': 'Use scientific notation for results',
+      'extrap.mpPrecisionPlaceholder': '16',
+      'extrap.resultDigitsPlaceholder': '1',
+      'extrap.latexPrecisionPlaceholder': '20',
+      'extrap.latexEnginePlaceholder': 'pdflatex or xelatex path',
+      'extrap.tableHeaderIndex': '#',
+      'extrap.tableHeaderValue': 'Extrapolated Value',
+      'extrap.tableHeaderUncertainty': 'Uncertainty',
+      'extrap.tableHeaderLatex': 'LaTeX Format',
 
       // Error propagation page
       'error.eyebrow': 'Error Propagation',
@@ -656,6 +784,9 @@
       'fit.weightLabel': 'Statistical/Systematic:',
       'fit.weightCheckbox': 'Statistical error weighting (sigma)',
       'fit.mcmcRefineCheckbox': 'MCMC refinement (polynomial / inverse-power)',
+      'fit.scaleErrorsCheckbox': 'Scale parameter errors by √χ²_red',
+      'fit.scaleErrorsTooltip': 'Weighted fits only. By default σ is treated as the known absolute error (covariance (JᵀWJ)⁻¹); when checked it is also multiplied by χ²/dof.',
+      'fit.scaleErrorsHelpBtn': 'Error convention help',
       'fit.modeLabel': 'Fitting mode',
       'fit.modeCustom': 'Custom model expression',
       'fit.modePoly': 'Polynomial fit',
@@ -722,6 +853,32 @@
       'stats.chip1': 'σ weighting',
       'stats.chip2': 'mpmath precision',
       'stats.chip3': 'LaTeX table',
+      'stats.workflowLabel': 'Statistics workflow',
+      'stats.valueColumnsLabel': 'Value columns',
+      'stats.valueColumnsHint': 'Select one or more value columns separated by commas.',
+      'stats.groupColumnLabel': 'Group column (optional)',
+      'stats.sigmaColumnLabel': 'Uncertainty column (optional)',
+      'stats.bootstrapTargetLabel': 'Bootstrap target',
+      'stats.bootstrapConfidenceLabel': 'Bootstrap confidence level',
+      'stats.bootstrapResamplesLabel': 'Bootstrap resamples',
+      'stats.bootstrapSeedLabel': 'Bootstrap random seed',
+      'stats.hypothesisTestLabel': 'Hypothesis test kind',
+      'stats.hypothesisBColumnLabel': 'Second column',
+      'stats.hypothesisNullLabel': 'Null parameter',
+      'stats.hypothesisAlternativeLabel': 'Alternative',
+      'stats.hypothesisAlphaLabel': 'Significance α',
+      'stats.hypothesisExpectedSourceLabel': 'Expected source',
+      'stats.hypothesisFittedParametersLabel': 'Fitted parameter count',
+      'stats.timeSeriesMethodLabel': 'Time-series method',
+      'stats.timeSeriesTimeColumnLabel': 'Time/index column',
+      'stats.timeSeriesWindowLabel': 'Window size',
+      'stats.timeSeriesMinPeriodsLabel': 'Minimum periods',
+      'stats.timeSeriesAlignmentLabel': 'Window alignment',
+      'stats.timeSeriesDenominatorLabel': 'Standard-deviation denominator',
+      'stats.timeSeriesEwmaParameterLabel': 'EWMA parameter',
+      'stats.timeSeriesEwmaValueLabel': 'EWMA value',
+      'stats.timeSeriesAdjustLabel': 'EWMA adjust',
+      'stats.matrixMissingPolicyLabel': 'Matrix missing-data policy',
       'stats.dataLabel': 'Data',
       'stats.dataHint': 'First row: header, first column: values, second column (optional): σ.',
       'stats.dataExample': 'Supported formats: single column parenthesis <code>1.23(4)</code> or two columns <code>value sigma</code>.',
@@ -742,7 +899,7 @@
       'stats.sampleHint': 'Unchecked uses population statistics (n divisor). Sample statistics for population parameter estimation, population statistics for known dataset description.',
       'stats.trimFractionLabel': 'Trim fraction (optional)',
       'stats.trimFractionPlaceholder': 'Blank or 0 disables trimming',
-      'stats.trimFractionHint': 'Descriptive statistics only. Each tail removes floor(n × trim fraction) values before averaging.',
+      'stats.trimFractionHint': 'For descriptive statistics or bootstrap trimmed mean. Each tail removes floor(n × trim fraction) values before averaging.',
       'stats.useWeightedVariance': 'Use weighted variance calculation',
       'stats.weightedVarianceHint': 'Checked uses weighted sum of squares for variance; unchecked uses effective count for unweighted variance.',
       'stats.btnSubmit': 'Calculate Statistics & Generate LaTeX',
@@ -780,6 +937,7 @@
       'stats.exportRaw': 'Export raw data CSV',
       'stats.plotLabel': 'Statistical Charts',
       'stats.plotAlt': 'Statistical chart',
+      'stats.diagnosticsLabel': 'Diagnostics',
 
       // Root solving page
       'roots.eyebrow': 'Root Solving / Systems',
@@ -805,6 +963,14 @@
       'roots.uncertaintyTaylor': 'Taylor expansion',
       'roots.uncertaintyMonteCarlo': 'Monte Carlo',
       'roots.uncertaintyHint': 'Only applies when equations contain constants with uncertainty.',
+      'roots.constantsLabel': 'Constants (optional)',
+      'roots.constantsHint': 'One constant per line as <code>name value</code>; values may carry an uncertainty in <code>1.23(4)</code> notation. Use the constant names directly in the equations.',
+      'roots.constantsPlaceholder': 'A 2.0000(4)',
+      'roots.constantsExample': 'Example: <code>A 2.0000(4)</code> with equation <code>x**2 - A</code>; leave blank to use no constants.',
+      'roots.mcSamplesLabel': 'Monte Carlo samples',
+      'roots.mcSamplesHint': 'Leave blank for the default of 2000; more samples are more stable but slower.',
+      'roots.mcSeedLabel': 'Seed (optional)',
+      'roots.mcSeedHint': 'Leave blank for random; the same seed reproduces the result.',
       'roots.displayDigitsLabel': 'Result display digits',
       'roots.btnSubmit': 'Solve equations',
       'roots.submitHint': 'Numerically find roots starting from the given initial guesses.',
@@ -837,6 +1003,7 @@
       'errors.units_unsupported_on_web': 'Active unit evaluation is not supported in this mode (web units are display-only).',
       'errors.help_load_failed': 'Failed to load help information.',
       'errors.help_not_found': 'Help information not found.',
+      'errors.ui_specs_load_failed': 'Failed to load UI parameters: method options and help may be unavailable. Please reload the page.',
       'errors.unknown': 'An unknown error occurred.',
 
       // Spreadsheet editor
@@ -848,13 +1015,24 @@
       'spreadsheet.editData': 'Edit Data',
       'spreadsheet.done': 'Done',
       'spreadsheet.clickToEdit': '✎ Edit',
+      'spreadsheet.closeEditor': 'Close spreadsheet editor',
+      'spreadsheet.textViewLabel': 'Spreadsheet text view',
+      'spreadsheet.clearConfirm': 'Clear all spreadsheet data?',
+      'spreadsheet.pasteTooLarge': 'Pasted content exceeds the size limit.',
+      'spreadsheet.pasteTooManyRows': 'Pasted content exceeds the row limit.',
+      'spreadsheet.pasteTooManyColumns': 'Pasted content exceeds the column limit.',
+      'spreadsheet.pasteTooManyCells': 'Pasted content exceeds the cell limit.',
       'btn.copyCode': 'Copy',
       'btn.copied': 'Copied',
     }
   };
 
   // Current language
-  let currentLang = localStorage.getItem('datalab_lang') || 'zh';
+  const serverLang = document.querySelector('meta[name="datalab-language"]')?.content;
+  const initialLang = serverLang && /^(zh|zh-cn|zh_cn|cn|en|en-us|en_us)$/i.test(serverLang)
+    ? serverLang.toLowerCase().startsWith('en') ? 'en' : 'zh'
+    : localStorage.getItem('datalab_lang');
+  let currentLang = initialLang || 'zh';
 
   // i18n module
   const i18nModule = {
@@ -883,6 +1061,11 @@
         currentLang = lang;
         localStorage.setItem('datalab_lang', lang);
         document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set('lang', lang);
+          window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+        } catch (e) {}
       }
     },
 

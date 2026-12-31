@@ -6,6 +6,8 @@ set -e
 # dependency, and uses PyInstaller to emit a standalone .app bundle that
 # contains Python and all third-party libraries. No additional downloads are
 # needed on the target machine.
+# Set DATALAB_RELEASE=1 for distribution builds; provide Developer ID app,
+# installer, and notarytool keychain-profile values to enable hard signing gates.
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY_FILE="$PROJECT_ROOT/data_extrapolation_gui.py"
@@ -13,6 +15,7 @@ APP_NAME="DataLab"
 BUILD_ROOT="${DATALAB_MAC_BUILD_ROOT:-$PROJECT_ROOT/build/macos_gui_build}"
 VENV_PATH="$BUILD_ROOT/venv"
 REUSE_MAC_VENV="${DATALAB_REUSE_MAC_VENV:-0}"
+RELEASE_MODE="${DATALAB_RELEASE:-0}"
 ICON_SOURCE="$PROJECT_ROOT/DataLab.png"
 ICONSET_DIR="$BUILD_ROOT/app_icon.iconset"
 MAC_ICON="$BUILD_ROOT/app_icon.icns"
@@ -21,6 +24,28 @@ DEPLOY_TARGET="$(/usr/bin/sw_vers -productVersion | awk -F. '{print $1"."$2}')"
 export MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET"
 
 PYTHON_BIN="${PYTHON_BIN_OVERRIDE:-}"
+
+if [[ "$RELEASE_MODE" == "1" ]]; then
+  : "${DATALAB_MAC_SIGNING_IDENTITY:?DATALAB_MAC_SIGNING_IDENTITY is required in DATALAB_RELEASE=1 mode}"
+  : "${DATALAB_MAC_INSTALLER_IDENTITY:?DATALAB_MAC_INSTALLER_IDENTITY is required in DATALAB_RELEASE=1 mode}"
+  : "${DATALAB_MAC_NOTARY_PROFILE:?DATALAB_MAC_NOTARY_PROFILE is required in DATALAB_RELEASE=1 mode}"
+  DATALAB_BUILD_PKG=1
+  export DATALAB_BUILD_PKG
+  for command_name in codesign spctl pkgutil pkgbuild productbuild xcrun security; do
+    if ! command -v "$command_name" >/dev/null 2>&1; then
+      echo "[error] $command_name is required in DATALAB_RELEASE=1 mode."
+      exit 1
+    fi
+  done
+  if ! security find-identity -v -p codesigning | grep -F -- "$DATALAB_MAC_SIGNING_IDENTITY" >/dev/null; then
+    echo "[error] Developer ID Application identity not found in the keychain."
+    exit 1
+  fi
+  if ! security find-identity -v -p basic | grep -F -- "Developer ID Installer:" | grep -F -- "$DATALAB_MAC_INSTALLER_IDENTITY" >/dev/null; then
+    echo "[error] Developer ID Installer identity not found in the keychain."
+    exit 1
+  fi
+fi
 
 echo "[1/4] Preparing build workspace..."
 if [[ "$REUSE_MAC_VENV" == "1" ]]; then
@@ -330,11 +355,14 @@ TARGET_ARCH_FLAG=()
 if [[ -n "${PYINSTALLER_TARGET_ARCH:-}" ]]; then
   TARGET_ARCH_FLAG=(--target-arch "$PYINSTALLER_TARGET_ARCH")
 fi
+# --noupx: UPX-packed binaries trip antivirus heuristics and break codesign /
+# notarisation, so never use it even when a upx binary is on PATH.
 pyinstaller "$ENTRY_FILE" \
   --name "$APP_NAME" \
   --windowed \
   --noconfirm \
   --clean \
+  --noupx \
   "${ICON_FLAG[@]}" \
   "${TARGET_ARCH_FLAG[@]}" \
   "${DOCS_DATA_FLAGS[@]}" \
@@ -397,20 +425,38 @@ if [[ -d "$APP_BUNDLE" ]]; then
   cp -R "$APP_BUNDLE" "$STAGED_APP"
   clear_macos_metadata "$STAGED_APP"
   if command -v codesign >/dev/null 2>&1; then
-    if codesign --force --deep --sign - "$STAGED_APP"; then
+    app_identity="-"
+    if [[ "$RELEASE_MODE" == "1" ]]; then
+      app_identity="$DATALAB_MAC_SIGNING_IDENTITY"
+    fi
+    codesign_args=(--force --deep)
+    if [[ "$RELEASE_MODE" == "1" ]]; then
+      codesign_args+=(--options runtime --timestamp)
+    fi
+    if codesign "${codesign_args[@]}" --sign "$app_identity" "$STAGED_APP"; then
       echo "[info] Ad-hoc signature applied."
       rm -rf "$APP_BUNDLE"
       ditto --norsrc "$STAGED_APP" "$APP_BUNDLE"
       clear_macos_metadata "$APP_BUNDLE"
+    elif [[ "$RELEASE_MODE" == "1" ]]; then
+      echo "[error] Developer ID app signing failed."
+      exit 1
     else
       echo "[warn] codesign failed; bundle remains unsigned."
     fi
+  elif [[ "$RELEASE_MODE" == "1" ]]; then
+    echo "[error] codesign command not found in release mode."
+    exit 1
   else
     echo "[warn] codesign command not found; bundle remains unsigned."
   fi
   rm -rf "$STAGING_DIR"
 else
   echo "[error] 未找到生成的 .app，无法签名。"
+fi
+
+if [[ "$RELEASE_MODE" == "1" ]]; then
+  codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 fi
 
 if [[ -f "$MAC_ICON" && -d "$APP_BUNDLE" ]]; then
@@ -473,7 +519,7 @@ PLIST
   PRODUCTBUILD_ARGS=(
     --package "$PKG_COMPONENT"
   )
-  if [[ -n "${DATALAB_MAC_INSTALLER_IDENTITY:-}" ]]; then
+  if [[ "$RELEASE_MODE" == "1" || -n "${DATALAB_MAC_INSTALLER_IDENTITY:-}" ]]; then
     echo "[info] Signing final product package with Developer ID Installer identity: $DATALAB_MAC_INSTALLER_IDENTITY"
     PRODUCTBUILD_ARGS+=(--sign "$DATALAB_MAC_INSTALLER_IDENTITY")
   else
@@ -483,6 +529,15 @@ PLIST
   PRODUCTBUILD_ARGS+=("$PKG_OUTPUT")
 
   productbuild "${PRODUCTBUILD_ARGS[@]}"
+  if [[ "$RELEASE_MODE" == "1" ]]; then
+    pkgutil --check-signature "$PKG_OUTPUT"
+    xcrun notarytool submit "$PKG_OUTPUT" --keychain-profile "$DATALAB_MAC_NOTARY_PROFILE" --wait
+    xcrun stapler staple "$PKG_OUTPUT"
+    xcrun stapler validate "$PKG_OUTPUT"
+    spctl --assess --type install --verbose=2 "$PKG_OUTPUT"
+    # Only the pkg is notarized; the loose .app has no ticket, so it is not
+    # assessed with --type execute here (that check fails for unnotarized apps).
+  fi
   echo "[info] Installer package: $PKG_OUTPUT"
 fi
 

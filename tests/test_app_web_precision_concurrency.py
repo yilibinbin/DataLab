@@ -484,7 +484,12 @@ def test_web_statistics_generate_plots_returns_gallery(monkeypatch) -> None:
     )
 
     assert captured["values"] == [mp.mpf("1"), mp.mpf("2"), mp.mpf("3")]
-    assert captured["sigmas"] == [mp.mpf("0.1"), mp.mpf("0.2"), mp.mpf("0.3")]
+    from shared.precision import precision_guard
+
+    # Omitted precision now uses the page's fixed 16-digit default, independent
+    # of the ambient precision restored after the request.
+    with precision_guard(16):
+        assert captured["sigmas"] == [mp.mpf("0.1"), mp.mpf("0.2"), mp.mpf("0.3")]
     assert abs(mp.mpf(captured["mean"]) - mp.mpf("1.3469387755102040816326530612244897959")) < mp.mpf("1e-12")
     assert captured["lang"] == "en"
     assert result.plot_b64_list == ["iVBORw0KGgpzZXJpZXM=", "iVBORw0KGgpoaXN0"]

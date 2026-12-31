@@ -51,7 +51,7 @@ def test_generate_fitting_latex_adds_canonical_formula_and_keeps_model_label() -
     tex = _render_fitting_latex("d0 + d2/(n-delta)^2")
 
     assert r"Model: \texttt{A*x + B}" in tex
-    assert r"Formula: $d_{0} + \frac{d_{2}}{(n-\delta)^{2}}$" in tex
+    assert r"Formula: $d_{0} + \frac{d_{2}}{\left(n - \delta\right)^{2}}$" in tex
     assert tex.index("Model:") < tex.index("Formula:")
 
 
@@ -69,10 +69,10 @@ def test_generate_fitting_latex_skips_empty_and_legacy_none_formula_values(model
     [
         ("x\\", r"Formula: $x\backslash{}$", r"$x\$"),
         (r"\foo + x", r"Formula: $\backslash{}foo + x$", r"$\foo"),
-        ("a_b_c", r"Formula: $a\_b\_c$", r"$a_b_c$"),
+        ("a_b_c", r"Formula: $a_{b_{c}}$", r"$a_b_c$"),
     ],
 )
-def test_generate_fitting_latex_uses_safe_literal_formula_fallback(
+def test_generate_fitting_latex_uses_safe_formula_output(
     model_expression: str,
     expected: str,
     forbidden: str,
@@ -83,7 +83,7 @@ def test_generate_fitting_latex_uses_safe_literal_formula_fallback(
     assert forbidden not in tex
 
 
-def test_generate_fitting_latex_literal_fallback_with_invalid_subscripts_compiles() -> None:
+def test_generate_fitting_latex_structured_subscripts_compile() -> None:
     from app_web.latex_security import compile_latex_safe
 
     engine = next((name for name in ("pdflatex", "xelatex", "lualatex") if shutil.which(name)), None)
@@ -94,7 +94,7 @@ def test_generate_fitting_latex_literal_fallback_with_invalid_subscripts_compile
     warnings: list[str] = []
     pdf = compile_latex_safe(tex, engine, warnings, "fitting")
 
-    assert r"Formula: $a\_b\_c$" in tex
+    assert r"Formula: $a_{b_{c}}$" in tex
     assert pdf is not None, f"LaTeX compile failed: {warnings}"
     assert pdf.startswith(b"%PDF")
 

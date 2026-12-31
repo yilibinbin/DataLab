@@ -7,12 +7,13 @@ from typing import Any
 from mpmath import mp
 
 from extrapolation_methods import PowerLawConfig
+from shared.bilingual import _dual_msg
 from shared.extrapolation_engine import (
     ExtrapolationOptions,
     ExtrapolationResult,
     process_extrapolation_rows,
 )
-from shared.precision import precision_guard
+from shared.precision import MAX_MPMATH_DPS, precision_guard
 
 from .jobs import ComputeJobRequest, JobMode, JobOptions
 from .numeric_payload import numeric_payload_tree, request_digit_hint
@@ -111,7 +112,7 @@ def run_extrapolation(request: ComputeJobRequest) -> ResultEnvelope:
         if request.options.precision_digits is None
         else request.options.precision_digits
     )
-    with precision_guard(precision_digits) as precision_used:
+    with precision_guard(precision_digits, clamp_max=MAX_MPMATH_DPS) as precision_used:
         check_cancelled()
         headers = _required_string_sequence(request.inputs.get("headers"), field_name="headers")
         rows = _required_matrix(request.inputs.get("rows"), field_name="rows", headers=headers)
@@ -236,9 +237,19 @@ def _power_law_config_from_payload(value: Any, precision_digits: int) -> PowerLa
     x_values = value.get("x_values")
     if not isinstance(x_values, Sequence) or isinstance(x_values, (str, bytes, bytearray, memoryview)):
         raise ValueError("method_options.power_law_config.x_values must be a sequence.")
+    power_law_precision = _optional_int(
+        value.get("precision"), default=precision_digits, field_name="power_law_config.precision"
+    )
+    if power_law_precision > MAX_MPMATH_DPS:
+        raise ValueError(
+            _dual_msg(
+                f"幂律精度不能超过核心上限 {MAX_MPMATH_DPS}。",
+                f"Power-law precision cannot exceed the core limit of {MAX_MPMATH_DPS}.",
+            )
+        )
     return PowerLawConfig(
         x_values=tuple(str(item) for item in x_values),
-        precision=_optional_int(value.get("precision"), default=precision_digits, field_name="power_law_config.precision"),
+        precision=power_law_precision,
         exponent_override=_optional_text(value.get("exponent_override")),
         initial_guess=str(value.get("initial_guess", "1.0")),
         seed_guesses=_optional_string_tuple(value.get("seed_guesses"), field_name="power_law_config.seed_guesses"),

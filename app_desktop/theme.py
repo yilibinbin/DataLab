@@ -234,6 +234,10 @@ def formula_preview_surface_style(*, dark: bool | None = None) -> str:
     return f"background: {background}; color: {color}; border: 1px solid {border}; border-radius: 4px; padding: 12px;"
 
 
+def formula_preview_text_color(*, dark: bool | None = None) -> str:
+    return "#f8fafc" if (is_dark_theme() if dark is None else bool(dark)) else "#111827"
+
+
 def formula_preview_error_surface_style(*, dark: bool | None = None) -> str:
     dark = is_dark_theme() if dark is None else bool(dark)
     background = "#431407" if dark else "#fff4f2"

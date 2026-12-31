@@ -4,6 +4,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 # Ensure the DataLab project root is importable regardless of pytest rootdir/import-mode.
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -32,3 +34,51 @@ if str(ROOT) not in sys.path:
 #
 # and inspect the return code / stderr there.
 os.environ.setdefault("DATALAB_DEBUG", "1")
+
+
+@pytest.fixture(autouse=True)
+def _restore_mpmath_precision():
+    """Tests that set the process-wide mpmath precision must not leak it into later tests."""
+    from mpmath import mp
+
+    previous = mp.prec
+    yield
+    mp.prec = previous
+
+
+@pytest.fixture(autouse=True)
+def _isolate_qt_user_state(request, tmp_path, monkeypatch):
+    if not {"qtbot", "qapp"}.intersection(request.fixturenames):
+        return
+
+    from PySide6.QtCore import QSettings
+
+    from shared import settings_store, update_payload
+
+    # NativeFormat ignores QSettings.setPath() on macOS; use an explicit INI file.
+    monkeypatch.setattr(
+        settings_store,
+        "QSettings",
+        lambda _organization, _application: QSettings(
+            str(tmp_path / "settings.ini"), QSettings.Format.IniFormat
+        ),
+    )
+    monkeypatch.setattr(update_payload, "update_cache_dir", lambda: tmp_path / "update-cache")
+
+
+@pytest.fixture(autouse=True)
+def _flush_deferred_qt_deletes(_isolate_qt_user_state):
+    """Destroy widgets pytest-qt closed with deleteLater() before the next test starts.
+
+    pytest-qt only calls processEvents(), which skips deferred deletions, so closed
+    windows otherwise accumulate until a later test spins an event loop and pays for
+    hundreds of them at once (seen as a multi-second stall that timed out waitUntil).
+    Depends on _isolate_qt_user_state so LIFO teardown flushes deletions after qtbot
+    closes widgets and while monkeypatched QSettings/cache paths are still active,
+    with a bounded loop for chained destroyed -> deleteLater() signals.
+    """
+    yield
+    qtcore = sys.modules.get("PySide6.QtCore")
+    if qtcore is not None and qtcore.QCoreApplication.instance() is not None:
+        for _ in range(3):
+            qtcore.QCoreApplication.sendPostedEvents(None, qtcore.QEvent.Type.DeferredDelete)

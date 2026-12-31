@@ -831,6 +831,7 @@ class ExtrapolationWindow(
             "caption_checkbox",
             "fit_weighted_checkbox",
             "fit_mcmc_refine",
+            "fit_scale_errors_checkbox",
             "custom_constraints_checkbox",
             "implicit_constraints_checkbox",
             "stats_sample_checkbox",
@@ -2151,7 +2152,13 @@ class ExtrapolationWindow(
         if hasattr(self, "result_edit"):
             self.result_edit.setStyleSheet(result_style(dark=new_dark))
         if hasattr(self, "_latex_highlighter"):
-            self._latex_highlighter.refresh_theme()
+            # Re-highlighting re-formats the document, which emits textChanged;
+            # a colour refresh is not an edit and must not mark the workspace dirty.
+            previous_blocked = self.latex_edit.blockSignals(True)
+            try:
+                self._latex_highlighter.refresh_theme()
+            finally:
+                self.latex_edit.blockSignals(previous_blocked)
         toolbar_qss = workbench_toolbar_style(dark=new_dark)
         region_qss = workbench_region_style(dark=new_dark)
         if hasattr(self, "workbench_root"):
@@ -2170,6 +2177,10 @@ class ExtrapolationWindow(
             self.refresh_workbench_result_details_card()
         if hasattr(self, "refresh_workbench_variable_panel"):
             self.refresh_workbench_variable_panel()
+        if getattr(self, "_workbench_formula_populated", False) and hasattr(
+            self, "refresh_workbench_formula_panel"
+        ):
+            self.refresh_workbench_formula_panel()
         if hasattr(self, "_refresh_main_splitter_left_min_width"):
             self._refresh_main_splitter_left_min_width()
 
@@ -3144,22 +3155,23 @@ class ExtrapolationWindow(
             event.ignore()
             return
 
-        if self._has_running_worker():
+        if self._has_running_task():
             reply = QMessageBox.question(
                 self,
                 self._tr("确认退出", "Confirm Exit"),
                 self._tr(
-                    "有任务正在运行。确定要退出吗？\n正在运行的任务将被停止。",
-                    "A task is currently running. Are you sure you want to exit?\nThe running task will be stopped."
+                    "有任务或更新正在运行。确定要退出吗？\n运行中的计算将停止，更新任务将取消并等待。",
+                    "A task or update is running. Are you sure you want to exit?\nCalculations will stop; update tasks will be cancelled and awaited."
                 ),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No
             )
             if reply == QMessageBox.StandardButton.Yes:
-                # Stop all running workers
                 self._stop_current_worker()
+                update_controller = getattr(self, "_update_controller", None)
+                if update_controller is not None:
+                    update_controller.cancel_and_wait(2000)
 
-                # Wait a short time for workers to stop gracefully
                 max_wait_ms = 2000
                 while self._has_running_worker() and max_wait_ms > 0:
                     QApplication.processEvents()
@@ -3174,7 +3186,7 @@ class ExtrapolationWindow(
                         latex_worker.wait(100)
                     max_wait_ms -= 100
 
-                # Force terminate if still running
+                # Calculation workers retain their existing bounded shutdown behavior.
                 if self._calc_worker and self._calc_worker.isRunning():
                     self._calc_worker.terminate()
                     self._calc_worker.wait()

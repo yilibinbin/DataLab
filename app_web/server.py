@@ -71,6 +71,7 @@ def create_app() -> Flask:
         static_folder="static",
     )
     app.config["SECRET_KEY"] = _resolve_secret_key()
+    app.config["COLLAB_ENABLED"] = False
 
     # Reverse-proxy opt-in: when DATALAB_TRUST_PROXY_HEADERS=1 is set,
     # wrap the app with werkzeug's ProxyFix so ``request.remote_addr``
@@ -95,6 +96,12 @@ def create_app() -> Flask:
 
     configure_app_security(app)
 
+    # Same version source as the desktop updater (pyproject in source runs,
+    # package metadata in wheel installs); resolved once per app.
+    from shared.update_checker import current_version
+
+    app_version = current_version()
+
     @app.context_processor
     def inject_csrf_token():
         safe_form_values: dict[str, str] = {}
@@ -102,7 +109,8 @@ def create_app() -> Flask:
             safe_form_values = request.form.to_dict(flat=True)
         except Exception:
             safe_form_values = {}
-        return dict(csrf_token=get_csrf_token, form_values=safe_form_values)
+        return dict(csrf_token=get_csrf_token, form_values=safe_form_values, app_version=app_version,
+                    collab_enabled=app.config["COLLAB_ENABLED"])
 
     from app_web.blueprints.pages import bp as pages_bp
     from app_web.blueprints.api import bp as api_bp
@@ -115,6 +123,8 @@ def create_app() -> Flask:
     # SSE streaming endpoints are registered after the regular API
     # blueprint so POST-form alternatives continue to work; SSE callers use GET.
     app.register_blueprint(sse_bp)
+    from app_web.blueprints.stream import bp as stream_bp
+    app.register_blueprint(stream_bp)
 
     return app
 
@@ -124,9 +134,9 @@ def create_app_with_socketio(
 ):
     """Build the Flask app plus a SocketIO instance for collaboration.
 
-    Returns ``(app, socketio)``. Raises ``ModuleNotFoundError`` if
-    ``flask_socketio`` isn't installed — the caller should fall back
-    to plain ``create_app()`` in that case.
+    Returns ``(app, None)`` when DATALAB_ENABLE_COLLAB is off (the default),
+    or ``(app, socketio)`` when enabled. Raises ``ModuleNotFoundError`` if
+    ``flask_socketio`` isn't installed while collaboration is enabled.
 
     Parameters
     ----------
@@ -138,6 +148,8 @@ def create_app_with_socketio(
         it lets any page open a session and read collaboration
         state.
     """
+    if not _collab_requested():
+        return create_app(), None
     try:
         from flask_socketio import SocketIO
     except ImportError as exc:
@@ -164,10 +176,16 @@ def create_app_with_socketio(
 
     # Store on app.extensions for retrieval by tests and health checks.
     app.extensions["socketio"] = socketio
+    app.config["COLLAB_ENABLED"] = True
     return app, socketio
 
 
-if __name__ == "__main__":
+def _collab_requested() -> bool:
+    return os.environ.get("DATALAB_ENABLE_COLLAB", "").strip().lower() in ("1", "true", "yes")
+
+
+def main() -> int:
+    """Run the development entrypoint without requiring an interactive stdin."""
     host = os.environ.get("DATALAB_HOST", "127.0.0.1")
     port = int(os.environ.get("DATALAB_PORT", os.environ.get("PORT", "8000")))
     debug = os.environ.get("DATALAB_DEBUG", "").lower() in ("1", "true", "yes")
@@ -182,19 +200,25 @@ if __name__ == "__main__":
             stacklevel=2,
         )
 
-    # Try SocketIO first (real-time collab enabled); fall back to
-    # plain Flask when flask-socketio isn't installed. The fallback
-    # keeps the existing single-frontend deploy path working even
-    # when optional deps aren't present.
-    try:
-        app, socketio = create_app_with_socketio()
-        socketio.run(
-            app,
-            host=host,
-            port=port,
-            debug=debug,
-            allow_unsafe_werkzeug=debug,
-        )
-    except ModuleNotFoundError:
+    if not _collab_requested():
         app = create_app()
         app.run(host=host, port=port, debug=debug, threaded=False)
+        return 0
+    if not debug and host.lower() not in ("127.0.0.1", "localhost", "::1"):
+        print(
+            "协作开发服务器仅支持回环地址；生产部署请使用单进程 Socket.IO WSGI 工厂，参见 docs/web/collaboration.zh.md。 / "
+            "The collaboration development server requires a loopback host; for production use the single-process Socket.IO WSGI factory, see docs/web/collaboration.en.md.",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        app, socketio = create_app_with_socketio()
+    except ModuleNotFoundError:
+        print("协作依赖 flask-socketio 未安装。 / Collaboration requires flask-socketio.", file=sys.stderr)
+        return 1
+    socketio.run(app, host=host, port=port, debug=debug, allow_unsafe_werkzeug=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

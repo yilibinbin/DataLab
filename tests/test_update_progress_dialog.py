@@ -16,13 +16,14 @@ def _asset() -> InstallerAsset:
     )
 
 
-def test_progress_dialog_cannot_be_dismissed_during_download(qtbot: Any) -> None:
+def test_progress_dialog_requests_cancel_when_dismissed(qtbot: Any) -> None:
     dialog = UpdateProgressDialog(_asset(), "en")
     qtbot.addWidget(dialog)
     dialog.show()
 
     dialog.reject()
     assert dialog.isVisible()
+    assert dialog.cancel_requested
 
     assert dialog.close() is False
     assert dialog.isVisible()

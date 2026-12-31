@@ -37,6 +37,14 @@ def _desktop_docs_dir(resource_root: Path) -> Path:
     return resource_root / "docs" / "desktop"
 
 
+def _desktop_docs_dirs() -> list[Path]:
+    resource_root = get_resource_root()
+    return [
+        _desktop_docs_dir(resource_root),
+        Path(sys.prefix) / "share" / "datalab" / "docs" / "desktop",
+    ]
+
+
 def _normalize_lang(lang: str | DocLang) -> DocLang:
     lang_value = str(lang).strip().lower()
     return "en" if lang_value.startswith("en") else "zh"
@@ -79,8 +87,13 @@ def load_desktop_doc(page_slug: str, lang: DocLang) -> str:
     if not _is_valid_doc_slug(slug):
         return missing
 
-    docs_dir = _desktop_docs_dir(get_resource_root())
-    path = docs_dir / f"{slug}.{normalized_lang}.md"
+    docs_dirs = _desktop_docs_dirs()
+    path = next(
+        (directory / f"{slug}.{normalized_lang}.md" for directory in docs_dirs
+         if (directory / f"{slug}.{normalized_lang}.md").is_file()),
+        docs_dirs[0] / f"{slug}.{normalized_lang}.md",
+    )
+    docs_dir = path.parent
     try:
         docs_dir_resolved = docs_dir.resolve(strict=False)
         path_resolved = path.resolve(strict=False)
@@ -121,7 +134,11 @@ def load_desktop_manifest() -> list[DesktopDocManifestEntry]:
       <resource_root>/docs/desktop/manifest.json
     """
 
-    path = _desktop_docs_dir(get_resource_root()) / "manifest.json"
+    path = next(
+        (directory / "manifest.json" for directory in _desktop_docs_dirs()
+         if (directory / "manifest.json").is_file()),
+        _desktop_docs_dirs()[0] / "manifest.json",
+    )
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(raw, list):

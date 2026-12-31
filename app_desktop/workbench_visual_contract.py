@@ -94,4 +94,28 @@ def visual_contract_issues(root: QWidget) -> list[dict[str, object]]:
                     "positions": {"config": config.x, "workspace": workspace.x, "result": result.x},
                 }
             )
+    for editor in root.findChildren(QWidget):
+        if not editor.property("datalab_constants_card") or not editor.isVisible():
+            continue
+        table = getattr(editor, "table_view", None)
+        text = getattr(editor, "text_view", None)
+        active = text if getattr(editor, "using_text_view", lambda: False)() else table
+        if active is None or not active.isVisible():
+            continue
+        viewport_height = active.viewport().height()
+        if viewport_height < 120:
+            issues.append({"kind": "constants_editor_viewport_height", "widget": editor.objectName(),
+                           "height": viewport_height})
+        editor_bottom = editor.mapTo(root, editor.rect().bottomLeft()).y()
+        active_bottom = active.mapTo(root, active.rect().bottomLeft()).y()
+        if active_bottom > editor_bottom:
+            issues.append({"kind": "constants_editor_overflow", "widget": editor.objectName(),
+                           "editor_bottom": editor_bottom, "viewport_bottom": active_bottom})
+        if editor is getattr(root, "input_constants_editor", None):
+            options = getattr(root, "options_box", None)
+            if options is not None and options.isVisible():
+                options_top = options.mapTo(root, QPoint(0, 0)).y()
+                if editor_bottom >= options_top:
+                    issues.append({"kind": "constants_editor_card_overlap", "widget": editor.objectName(),
+                                   "editor_bottom": editor_bottom, "next_card_top": options_top})
     return issues
