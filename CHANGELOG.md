@@ -6,6 +6,35 @@ DataLab follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+## [2.9.0] — 2026-12-31
+
+Full-package debug hardening (PR #87), Desktop UI modernization (PR #88), and Web UI modernization (PR #89). Every item below has regression tests.
+
+### Added
+- **Desktop UI modernization (PR #88)**:
+  - 14 pure-Qt 2× DPR vector icons (`app_desktop/icons.py`, zero `QtSvg` dependency) with theme-aware toolbar icon re-tinting, vertical group dividers, and backwards-compatible `make_toolbar_button()` supporting both icon names and `QStyle.StandardPixmap`.
+  - Modernized form controls, checkboxes (crisp checkmark glyphs and distinct `:checked:disabled` appearance), splitter handles, borderless workspace canvas, themed `OptionsDialog` with hairline dividers, and unified semantic tokens (`_TOKENS`) in `app_desktop/theme.py` / `app_desktop/theme_controls.py`.
+  - Guided empty-state panel (`app_desktop/empty_state.py`) with 16px bold heading, muted hint, `Open examples` / `Run calculation` quick actions, and shortcut chips.
+- **Web UI modernization (PR #89)**:
+  - Unified Slate/Blue light (`#f3f5f7` / `#2563eb`) and dark (`#14171c` / `#3b82f6`) design system matching the Desktop workbench, removing legacy cyan-mint radial gradients and hardcoded navy backgrounds while preserving WCAG AA contrast and `:focus-visible` contracts.
+  - Responsive desktop-parity two-pane workbench layout (`>= 1140px`) across all 5 compute pages (`/`, `/fit`, `/error`, `/roots`, `/stats`) with sticky right-side results pane and bilingual guided empty state (`workbench_empty.html`), collapsing to a single column on narrow screens.
+  - Modernized `#stream-progress` indicator (pulsing dot respecting `prefers-reduced-motion` and dynamic sticky offset preventing header overlap) and `#collab-dialog` modal card with WCAG AA contrast across both themes.
+- **CLI `-V` / `--version` flag (PR #87)**.
+
+### Fixed
+- **Desktop polish & usability (PR #87)**:
+  - Removed invalid top-level `QMenu` icons; improved dark-theme `PlaceholderText` / `Mid` / `Dark` palette readability.
+  - Auto-expanded and screen-clamped `history_popup` (restoring its parent on hide); hid legacy duplicate `函数支持` buttons.
+  - Made `result_status_strip` mode-aware with recorded run elapsed duration (preserving elapsed time on repeated stop during language switches); fixed English colon and uncertainty semantics in screen-clamped `result_overview_popover`.
+- **Packaging, security & typing hygiene (PR #87)**:
+  - Bundled `data_extrapolation_gui.py` and `DataLab.png` in the wheel; added `cryptography` to `DataLab.spec` and build scripts.
+  - Added `Referrer-Policy` and `Permissions-Policy` security headers; replaced all inline `onclick=` handlers with guarded delegated click listeners (`document.addEventListener` feature-checked for minimal DOM mocks).
+  - Enforced HTTPS/loopback scheme checks and `ValueError` guards for malformed URLs in `crash_reporter`.
+  - Fixed `root_solving/plotting.py` and `datalab_core` mypy issues and removed duplicate PNG writes.
+- **Review hardening (PR #88 / PR #89)**:
+  - Guarded temporary icon directory creation/saving against `OSError` in `app_desktop/icons.py`; restored process-global `QApplication` palette/stylesheet between desktop modernization tests.
+  - Localized empty-results preview landmark via `data-i18n-aria="workbench.emptyAria"`.
+
 ## [2.8.0] — 2026-12-31
 
 Full-project debugging pass (PR #85) and desktop workbench overhaul (PR #84). Every item below has a regression test.
