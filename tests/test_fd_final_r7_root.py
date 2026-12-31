@@ -17,12 +17,12 @@ def _scan(equation, hi, p, n, **options):
     ))
 
 
-def _check_roots(result, p, reference):
+def _check_roots(result, p, reference, *, width=1):
     assert len(result.roots) == len(reference)
     with precision_guard(p + 40):
         for actual, (text, power) in zip(result.roots, reference, strict=True):
             root = mp.mpf(text)
-            assert abs(actual.value - root) <= mp.power(10, -(p // power - 3)) * max(1, abs(root))
+            assert abs(actual.value - root) <= mp.power(10, -(p // power - 3)) * max(mp.mpf(width), abs(root))
     for item in result.details["scan_root_evidence"].values():
         assert not {"radius", "final_width", "sample_index"}.intersection(item)
 
@@ -65,7 +65,7 @@ def test_touching_non_anchor_member_blocks_cluster_extension():
 @pytest.mark.parametrize("n", [2, 200])
 def test_z3_tiny_interval_keeps_both_roots(n):
     result = _scan("(x-7.63932e-6)**2*(x-1.5e-5)", "2e-5", 16, n)
-    _check_roots(result, 16, [("7.63932e-6", 2), ("1.5e-5", 1)])
+    _check_roots(result, 16, [("7.63932e-6", 2), ("1.5e-5", 1)], width="2e-5")
     assert abs(result.roots[0].value - mp.mpf("7.63932e-6")) < mp.mpf("2e-10")
     assert not result.warnings
 
@@ -126,11 +126,9 @@ _R834 = "0.5" + "0" * 1363 + "1"
 def test_prior_gate_regressions(equation, hi, p, n, options, reference):
     result = _scan(equation, hi, p, n, **options)
     if p == 16:
-        # The converged brentq result in 901 already differs by 2.79e-13.
-        double, simple = result.roots
+        _check_roots(result, p, reference, width=hi)
         with precision_guard(56):
-            assert abs(double.value - mp.mpf(reference[0][0])) < mp.mpf("1e-11")
-            assert abs(simple.value - mp.mpf(reference[1][0])) < mp.mpf("1e-12")
+            assert abs(result.roots[0].value - mp.mpf(reference[0][0])) < mp.mpf("1e-11")
     elif reference[0][0] == _R794:
         # The original midpoint wins over the decoy. Its 1e-1057 error
         # is larger than the fuzz accuracy threshold and must be flagged.

@@ -26,6 +26,8 @@ from root_solving.models import (
 from root_solving.residuals import (
     ScanRootCandidate as _ScanRootCandidate,
     bisect_scan_bracket,
+    bounded_scan_minimum,
+    brentq_scan_bracket,
     deduplicate_scan_root_candidates as _deduplicate_scan_root_candidates,
     golden_section_iteration_count,
     join_scan_diagnostics,
@@ -320,6 +322,11 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
         root_candidates: list[_ScanRootCandidate] = []
         incomplete: list[tuple[_ScanRootCandidate, bool]] = []
 
+        def local_tolerance(*values: mp.mpf) -> mp.mpf:
+            return scan_candidate_tolerance(
+                residual_tolerance, values, system.nominal_inputs, configured_tolerance=bool(scan_config.residual_tolerance),
+            )
+
         for index, (x_value, y_value) in enumerate(samples):
             if _scan_sample_is_exact_root(y_value):
                 exact_sample_tags: set[str] = set()
@@ -353,8 +360,17 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                     "kind": "bracketed_sign_change", "left": left_x, "right": right_x,
                     "left_value": left_y, "right_value": right_y, "sample_index": index,
                 }
-                value = _refine_scalar_bracket(system, unknown.name, left_x, right_x, problem.precision, evidence)
-                root_candidates.append(_ScanRootCandidate(value, frozenset({"bracketed_sign_change"}), evidence))
+                extra_zeros: list[mp.mpf] = []
+                tolerance = local_tolerance(left_y, right_y)
+                value = _refine_scalar_bracket(
+                    system, unknown.name, left_x, right_x, problem.precision, evidence, extra_zeros,
+                    scaled_tolerance=tolerance if tolerance < residual_tolerance else None,
+                )
+                root_candidates.append(_ScanRootCandidate(
+                    value, frozenset({"bracketed_sign_change"}), evidence, residual_tolerance=tolerance,
+                ))
+                for zero_x in extra_zeros:
+                    root_candidates.append(_ScanRootCandidate(zero_x, evidence={"kind": "exact_sample", "sample": zero_x}))
 
         triples = zip(samples, samples[1:], samples[2:], strict=False)
         for index, (left, center, right) in enumerate(triples, start=2):
@@ -367,7 +383,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                 evidence = {"kind": "local_minimum", "left": left_x, "right": right_x, "sample_index": index}
                 candidate = _refine_abs_minimum(system, unknown.name, left_x, right_x, problem.precision, evidence)
                 residual = abs(_evaluate_scan_point(system, unknown.name, candidate))
-                candidate_tolerance = scan_candidate_tolerance(residual_tolerance, (left_y, center_y, right_y), system.nominal_inputs, configured_tolerance=bool(scan_config.residual_tolerance))
+                candidate_tolerance = local_tolerance(left_y, center_y, right_y)
                 valid = scan_candidate_is_valid(residual, candidate_tolerance)
                 minimum = _ScanRootCandidate(candidate, evidence=evidence, residual_tolerance=candidate_tolerance)
                 if evidence.get("refinement_incomplete"):
@@ -478,26 +494,27 @@ def _refine_scalar_bracket(
     upper: mp.mpf,
     precision: int,
     evidence: dict[str, object],
+    extra_exact_zeros: list[mp.mpf] | None = None,
+    scaled_tolerance: mp.mpf | None = None,
 ) -> mp.mpf:
     def function(value: mp.mpf) -> mp.mpf:
         return system.evaluate({unknown_name: value})
 
     try:
         if precision <= 16:
-            optimize = importlib.import_module("scipy.optimize")
-            result = optimize.root_scalar(lambda x: float(function(mp.mpf(str(x)))),
-                                          bracket=(float(lower), float(upper)), method="brentq")
-            root = _finite_mpf(str(result.root), "SciPy scan root") if result.converged else mp.nan
+            root = brentq_scan_bracket(function, lower, upper)
         else:
             root = _finite_mpf(solve_normalized_anderson(function, (lower, upper)), "mpmath scan root")
+        # Coordinate convergence can still miss a much smaller local residual target.
         if lower <= root <= upper:
-            return root
+            if scaled_tolerance is None or scan_candidate_is_valid(abs(function(root)), scaled_tolerance):
+                return root
     except Exception:  # The sampled sign change still gives a bisection bracket.
         pass
     with precision_guard(max(16, precision), clamp_max=MAX_MPMATH_DPS):
         if precision < 16:
             system = replace(system, precision=16)
-        return bisect_scan_bracket(function, lower, upper, evidence)
+        return bisect_scan_bracket(function, lower, upper, evidence, extra_exact_zeros)
 
 
 def _refine_abs_minimum(
@@ -509,27 +526,10 @@ def _refine_abs_minimum(
     evidence: dict[str, object],
 ) -> mp.mpf:
     if precision <= 16:
-        scipy_optimize = importlib.import_module("scipy.optimize")
-
-        def objective(value: float) -> float:
-            try:
-                residual = system.evaluate({unknown_name: mp.mpf(str(value))})
-            except Exception:
-                return float("inf")
-            return float(abs(residual))
-
-        width = upper - lower
-        xatol = min(1e-5, 1e-5 * float(width))
-        result = scipy_optimize.minimize_scalar(
-            objective, bounds=(float(lower), float(upper)), method="bounded", options={"xatol": xatol},
-        )
-        if not bool(getattr(result, "success", False)):
-            raise ValueError("SciPy scan minimum refinement did not converge.")
-        minimum = _finite_mpf(str(result.x), "SciPy scan minimum")
-        evidence["final_width"] = min(width, 2 * (math.sqrt(math.ulp(1.0)) * abs(minimum) + xatol))
-        return minimum
-
-    return _golden_section_abs_minimum(system, unknown_name, lower, upper, precision, evidence)
+        minimum = bounded_scan_minimum(lambda x: system.evaluate({unknown_name: x}), lower, upper, evidence)
+        if minimum is not None:
+            return minimum
+    return _golden_section_abs_minimum(system, unknown_name, lower, upper, max(16, precision), evidence)
 
 
 def _golden_section_abs_minimum(

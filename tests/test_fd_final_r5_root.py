@@ -119,16 +119,25 @@ def test_narrow_sample_intervals_have_distinct_bounded_warnings():
 
 
 @pytest.mark.parametrize("valid", [True, False])
-def test_warning_keeps_40_digit_endpoints_in_both_locales(valid):
+@pytest.mark.parametrize("exponent", [0, 3500])
+def test_warning_keeps_40_digit_endpoints_within_the_locale_budget(valid, exponent):
     with precision_guard(90):
-        left = mp.mpf("-1.234567890123456789012345678901234567892e3500")
-        right = left + mp.mpf("1e3461")
+        left = mp.mpf(f"-1.234567890123456789012345678901234567892e{exponent}")
+        right = left + mp.mpf(f"1e{exponent - 39}")
         warning = residuals.scan_refinement_warning(left, right, 100000, valid=valid)
     assert len(warning) <= 300
-    for message in warning.split(" / "):
-        assert "100000" in message
-        assert "-1.234567890123456789012345678901234567892e+3500" in message
-        assert "-1.234567890123456789012345678901234567891e+3500" in message
+    zh, en = warning.split(" / ")
+    assert "100000" in zh and "sample interval 100000" in en
+    suffix = "e+3500" if exponent else ""
+    interval = (f"[-1.234567890123456789012345678901234567892{suffix}, "
+                f"-1.234567890123456789012345678901234567891{suffix}]")
+    assert interval in zh
+    if exponent:
+        # The 100-character interval exceeds the English fallback budget.
+        assert interval not in en and "budget" in en
+        assert ("Residual OK" if valid else "unconfirmed") in en
+    else:
+        assert interval in en
 
 
 @pytest.mark.parametrize("suffix", ["", ".1"])

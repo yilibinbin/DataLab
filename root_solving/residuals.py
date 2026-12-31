@@ -3,6 +3,8 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+import importlib
+import math
 from operator import attrgetter
 from typing import cast
 
@@ -25,29 +27,121 @@ def golden_section_iteration_count(
     return min(required, maximum)
 
 
+def brentq_scan_bracket(
+    function: Callable[[mp.mpf], mp.mpf], lower: mp.mpf, upper: mp.mpf,
+) -> mp.mpf:
+    lo_f, hi_f = float(lower), float(upper)
+    xtol = min(2e-12, 1e-12 * float(upper - lower))
+    if not (math.isfinite(lo_f) and math.isfinite(hi_f) and lo_f < hi_f and xtol > 0.0):
+        return mp.nan
+    endpoint_scale = max(abs(function(lower)), abs(function(upper)))
+    optimize = importlib.import_module("scipy.optimize")
+    result = optimize.root_scalar(lambda x: float(function(mp.mpf(str(x)))),
+                                  bracket=(lo_f, hi_f), method="brentq", xtol=xtol)
+    root = mp.mpf(str(result.root)) if result.converged else mp.nan
+    if mp.isfinite(root) and mp.isfinite(endpoint_scale) and endpoint_scale > 0 and abs(function(root)) >= endpoint_scale:
+        return mp.nan
+    return root
+
+
+def bounded_scan_minimum(
+    function: Callable[[mp.mpf], mp.mpf], lower: mp.mpf, upper: mp.mpf, evidence: dict[str, object],
+) -> mp.mpf | None:
+    width = upper - lower
+    lo_f, hi_f = float(lower), float(upper)
+    xatol = min(1e-5, 1e-5 * float(width))
+    if not (math.isfinite(lo_f) and math.isfinite(hi_f) and lo_f < hi_f and xatol > 0.0):
+        return None
+
+    def objective(value: float) -> float:
+        try:
+            return float(abs(function(mp.mpf(str(value)))))
+        except Exception:
+            return math.inf
+
+    optimize = importlib.import_module("scipy.optimize")
+    result = optimize.minimize_scalar(objective, bounds=(lo_f, hi_f), method="bounded", options={"xatol": xatol})
+    if not getattr(result, "success", False):
+        raise ValueError("SciPy scan minimum refinement did not converge.")
+    minimum = mp.mpf(str(result.x))
+    if not mp.isfinite(minimum):
+        raise ValueError("SciPy scan minimum must be finite.")
+    evidence["final_width"] = min(width, 2 * (math.sqrt(math.ulp(1.0)) * abs(minimum) + xatol))
+    return minimum
+
+
+def _remaining_sign_change(
+    function: Callable[[mp.mpf], mp.mpf], left: mp.mpf, midpoint: mp.mpf, right: mp.mpf, negative_left: bool,
+) -> tuple[mp.mpf, mp.mpf] | None:
+    """An exact midpoint can be a tangent zero inside a separate sign change."""
+    delta = 8 * mp.eps * max(abs(midpoint), right - left)
+    limit = min(midpoint - left, right - midpoint) / 2
+    while delta < limit:
+        lo, hi = midpoint - delta, midpoint + delta
+        lo_val, hi_val = function(lo), function(hi)
+        if lo_val == 0 or hi_val == 0:
+            delta *= 16
+            continue
+        if mp.isfinite(lo_val) and (lo_val < 0) != negative_left:
+            return left, lo
+        if mp.isfinite(hi_val) and (hi_val < 0) == negative_left:
+            return hi, right
+        break
+    return None
+
+
 def bisect_scan_bracket(
     function: Callable[[mp.mpf], mp.mpf], left: mp.mpf, right: mp.mpf, evidence: dict[str, object],
+    extra_exact_zeros: list[mp.mpf] | None = None,
 ) -> mp.mpf:
     """Bisect a sampled sign change, leaving its original evidence endpoints intact."""
-    width = right - left
-    scale = max(abs(left), abs(right), width)
-    budget = min(10_000, int(mp.ceil(mp.log(width / (mp.eps * scale), 2))) + 2)
-    negative_left = function(left) < 0
-    for _ in range(budget):
+    if right <= left:
+        raise ValueError(_dual_msg("二分区间左端点必须小于右端点。", "Bisection bracket must be increasing."))
+    left_value, right_value = function(left), function(right)
+    if left_value == 0:
+        return left
+    if right_value == 0:
+        return right
+    negative_left = left_value < 0
+    if not (mp.isfinite(left_value) and mp.isfinite(right_value)) or negative_left == (right_value < 0):
+        raise ValueError(_dual_msg(
+            "二分区间两端的函数值必须有限且异号。", "Bisection bracket values must be finite and of opposite signs.",
+        ))
+    endpoint_scale = max(abs(left_value), abs(right_value))
+    for _ in range(10_000):
         if right - left <= mp.eps * max(abs(left), abs(right), right - left):
             break
         midpoint = (left + right) / 2
+        if midpoint == left or midpoint == right:
+            break
         value = function(midpoint)
+        if not mp.isfinite(value):
+            raise ValueError(_dual_msg(
+                "二分残差未收敛，可能存在极点或间断。", "Bisection residual did not converge. Possible pole or discontinuity.",
+            ))
         if value == 0:
-            return midpoint
+            remaining = _remaining_sign_change(function, left, midpoint, right, negative_left)
+            if remaining is None:
+                return midpoint
+            if extra_exact_zeros is not None:
+                extra_exact_zeros.append(midpoint)
+            left, right = remaining
+            continue
         if (value < 0) == negative_left:
             left = midpoint
         else:
             right = midpoint
-    if right - left > mp.eps * max(abs(left), abs(right), right - left):
+    midpoint = (left + right) / 2
+    mid_val = function(midpoint)
+    incomplete = right - left > mp.eps * max(abs(left), abs(right), right - left)
+    if not mp.isfinite(mid_val) or (not incomplete and endpoint_scale > 0 and abs(mid_val) >= endpoint_scale):
+        raise ValueError(_dual_msg(
+            "二分残差未收敛，可能存在极点或间断。", "Bisection residual did not converge. Possible pole or discontinuity.",
+        ))
+    if incomplete:
         evidence["refinement_incomplete"] = True
         evidence["final_width"] = right - left
-    return (left + right) / 2
+    return midpoint
 
 
 def scan_refinement_warning(
@@ -69,8 +163,8 @@ def scan_refinement_warning(
     zh = "残差合格" if valid else "未能确认有根"
     en = "refinement budget exhausted. Residual OK" if valid else f"{method_en} unconfirmed (budget exhausted)"
     return _dual_msg(
-        f"第 {index} 个采样区间 {interval if len(interval) <= 200 else ''} 精化预算耗尽，{zh}。",
-        f"In sample interval {index} {interval if len(interval) <= 100 else ''} {en}.",
+        f"第 {index} 个采样区间 {interval if len(interval) <= 195 else ''} 精化预算耗尽，{zh}。",
+        f"In sample interval {index} {interval if len(interval) <= 95 else ''} {en}.",
     )
 
 
@@ -109,7 +203,7 @@ def scan_refinement_warnings(
             # Rounded grid spacings can differ by an ulp at large offsets.
             left, right = minimum.interval
             width = right - left
-            slack = 4 * mp.eps * max(abs(left), abs(right), 1)
+            slack = 4 * mp.eps * max(abs(left), abs(right), width)
             start = bisect_left(ordered, left - 2 * width - slack, key=by_value)
             stop = bisect_right(ordered, right + 2 * width + slack, key=by_value)
             if any(minimum.same_root(ordered[j], tolerance) for j in range(start, stop)):
@@ -145,7 +239,7 @@ class ScanRootCandidate:
         if self.evidence.get("kind") == "exact_sample":
             return mp.zero
         resolution = 4 * mp.eps * abs(self.value)
-        width = self.evidence.get("final_width", mp.zero)
+        width = cast(mp.mpf, self.evidence.get("final_width", mp.zero))
         if self.evidence.get("refinement_incomplete"):
             return width + resolution
         return max(width, resolution)
