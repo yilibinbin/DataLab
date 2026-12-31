@@ -325,6 +325,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
         root_candidates: list[_ScanRootCandidate] = []
         incomplete: list[tuple[_ScanRootCandidate, bool]] = []
         bracket_discontinuities: list[tuple[int, str]] = []
+        bracket_backends: set[str] = set()
 
         def local_tolerance(*values: mp.mpf) -> mp.mpf:
             return scan_candidate_tolerance(
@@ -375,6 +376,8 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                     )
                 except BracketDiscontinuityError as exc:
                     bracket_discontinuities.append((index, str(exc)))
+                    if "backend" in evidence:
+                        bracket_backends.add(str(evidence["backend"]))
                 else:
                     root_candidates.append(_ScanRootCandidate(value, frozenset({"bracketed_sign_change"}), evidence, residual_tolerance=tolerance))
                 finally:
@@ -446,7 +449,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
         unique_candidates = unique_candidates[:max_roots]
         returned_backends = {c.evidence["backend"] for c in unique_candidates if "backend" in c.evidence}
         if not returned_backends:
-            returned_backends = {c.evidence["backend"] for c in root_candidates if "backend" in c.evidence}
+            returned_backends = {c.evidence["backend"] for c in root_candidates if "backend" in c.evidence} or bracket_backends
         warnings = [*scan_refinement_warnings(unique_candidates, incomplete, valid_candidates.values(), cluster_tolerance), *summarize_bracket_discontinuities(bracket_discontinuities)]
         if not unique_candidates:
             if warnings:

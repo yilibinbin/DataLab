@@ -2,8 +2,8 @@
 
 工作树 `fr10-root`，分支 `fd/final-r10-root`，基点 `fca6bc8`。本轮在远端 `ssh cinbao-mac` / `cinbao-private`（arm64 macOS 26.5.2，Python 3.13.18，PySide6 6.12.1，SciPy 1.18.1，mpmath 1.3.0，mypy 2.5.0，ruff 0.17.8）上按第一性原理修复并验证复审 r9 的全部 11 项（R9-1–R9-11）。
 
-- `root_solving/solver.py`：**1112 行**（低于 `test_file_size_ratchet.py` 上限 1116）。
-- `root_solving/residuals.py`：**782 行**（低于 800 软上限）。
+- `root_solving/solver.py`：初版 `017ad09` 为 **1112 行**，终版为 **1115 行**（低于 `test_file_size_ratchet.py` 上限 1116）。
+- `root_solving/residuals.py`：初版 `017ad09` 为 **782 行**，`822fb2e` 及终版为 **790 行**（低于 800 软上限）。
 - **1000 例差分模糊闸门（`cinbao-mac`，`--jobs 6`，398.4 s）通过：G1=0、G2=0，`improvements vs prev=36`（`missed 600→563`、`extra 16→8`、`errors 46→28`）。**
 
 ## 逐项根因、RED、修复与 GREEN
@@ -47,3 +47,10 @@ G2 new worse than main where main fully correct: 0
 - `tests/test_phase0_precision_guardrails.py::test_production_code_does_not_use_mpmath_workdps`：`_micro_bisect_classify` 改用 `precision_guard(extra_dps, clamp_max=MAX_MPMATH_DPS)` 替代 `mp.workdps(extra_dps)`。
 - `tests/test_fd_final_r4_root.py` 3 个旧用例（`1e6*(x**2-33)`, `p=17`）：R10 修复后未打桩时 `bracketed_sign_change` 已通过二分回退精确收敛（`residual_norm == 0`），不再触发“括号残差超限”路径。在这 3 个用例中通过 `_inject_stale_bracket_root(monkeypatch)` 注入修复前的过期 Anderson 坐标以保留 R4 契约验证，并在 `tests/test_fd_final_r10_root.py` 新增未打桩精确收敛回归测试。
 - 同步收紧 `_remaining_sign_change`（亚 ULP 偏移保护与 `exhausted` 标志）并在 `bisect_scan_bracket` 跳过精确零点时更新 `orig_left, orig_right = remaining`。
+
+## `rr10` 复审收口（4 项轻量确定修复）
+
+- `root_solving/residuals.py::_micro_bisect_classify`（`CX-P3-2`）：升精度复核两端已同号时改为返回 `"discontinuity"`，撤销由低精度舍入造成的伪变号括号。
+- `root_solving/solver.py`（`CX-P2-4`）：新增 `bracket_backends` 集合记录因极点/间断被抛出的括号后端，当返回候选全部为无后端 `exact_sample` 且 `root_candidates` 亦无后端时回退使用 `bracket_backends`，避免误标未调用的 `scipy`。
+- `root_solving/residuals.py::_remaining_sign_change`（`CX-P1-1`）：使用 `steps_span = max(1, max_steps - 1)` 保护 `max_steps=1` 防除零。
+- 文档与测试对齐（`CX-P1-3`、`CX-P1-4`、`CX-P1-5`）：`test_r9_4_zero_probe_ignores_pole_at_origin` 改用单根表达式 `1e-400*(x+0.5)/x**2`；补齐上述 3 项单测；修正 `final-r9-root.md` 容差表述与本报告行数统计。

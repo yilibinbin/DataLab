@@ -197,7 +197,7 @@ def _micro_bisect_classify(
         if hi_l == 0 or hi_r == 0:
             return "smooth"
         if (hi_l < 0) == (hi_r < 0):
-            return "inconclusive"
+            return "discontinuity"
         neg_left = hi_l < 0
         a, b = orig_left, orig_right
         for _ in range(120):
@@ -314,8 +314,9 @@ def _remaining_sign_change(
         if midpoint + sign * delta == midpoint:
             return None
         base_factor = mp.mpf("16")
-        if limit > delta and limit / delta > base_factor ** (max_steps - 1):
-            factor = max(base_factor, mp.power(limit / delta, mp.one / (max_steps - 1)))
+        steps_span = max(1, max_steps - 1)
+        if max_steps > 1 and limit > delta and limit / delta > base_factor ** steps_span:
+            factor = max(base_factor, mp.power(limit / delta, mp.one / steps_span))
         else:
             factor = base_factor
         return delta, factor

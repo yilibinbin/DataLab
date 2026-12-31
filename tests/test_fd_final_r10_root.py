@@ -112,7 +112,7 @@ def test_r9_4_zero_probe_does_not_lose_even_root():
 
 
 def test_r9_4_zero_probe_ignores_pole_at_origin():
-    result = _scan("1e-400*(x+0.5)*(x-0.25)/x", -1, "2.5", 16, 2)
+    result = _scan("1e-400*(x+0.5)/x**2", -1, "2.5", 16, 2)
     assert len(result.roots) == 1
     assert result.details["solver_status"] == "converged"
     assert not result.warnings
@@ -275,3 +275,28 @@ def test_r10_scaled_quadratic_falls_back_to_exact_bisection():
     assert not result.warnings
     with precision_guard(57):
         assert abs(result.roots[0].value - mp.sqrt(33)) < mp.mpf("1e-16")
+
+
+def test_rr10_micro_bisect_rejects_rounding_only_sign_change():
+    with pytest.raises(ValueError) as error:
+        _scan("1e-30/(x-(1-1e-18)-5e-19)", 1, "1.00000000000000016", 16, 2)
+    zh, en = str(error.value).split(" / ")
+    assert ("极点" in zh or "间断" in zh) and ("pole" in en.lower() or "discontinuity" in en.lower())
+
+
+def test_rr10_exact_sample_with_mpmath_pole_reports_mpmath_backend():
+    result = _scan("1e-400*x/(x-1.5)", 0, 2, 16, 2)
+    assert len(result.roots) == 1
+    assert result.roots[0].value == 0
+    assert result.backend == "mpmath"
+    assert result.warnings
+
+
+def test_rr10_remaining_sign_change_single_step_budget_no_divzero():
+    with precision_guard(40):
+        bracket = residuals._remaining_sign_change(
+            lambda x: (x - mp.mpf("0.5")) ** 2 * (x - mp.mpf("0.2")),
+            mp.zero, mp.mpf("0.5"), mp.one, True, max_steps=1,
+        )
+        assert bracket is not None
+        assert bracket[0] == 0 and bracket[1] < mp.mpf("0.5")
