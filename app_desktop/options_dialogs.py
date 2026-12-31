@@ -24,6 +24,9 @@ from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QFrame, QVBoxLayout, QWidget
 
+from app_desktop.theme import is_dark_theme
+from app_desktop.theme_controls import options_dialog_style
+
 __all__ = [
     "OptionsDialog",
     "build_options_dialog",
@@ -36,7 +39,8 @@ def add_separator(layout: QVBoxLayout) -> None:
     """Add a thin horizontal separator between option groups in a dialog's layout."""
     line = QFrame()
     line.setFrameShape(QFrame.Shape.HLine)
-    line.setFrameShadow(QFrame.Shadow.Sunken)
+    line.setFrameShadow(QFrame.Shadow.Plain)
+    line.setProperty("datalab_dialog_divider", True)
     layout.addWidget(line)
 
 
@@ -55,13 +59,18 @@ class OptionsDialog(QDialog):
         self.setModal(False)
         self.setWindowModality(Qt.WindowModality.NonModal)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
         layout.addWidget(content)
         self._content = content
+        self.refresh_theme_style()
+
+    def refresh_theme_style(self, *, dark: bool | None = None) -> None:
+        self.setStyleSheet(options_dialog_style(dark=is_dark_theme() if dark is None else dark))
 
     def open_dialog(self) -> None:
         """Show the dialog and bring it to the front (idempotent)."""
+        self.refresh_theme_style()
         self.show()
         self.raise_()
         self.activateWindow()

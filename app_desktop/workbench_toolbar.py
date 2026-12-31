@@ -16,7 +16,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app_desktop.theme import TOOLBAR_HEIGHT, workbench_toolbar_style
+from app_desktop.icons import make_icon, toolbar_icon_colors
+from app_desktop.theme import TOOLBAR_HEIGHT, is_dark_theme, workbench_toolbar_style
 from app_desktop.workbench_visual_contract import TOOLBAR_OBJECT
 
 
@@ -56,9 +57,33 @@ def _call_owner(owner: object, *method_names: str) -> Callable[[bool], None]:
     return _slot
 
 
-def _standard_icon(owner: object, icon: QStyle.StandardPixmap):
-    typed_owner = cast(_OwnerProtocol, owner)
-    return typed_owner.style().standardIcon(icon)
+def _make_toolbar_divider() -> QFrame:
+    line = QFrame()
+    line.setFrameShape(QFrame.Shape.VLine)
+    line.setFrameShadow(QFrame.Shadow.Plain)
+    line.setProperty("datalab_toolbar_divider", True)
+    line.setFixedHeight(28)
+    return line
+
+
+def _icon_for_role(icon_name: str, role: str, *, dark: bool):
+    colors = toolbar_icon_colors(dark=dark)
+    normal, disabled = colors.get(role, colors["default"])
+    return make_icon(icon_name, color=normal, disabled_color=disabled, size=20)
+
+
+def refresh_workbench_toolbar_icons(owner: object, *, dark: bool | None = None) -> None:
+    """Re-tint every vector toolbar icon when the desktop theme toggles."""
+    dark = is_dark_theme() if dark is None else bool(dark)
+    toolbar = getattr(owner, "workbench_bar", None)
+    if toolbar is None:
+        return
+    for button in toolbar.findChildren(QToolButton):
+        icon_name = button.property("datalab_icon_name")
+        if not icon_name:
+            continue
+        role = str(button.property("datalab_icon_role") or "default")
+        button.setIcon(_icon_for_role(str(icon_name), role, dark=dark))
 
 
 def make_toolbar_button(
@@ -66,16 +91,26 @@ def make_toolbar_button(
     text_zh: str,
     text_en: str,
     object_name: str,
-    icon: QStyle.StandardPixmap,
+    icon: str | QStyle.StandardPixmap,
     *methods: str,
     tooltip_zh: str,
     tooltip_en: str,
+    icon_role: str = "default",
 ) -> QToolButton:
     button = QToolButton()
     button.setObjectName(object_name)
     button.setText(_translate(owner, text_zh, text_en))
     button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-    button.setIcon(_standard_icon(owner, icon))
+    if isinstance(icon, str):
+        button.setProperty("datalab_icon_name", icon)
+        button.setProperty("datalab_icon_role", icon_role)
+        button.setIcon(_icon_for_role(icon, icon_role, dark=is_dark_theme()))
+    else:
+        style_fn = getattr(owner, "style", None)
+        if callable(style_fn):
+            owner_style = style_fn()
+            if owner_style is not None:
+                button.setIcon(owner_style.standardIcon(icon))
     button.setIconSize(QSize(20, 20))
     button.setAutoRaise(True)
     button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
@@ -117,18 +152,14 @@ def build_workbench_toolbar(owner: object) -> QWidget:
     toolbar.setStyleSheet(workbench_toolbar_style())
 
     layout = QHBoxLayout(toolbar)
-    layout.setContentsMargins(10, 4, 10, 4)
-    layout.setSpacing(8)
+    layout.setContentsMargins(12, 5, 12, 5)
+    layout.setSpacing(6)
 
     identity_label = QLabel("DataLab")
     identity_label.setObjectName("workbench_identity_label")
     layout.addWidget(identity_label)
-    layout.addSpacing(6)
+    layout.addSpacing(8)
 
-    # Compute-mode selector slot (left of the workspace buttons). The real
-    # ``mode_combo`` is created later in ``panels.build_ui`` (after this toolbar),
-    # so we reserve a labelled slot here and let ``panels.py`` insert the combo into
-    # ``_toolbar_mode_slot`` once it exists (lazy/after-build, like the option panels).
     mode_label = QLabel("模式：")
     mode_label.setObjectName("workbench_mode_label")
     register = getattr(owner, "_register_text", None)
@@ -140,14 +171,16 @@ def build_workbench_toolbar(owner: object) -> QWidget:
     mode_slot.setSpacing(0)
     dynamic_owner._toolbar_mode_slot = mode_slot
     layout.addLayout(mode_slot)
-    layout.addSpacing(8)
+    layout.addSpacing(4)
+    layout.addWidget(_make_toolbar_divider())
+    layout.addSpacing(4)
 
     dynamic_owner.new_workspace_button = make_toolbar_button(
         owner,
         "新建",
         "New",
         "new_workspace_button",
-        QStyle.StandardPixmap.SP_FileIcon,
+        "file_plus",
         "new_workspace",
         tooltip_zh="新建空白工作区。",
         tooltip_en="Create a blank workspace.",
@@ -157,7 +190,7 @@ def build_workbench_toolbar(owner: object) -> QWidget:
         "打开",
         "Open",
         "open_workspace_button",
-        QStyle.StandardPixmap.SP_DirOpenIcon,
+        "folder_open",
         "open_workspace",
         tooltip_zh="打开已有 .datalab 工作区。",
         tooltip_en="Open an existing .datalab workspace.",
@@ -167,7 +200,7 @@ def build_workbench_toolbar(owner: object) -> QWidget:
         "保存",
         "Save",
         "save_workspace_button",
-        QStyle.StandardPixmap.SP_DialogSaveButton,
+        "save",
         "save_workspace",
         tooltip_zh="保存当前工作区；示例模板会要求另存为。",
         tooltip_en="Save the current workspace; example templates require Save As.",
@@ -177,7 +210,7 @@ def build_workbench_toolbar(owner: object) -> QWidget:
         "示例",
         "Examples",
         "open_examples_button",
-        QStyle.StandardPixmap.SP_FileDialogListView,
+        "layout_grid",
         "open_example_workspace",
         tooltip_zh="打开内置示例工作区作为只读模板。",
         tooltip_en="Open a bundled example workspace as a read-only template.",
@@ -191,32 +224,32 @@ def build_workbench_toolbar(owner: object) -> QWidget:
     ):
         layout.addWidget(widget)
 
-    layout.addSpacing(8)
+    layout.addSpacing(4)
+    layout.addWidget(_make_toolbar_divider())
+    layout.addSpacing(4)
 
     dynamic_owner.workbench_run_button = make_toolbar_button(
         owner,
         "运行",
         "Run",
         "workbench_run_button",
-        QStyle.StandardPixmap.SP_MediaPlay,
+        "play",
         "_start_calculation_if_idle",
         tooltip_zh="运行当前配置的计算。",
         tooltip_en="Run the calculation with the current configuration.",
+        icon_role="run",
     )
     dynamic_owner.workbench_stop_button = make_toolbar_button(
         owner,
         "停止",
         "Stop",
         "workbench_stop_button",
-        QStyle.StandardPixmap.SP_MediaStop,
+        "square_stop",
         "_stop_current_worker",
         tooltip_zh="停止正在运行的计算。",
         tooltip_en="Stop the running calculation.",
+        icon_role="stop",
     )
-    # Ctrl/⌘+Return runs from the toolbar 运行 button (the bottom 开始执行 button that used
-    # to own this shortcut was removed in 4·4c). 停止 starts disabled — the run/stop state
-    # machine (window_extrapolation_mixin._set_button_to_stop_mode/_run_mode) enables 停止
-    # and disables 运行 while a job runs, then reverses when it finishes.
     from PySide6.QtGui import QKeySequence
 
     dynamic_owner.workbench_run_button.setShortcut(QKeySequence("Ctrl+Return"))
@@ -225,21 +258,15 @@ def build_workbench_toolbar(owner: object) -> QWidget:
     layout.addWidget(dynamic_owner.workbench_stop_button)
     set_toolbar_run_state(owner, running=False)
 
-    # 计算 options button. Opens a resizable, non-modal QDialog window — see
-    # app_desktop.options_dialogs. Only the button lives here; panels.py builds the dialog
-    # (reparenting the real option controls) once those controls exist (lazy/after-build),
-    # then binds the button to open its dialog. LaTeX options moved to a result-panel entry
-    # (result_latex_options_button) — user: 工具栏不需要 latex, 单独的 LaTeX 选项入口.
     dynamic_owner.workbench_compute_options_button = make_toolbar_button(
         owner,
         "计算",
         "Compute",
         "workbench_compute_options_button",
-        QStyle.StandardPixmap.SP_ComputerIcon,
+        "sliders",
         tooltip_zh="精度与并行/资源选项。",
         tooltip_en="Precision and parallel/resource options.",
     )
-    dynamic_owner.workbench_compute_options_button.setCheckable(True)
     layout.addWidget(dynamic_owner.workbench_compute_options_button)
 
     layout.addStretch(1)
@@ -262,7 +289,7 @@ def build_workbench_toolbar(owner: object) -> QWidget:
         "历史",
         "History",
         "history_button",
-        QStyle.StandardPixmap.SP_FileDialogDetailedView,
+        "history",
         "_toggle_history_popup",
         tooltip_zh="打开结果历史（恢复、对比、删除等）。",
         tooltip_en="Open the result history (restore, compare, delete, …).",
@@ -274,7 +301,7 @@ def build_workbench_toolbar(owner: object) -> QWidget:
         "文档",
         "Docs",
         "docs_button",
-        QStyle.StandardPixmap.SP_MessageBoxQuestion,
+        "book_open",
         "_show_docs",
         tooltip_zh="打开离线桌面帮助文档。",
         tooltip_en="Open the offline desktop documentation.",
@@ -284,7 +311,7 @@ def build_workbench_toolbar(owner: object) -> QWidget:
         "检查更新",
         "Updates",
         "check_updates_button",
-        QStyle.StandardPixmap.SP_BrowserReload,
+        "refresh_cw",
         "_check_for_updates",
         tooltip_zh="检查 GitHub 发布页上的新版本。",
         tooltip_en="Check GitHub releases for a newer version.",

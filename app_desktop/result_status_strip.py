@@ -14,7 +14,8 @@ from typing import Any
 
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
-from app_desktop.theme import is_dark_theme, result_overview_card_style
+from app_desktop.theme import is_dark_theme
+from app_desktop.theme_controls import status_strip_style
 from app_desktop.workbench_results import _overview_state, _status_badge
 
 _MODE_METHOD_COMBOS: dict[str, tuple[str, ...]] = {
@@ -63,7 +64,7 @@ def build_result_status_strip(owner: Any) -> QWidget:
     """Create the strip and stash its labels on ``owner``. Returns the strip."""
     strip = QFrame()
     strip.setObjectName("result_status_strip")
-    strip.setStyleSheet(result_overview_card_style(dark=is_dark_theme()))
+    strip.setStyleSheet(status_strip_style(dark=is_dark_theme()))
     layout = QHBoxLayout(strip)
     layout.setContentsMargins(8, 2, 8, 2)
     layout.setSpacing(10)
