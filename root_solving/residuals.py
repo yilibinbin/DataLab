@@ -27,21 +27,96 @@ def golden_section_iteration_count(
     return min(required, maximum)
 
 
+class BracketDiscontinuityError(ValueError):
+    """Raised when a sampled sign change resolves to a pole or jump discontinuity."""
+
+
+_POLE_MSG = (
+    "二分残差未收敛，可能存在极点或间断。",
+    "Bisection residual did not converge. Possible pole or discontinuity.",
+)
+
+
+def _float64_usable(values: Sequence[mp.mpf], tol: float) -> bool:
+    if not (math.isfinite(tol) and tol > 1e-305):
+        return False
+    for value in values:
+        if not mp.isfinite(value):
+            return False
+        if value != 0:
+            as_float = abs(float(value))
+            if not (0.0 < as_float < math.inf):
+                return False
+    return True
+
+
+def _discontinuity_error(exc: Exception | None = None) -> BracketDiscontinuityError:
+    if exc is not None:
+        text = str(exc)
+        if " / " in text:
+            return BracketDiscontinuityError(text)
+    return BracketDiscontinuityError(_dual_msg(*_POLE_MSG))
+
+
+def _is_pole_or_discontinuity(
+    function: Callable[[mp.mpf], mp.mpf],
+    root: mp.mpf,
+    left: mp.mpf,
+    right: mp.mpf,
+    root_value: mp.mpf,
+    final_width: mp.mpf = mp.zero,
+) -> bool:
+    if not mp.isfinite(root_value):
+        return True
+    res = abs(root_value)
+    if res == 0:
+        return False
+    margin = min(root - left, right - root)
+    base_step = max(16 * mp.eps * max(abs(root), mp.zero), 4 * final_width)
+    if base_step <= 0:
+        base_step = 16 * mp.eps * (right - left)
+    if margin <= 8 * base_step:
+        # Too close to bracket edge (including 1-ULP brackets): cannot classify as pole.
+        return False
+    d1 = base_step
+    d2 = min(64 * d1, margin / 2)
+    if d2 <= 4 * d1:
+        return False
+    try:
+        v1_lo, v1_hi = function(root - d1), function(root + d1)
+        v2_lo, v2_hi = function(root - d2), function(root + d2)
+    except Exception:
+        return True
+    if not all(mp.isfinite(v) for v in (v1_lo, v1_hi, v2_lo, v2_hi)):
+        return True
+    a1_lo, a1_hi = abs(v1_lo), abs(v1_hi)
+    a2_lo, a2_hi = abs(v2_lo), abs(v2_hi)
+    if min(a1_lo, a1_hi) > 2 * max(a2_lo, a2_hi) and res > max(a2_lo, a2_hi):
+        return True
+    if (v1_lo < 0) != (v1_hi < 0) and (v2_lo < 0) != (v2_hi < 0):
+        outer_max = max(a2_lo, a2_hi)
+        if outer_max > 0 and min(a1_lo, a1_hi) >= mp.mpf("0.8") * outer_max and res >= mp.mpf("0.8") * outer_max:
+            return True
+    return False
+
+
 def brentq_scan_bracket(
     function: Callable[[mp.mpf], mp.mpf], lower: mp.mpf, upper: mp.mpf,
 ) -> mp.mpf:
     lo_f, hi_f = float(lower), float(upper)
     xtol = min(2e-12, 1e-12 * float(upper - lower))
-    if not (math.isfinite(lo_f) and math.isfinite(hi_f) and lo_f < hi_f and xtol > 0.0):
+    if not (math.isfinite(lo_f) and math.isfinite(hi_f) and lo_f < hi_f):
         return mp.nan
-    endpoint_scale = max(abs(function(lower)), abs(function(upper)))
+    try:
+        end_vals = (function(lower), function(upper))
+    except Exception:
+        return mp.nan
+    if not _float64_usable(end_vals, xtol):
+        return mp.nan
     optimize = importlib.import_module("scipy.optimize")
     result = optimize.root_scalar(lambda x: float(function(mp.mpf(str(x)))),
                                   bracket=(lo_f, hi_f), method="brentq", xtol=xtol)
-    root = mp.mpf(str(result.root)) if result.converged else mp.nan
-    if mp.isfinite(root) and mp.isfinite(endpoint_scale) and endpoint_scale > 0 and abs(function(root)) >= endpoint_scale:
-        return mp.nan
-    return root
+    return mp.mpf(str(result.root)) if result.converged else mp.nan
 
 
 def bounded_scan_minimum(
@@ -50,7 +125,13 @@ def bounded_scan_minimum(
     width = upper - lower
     lo_f, hi_f = float(lower), float(upper)
     xatol = min(1e-5, 1e-5 * float(width))
-    if not (math.isfinite(lo_f) and math.isfinite(hi_f) and lo_f < hi_f and xatol > 0.0):
+    if not (math.isfinite(lo_f) and math.isfinite(hi_f) and lo_f < hi_f):
+        return None
+    try:
+        probe_vals = (function(lower), function((lower + upper) / 2), function(upper))
+    except Exception:
+        return None
+    if not _float64_usable(probe_vals, xatol / 3.0):
         return None
 
     def objective(value: float) -> float:
@@ -90,35 +171,60 @@ def _remaining_sign_change(
     return None
 
 
+def _eval_or_discontinuity(function: Callable[[mp.mpf], mp.mpf], point: mp.mpf) -> mp.mpf:
+    try:
+        value = function(point)
+    except Exception as exc:
+        raise _discontinuity_error(exc) from exc
+    if not mp.isfinite(value):
+        raise _discontinuity_error()
+    return value
+
+
 def bisect_scan_bracket(
     function: Callable[[mp.mpf], mp.mpf], left: mp.mpf, right: mp.mpf, evidence: dict[str, object],
     extra_exact_zeros: list[mp.mpf] | None = None,
 ) -> mp.mpf:
     """Bisect a sampled sign change, leaving its original evidence endpoints intact."""
-    if right <= left:
-        raise ValueError(_dual_msg("二分区间左端点必须小于右端点。", "Bisection bracket must be increasing."))
+    if not (mp.isfinite(left) and mp.isfinite(right) and left < right):
+        raise ValueError(_dual_msg(
+            "二分区间端点必须有限且递增。", "Bisection bracket endpoints must be finite and increasing.",
+        ))
     left_value, right_value = function(left), function(right)
+    if not (mp.isfinite(left_value) and mp.isfinite(right_value)):
+        raise ValueError(_dual_msg(
+            "二分区间两端的函数值必须有限且异号。", "Bisection bracket values must be finite and of opposite signs.",
+        ))
     if left_value == 0:
         return left
     if right_value == 0:
         return right
     negative_left = left_value < 0
-    if not (mp.isfinite(left_value) and mp.isfinite(right_value)) or negative_left == (right_value < 0):
+    if negative_left == (right_value < 0):
         raise ValueError(_dual_msg(
             "二分区间两端的函数值必须有限且异号。", "Bisection bracket values must be finite and of opposite signs.",
         ))
-    endpoint_scale = max(abs(left_value), abs(right_value))
+    orig_left, orig_right = left, right
+    if left < 0 < right:
+        zero_val = _eval_or_discontinuity(function, mp.zero)
+        if zero_val == 0:
+            remaining = _remaining_sign_change(function, left, mp.zero, right, negative_left)
+            if remaining is None:
+                return mp.zero
+            if extra_exact_zeros is not None:
+                extra_exact_zeros.append(mp.zero)
+            left, right = remaining
+        elif (zero_val < 0) == negative_left:
+            left = mp.zero
+        else:
+            right = mp.zero
     for _ in range(10_000):
         if right - left <= mp.eps * max(abs(left), abs(right), right - left):
             break
         midpoint = (left + right) / 2
         if midpoint == left or midpoint == right:
             break
-        value = function(midpoint)
-        if not mp.isfinite(value):
-            raise ValueError(_dual_msg(
-                "二分残差未收敛，可能存在极点或间断。", "Bisection residual did not converge. Possible pole or discontinuity.",
-            ))
+        value = _eval_or_discontinuity(function, midpoint)
         if value == 0:
             remaining = _remaining_sign_change(function, left, midpoint, right, negative_left)
             if remaining is None:
@@ -132,16 +238,85 @@ def bisect_scan_bracket(
         else:
             right = midpoint
     midpoint = (left + right) / 2
-    mid_val = function(midpoint)
-    incomplete = right - left > mp.eps * max(abs(left), abs(right), right - left)
-    if not mp.isfinite(mid_val) or (not incomplete and endpoint_scale > 0 and abs(mid_val) >= endpoint_scale):
-        raise ValueError(_dual_msg(
-            "二分残差未收敛，可能存在极点或间断。", "Bisection residual did not converge. Possible pole or discontinuity.",
-        ))
-    if incomplete:
+    mid_val = _eval_or_discontinuity(function, midpoint)
+    final_width = right - left
+    if _is_pole_or_discontinuity(function, midpoint, orig_left, orig_right, mid_val, final_width):
+        raise _discontinuity_error()
+    if final_width > mp.eps * max(abs(left), abs(right), final_width):
         evidence["refinement_incomplete"] = True
-        evidence["final_width"] = right - left
+        evidence["final_width"] = final_width
     return midpoint
+
+
+def refine_scalar_bracket(
+    function: Callable[[mp.mpf], mp.mpf],
+    lower: mp.mpf,
+    upper: mp.mpf,
+    precision: int,
+    evidence: dict[str, object],
+    extra_exact_zeros: list[mp.mpf] | None = None,
+    scaled_tolerance: mp.mpf | None = None,
+    used_backends: set[str] | None = None,
+) -> mp.mpf:
+    bisect_lo, bisect_hi = lower, upper
+    try:
+        if precision <= 16:
+            root = brentq_scan_bracket(function, lower, upper)
+            preferred = "scipy"
+        else:
+            root = mp.mpf(solve_normalized_anderson(function, (lower, upper)))
+            preferred = "mpmath"
+        if mp.isfinite(root) and lower <= root <= upper:
+            root_val = _eval_or_discontinuity(function, root)
+            if root_val == 0:
+                left_val = function(lower)
+                remaining = _remaining_sign_change(function, lower, root, upper, left_val < 0) if mp.isfinite(left_val) else None
+                if remaining is None:
+                    if used_backends is not None:
+                        used_backends.add(preferred)
+                    return root
+                if extra_exact_zeros is not None:
+                    extra_exact_zeros.append(root)
+                bisect_lo, bisect_hi = remaining
+            else:
+                width = mp.mpf(min(2e-12, 1e-12 * float(upper - lower)) + 8.88e-16 * abs(float(root))) if preferred == "scipy" else mp.zero
+                if _is_pole_or_discontinuity(function, root, lower, upper, root_val, width):
+                    raise _discontinuity_error()
+                if scaled_tolerance is None or scan_candidate_is_valid(abs(root_val), scaled_tolerance):
+                    if used_backends is not None:
+                        used_backends.add(preferred)
+                    return root
+    except BracketDiscontinuityError:
+        raise
+    except Exception:
+        pass
+    if used_backends is not None:
+        used_backends.add("mpmath")
+    return bisect_scan_bracket(function, bisect_lo, bisect_hi, evidence, extra_exact_zeros)
+
+
+def scan_bracket_tolerance(
+    tolerance: mp.mpf,
+    left_x: mp.mpf,
+    left_y: mp.mpf,
+    right_x: mp.mpf,
+    right_y: mp.mpf,
+    nominal_inputs: Mapping[str, mp.mpf],
+    *,
+    configured_tolerance: bool,
+) -> mp.mpf:
+    scaled = scan_candidate_tolerance(
+        tolerance, (left_y, right_y), nominal_inputs, configured_tolerance=configured_tolerance,
+    )
+    if configured_tolerance:
+        return scaled
+    width = abs(right_x - left_x)
+    if width <= 0:
+        return scaled
+    slope = abs(right_y - left_y) / width
+    x_scale = max(abs(left_x), abs(right_x), width)
+    rounding_floor = 64 * mp.eps * x_scale * slope
+    return min(tolerance, max(scaled, rounding_floor))
 
 
 def scan_refinement_warning(
