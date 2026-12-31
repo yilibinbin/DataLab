@@ -28,6 +28,7 @@ from root_solving.residuals import (
     ScanRootCandidate as _ScanRootCandidate,
     bounded_scan_minimum,
     deduplicate_scan_root_candidates as _deduplicate_scan_root_candidates,
+    extra_zero_candidates,
     golden_section_iteration_count,
     join_scan_diagnostics,
     refine_scalar_bracket,
@@ -36,6 +37,7 @@ from root_solving.residuals import (
     scan_candidate_tolerance,
     scan_refinement_warnings,
     solve_normalized_anderson,
+    summarize_bracket_discontinuities,
     validate_scan_residuals,
 )
 from root_solving.uncertainty_policy import attach_root_uncertainty
@@ -322,8 +324,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
         configured_scan_step = (upper - lower) / sample_count
         root_candidates: list[_ScanRootCandidate] = []
         incomplete: list[tuple[_ScanRootCandidate, bool]] = []
-        bracket_warnings: list[str] = []
-        used_backends: set[str] = set()
+        bracket_discontinuities: list[tuple[int, str]] = []
 
         def local_tolerance(*values: mp.mpf) -> mp.mpf:
             return scan_candidate_tolerance(
@@ -370,15 +371,14 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                 )
                 try:
                     value = _refine_scalar_bracket(
-                        system, unknown.name, left_x, right_x, problem.precision, evidence, extra_zeros,
-                        tolerance if tolerance < residual_tolerance else None, used_backends,
+                        system, unknown.name, left_x, right_x, problem.precision, evidence, extra_zeros, tolerance,
                     )
                 except BracketDiscontinuityError as exc:
-                    bracket_warnings.append(str(exc))
+                    bracket_discontinuities.append((index, str(exc)))
                 else:
                     root_candidates.append(_ScanRootCandidate(value, frozenset({"bracketed_sign_change"}), evidence, residual_tolerance=tolerance))
                 finally:
-                    root_candidates.extend(_ScanRootCandidate(z, evidence={"kind": "exact_sample", "sample": z}) for z in extra_zeros)
+                    root_candidates.extend(extra_zero_candidates(extra_zeros, evidence))
 
         triples = zip(samples, samples[1:], samples[2:], strict=False)
         for index, (left, center, right) in enumerate(triples, start=2):
@@ -389,7 +389,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
                 continue
             if abs(center_y) < abs(left_y) and abs(center_y) < abs(right_y):
                 evidence = {"kind": "local_minimum", "left": left_x, "right": right_x, "sample_index": index}
-                candidate = _refine_abs_minimum(system, unknown.name, left_x, right_x, problem.precision, evidence, used_backends)
+                candidate = _refine_abs_minimum(system, unknown.name, left_x, right_x, problem.precision, evidence)
                 residual = abs(_evaluate_scan_point(system, unknown.name, candidate))
                 candidate_tolerance = local_tolerance(left_y, center_y, right_y)
                 valid = scan_candidate_is_valid(residual, candidate_tolerance)
@@ -444,7 +444,10 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
         )
         max_roots = _scan_max_roots(scan_config)
         unique_candidates = unique_candidates[:max_roots]
-        warnings = [*scan_refinement_warnings(unique_candidates, incomplete, valid_candidates.values(), cluster_tolerance), *bracket_warnings]
+        returned_backends = {c.evidence["backend"] for c in unique_candidates if "backend" in c.evidence}
+        if not returned_backends:
+            returned_backends = {c.evidence["backend"] for c in root_candidates if "backend" in c.evidence}
+        warnings = [*scan_refinement_warnings(unique_candidates, incomplete, valid_candidates.values(), cluster_tolerance), *summarize_bracket_discontinuities(bracket_discontinuities)]
         if not unique_candidates:
             if warnings:
                 raise ValueError(join_scan_diagnostics(warnings))
@@ -468,7 +471,7 @@ def _solve_scan_multiple(problem: RootProblem, system: RootExpressionSystem) -> 
         }
         candidate = _Candidate(
             unique_roots,
-            "mpmath" if (problem.precision > 16 or (used_backends and "scipy" not in used_backends)) else "scipy",
+            "mpmath" if (problem.precision > 16 or (returned_backends and "scipy" not in returned_backends)) else "scipy",
             warnings=tuple(warnings),
             details=details,
         )
@@ -498,28 +501,31 @@ def _evaluate_scan_point(system: RootExpressionSystem, unknown_name: str, value:
 def _refine_scalar_bracket(
     system: RootExpressionSystem, unknown_name: str, lower: mp.mpf, upper: mp.mpf, precision: int,
     evidence: dict[str, object], extra_exact_zeros: list[mp.mpf] | None = None,
-    scaled_tolerance: mp.mpf | None = None, used_backends: set[str] | None = None,
+    scaled_tolerance: mp.mpf | None = None,
 ) -> mp.mpf:
+    def _probe(dps: int) -> Callable[[mp.mpf], mp.mpf]:
+        hi = replace(system, precision=dps)
+        return lambda value: hi.evaluate({unknown_name: value})
+
     with precision_guard(max(16, precision), clamp_max=MAX_MPMATH_DPS):
         active = replace(system, precision=16) if precision < 16 else system
         return refine_scalar_bracket(
             lambda value: active.evaluate({unknown_name: value}),
-            lower, upper, precision, evidence, extra_exact_zeros, scaled_tolerance, used_backends,
+            lower, upper, precision, evidence, extra_exact_zeros, scaled_tolerance,
+            probe_factory=_probe,
         )
 
 
 def _refine_abs_minimum(
     system: RootExpressionSystem, unknown_name: str, lower: mp.mpf, upper: mp.mpf, precision: int,
-    evidence: dict[str, object], used_backends: set[str] | None = None,
+    evidence: dict[str, object],
 ) -> mp.mpf:
     if precision <= 16:
         minimum = bounded_scan_minimum(lambda x: system.evaluate({unknown_name: x}), lower, upper, evidence)
         if minimum is not None:
-            if used_backends is not None:
-                used_backends.add("scipy")
+            evidence["backend"] = "scipy"
             return minimum
-    if used_backends is not None:
-        used_backends.add("mpmath")
+    evidence["backend"] = "mpmath"
     return _golden_section_abs_minimum(system, unknown_name, lower, upper, max(16, precision), evidence)
 
 

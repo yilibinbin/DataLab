@@ -101,7 +101,7 @@ def test_w3_brent_rounding_does_not_lose_a_representable_root():
     result = _scan("x-1000000-1/2**22", "1000000", "1000000.000001", 16)
     assert len(result.roots) == 1 and not result.warnings
     with precision_guard(56):
-        # Slope-floored rounding tolerance accepts brentq's 1.46e-17 relative-error root (0.06 ULP in float64).
+        # Slope-floored rounding tolerance accepts brentq's 1.46e-17 relative-error root (~0.125 ULP in binary64).
         assert abs((result.roots[0].value - 1000000) - mp.one / 2**22) <= mp.mpf("1e-10")
 
 
