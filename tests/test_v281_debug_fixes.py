@@ -103,9 +103,18 @@ def test_result_status_strip_tracks_active_mode_method_and_elapsed(qtbot: Any) -
     start_run_progress(window)
     assert window._last_result_elapsed is None
     stop_run_progress(window)
-    assert isinstance(window._last_result_elapsed, float)
-    assert window._last_result_elapsed >= 0.0
+    first_elapsed = window._last_result_elapsed
+    assert isinstance(first_elapsed, float)
+    assert first_elapsed >= 0.0
     assert "—" not in window._result_status_strip_elapsed.text()
+
+    # Calling stop_run_progress again while already stopped (e.g. language switch)
+    # must preserve the captured run duration rather than adding idle time.
+    import time
+
+    time.sleep(0.05)
+    stop_run_progress(window)
+    assert window._last_result_elapsed == first_elapsed
 
 
 def test_overview_popover_english_colon_and_uncertainty_semantics(qtbot: Any) -> None:
@@ -165,6 +174,7 @@ def test_crash_reporter_rejects_non_https_non_loopback_urls() -> None:
     with mock.patch("shared.crash_reporter._urlrequest.urlopen") as m_open:
         assert send_crash_report({"exc_class": "Test"}, url="file:///etc/passwd") is False
         assert send_crash_report({"exc_class": "Test"}, url="http://example.com/crash") is False
+        assert send_crash_report({"exc_class": "Test"}, url="https://[unclosed") is False
         m_open.assert_not_called()
 
 

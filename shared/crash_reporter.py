@@ -183,9 +183,13 @@ def send_crash_report(
             len(body), MAX_REPORT_BYTES,
         )
         body = body[:MAX_REPORT_BYTES]
-    parsed = _urlparse.urlparse(target)
-    scheme = (parsed.scheme or "").lower()
-    host = (parsed.hostname or "").lower()
+    try:
+        parsed = _urlparse.urlparse(target)
+        scheme = (parsed.scheme or "").lower()
+        host = (parsed.hostname or "").lower()
+    except ValueError as exc:
+        _logger.warning("crash_reporter: invalid URL %r: %s", target, exc)
+        return False
     if scheme != "https" and not (scheme == "http" and host in {"localhost", "127.0.0.1", "::1"}):
         _logger.warning("crash_reporter: rejecting unsafe URL scheme/host: %s", scheme)
         return False
