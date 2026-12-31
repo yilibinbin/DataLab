@@ -137,6 +137,7 @@ def test_compute_pages_render_two_pane_workbench_empty_state(client, path):
     assert 'class="workbench-config"' in html
     assert 'class="workbench-output"' in html
     assert 'class="results-empty"' in html
+    assert 'data-i18n-aria="workbench.emptyAria"' in html
     assert 'class="stream-dot"' in html
 
 
@@ -162,8 +163,13 @@ def test_style_css_uses_unified_slate_blue_tokens_and_responsive_grid():
         ".collab-dialog-header",
         ".collab-link-row",
         ".stream-dot",
+        "@media (prefers-reduced-motion: reduce)",
+        ".page:has(.stream-progress:not([hidden])) .workbench-output",
+        ".theme-light .collab-btn-danger",
     ):
         assert selector in css, f"missing rule {selector}"
+    assert "color: #b42318;" in css
+    assert "color: #fca5a5;" in css
     for legacy in ("#0d1b2a", "#45d3ff"):
         assert legacy not in css.lower(), f"legacy color {legacy} should be removed"
 
@@ -175,6 +181,7 @@ def test_workbench_empty_i18n_keys_present_in_both_languages():
     end = text.index("  };", en_start)
     zh_block, en_block = text[zh_start:en_start], text[en_start:end]
     for key in (
+        "workbench.emptyAria",
         "workbench.emptyTitle",
         "workbench.emptyHint",
         "workbench.emptyStep1",

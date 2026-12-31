@@ -377,6 +377,9 @@ a { color: var(--accent-text); }
     position: sticky;
     top: calc(var(--topbar-offset) + 0.5rem);
   }
+  .page:has(.stream-progress:not([hidden])) .workbench-output {
+    top: calc(var(--topbar-offset) + 4rem);
+  }
   .results-empty {
     display: block;
   }
@@ -628,6 +631,7 @@ button.primary:focus-visible {
 
 .results {
   margin-top: 18px;
+  scroll-margin-top: calc(var(--topbar-offset) + 4rem);
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -1218,8 +1222,12 @@ tbody tr:hover td {
 }
 .collab-btn-danger {
   background: transparent;
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  color: #ef4444;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+.theme-light .collab-btn-danger {
+  border-color: rgba(180, 35, 24, 0.35);
+  color: #b42318;
 }
 .collab-btn-danger:hover:not(:disabled) {
   background: rgba(239, 68, 68, 0.12);
@@ -1283,6 +1291,11 @@ tbody tr:hover td {
 @keyframes stream-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.45; transform: scale(0.85); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stream-dot {
+    animation: none;
+  }
 }
 #stream-stage { font-weight: 600; color: var(--text); }
 .stream-elapsed-wrap { color: var(--muted); font-size: 13px; }

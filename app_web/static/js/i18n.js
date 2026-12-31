@@ -23,6 +23,7 @@
       'stream.resubmit': '重新提交',
 
       // Workbench empty state
+      'workbench.emptyAria': '结果预览',
       'workbench.emptyTitle': '等待计算结果',
       'workbench.emptyHint': '在左侧配置数据与方法后点击提交，此处将实时显示结果表、诊断指标、图像与 LaTeX 导出。',
       'workbench.emptyStep1': '粘贴或上传数据',
@@ -553,6 +554,7 @@
       'stream.resubmit': 'Resubmit',
 
       // Workbench empty state
+      'workbench.emptyAria': 'Results preview',
       'workbench.emptyTitle': 'Ready for results',
       'workbench.emptyHint': 'Configure data and method on the left and submit to view tables, diagnostics, plots, and LaTeX exports here.',
       'workbench.emptyStep1': 'Paste or upload data',
