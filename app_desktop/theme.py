@@ -263,6 +263,10 @@ def formula_preview_surface_style(*, dark: bool | None = None) -> str:
     return f"background: {background}; color: {color}; border: 1px solid {border}; border-radius: {RADIUS_CONTROL}px; padding: 12px;"
 
 
+def formula_preview_text_color(*, dark: bool | None = None) -> str:
+    return "#f8fafc" if (is_dark_theme() if dark is None else bool(dark)) else "#111827"
+
+
 def formula_preview_error_surface_style(*, dark: bool | None = None) -> str:
     dark = is_dark_theme() if dark is None else bool(dark)
     background = "#431407" if dark else "#fff4f2"
@@ -775,26 +779,13 @@ QFrame#workbench_status_strip {{
 
 
 def compact_button_style() -> str:
-    return """
-QPushButton {
-    min-height: 24px;
-    padding: 2px 8px;
-}
-"""
+    return "QPushButton { min-height: 24px; padding: 2px 8px; }"
 
 
 def round_icon_button_style() -> str:
-    # Plain (non-f) QSS string with literal braces elsewhere — keep the radius literal (6 = CONTROL)
-    # rather than convert the whole block to an f-string just for one value.
+    # Keep radius literal (6 = CONTROL) to avoid f-string brace escaping.
     return """
-QPushButton {
-    border-radius: 6px;
-    padding: 4px;
-}
-QPushButton:hover {
-    background-color: rgba(0, 0, 0, 0.08);
-}
-QPushButton:pressed {
-    background-color: rgba(0, 0, 0, 0.16);
-}
+QPushButton { border-radius: 6px; padding: 4px; }
+QPushButton:hover { background-color: rgba(0, 0, 0, 0.08); }
+QPushButton:pressed { background-color: rgba(0, 0, 0, 0.16); }
 """

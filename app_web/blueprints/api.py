@@ -10,8 +10,7 @@ from datalab_latex.formula_render_service import (
     RenderRequest,
     render_formula_metadata,
 )
-from formula_help import get_function_help, get_method_description
-from shared.formula_defaults import DEFAULT_THREE_POINT_FORMULA
+from formula_help import get_function_help, get_method_description, substitute_help_placeholders
 from shared.ui_specs import (
     EXTRAPOLATION_METHOD_SPECS,
     METHOD_DISPLAY_ORDER,
@@ -209,15 +208,6 @@ def api_help_specs():
     try:
         help_specs = json.loads(help_specs_path.read_text(encoding="utf-8"))
 
-        def _substitute_placeholders(obj: object) -> object:
-            if isinstance(obj, str):
-                return obj.replace("{{DEFAULT_THREE_POINT_FORMULA}}", DEFAULT_THREE_POINT_FORMULA)
-            if isinstance(obj, dict):
-                return {k: _substitute_placeholders(v) for k, v in obj.items()}
-            if isinstance(obj, list):
-                return [_substitute_placeholders(v) for v in obj]
-            return obj
-
         def _as_dict(value: object) -> dict:
             return value if isinstance(value, dict) else {}
 
@@ -239,7 +229,7 @@ def api_help_specs():
                 formula_help = _placeholder_en("Available Functions", "Documentation coming soon.")
             else:
                 formula_help = _as_dict(formula_help_map.get("zh")) or _as_dict(formula_help_map.get("en"))
-        formula_help = _as_dict(_substitute_placeholders(formula_help))
+        formula_help = _as_dict(substitute_help_placeholders(formula_help))
 
         extrapolation_methods: dict[str, dict] = {}
         for method_key, method_data in _as_dict(help_specs.get("extrapolation_methods", {})).items():
@@ -251,13 +241,19 @@ def api_help_specs():
                     if lang == "en"
                     else (_as_dict(method_map.get("zh")) or _as_dict(method_map.get("en")))
                 )
-            extrapolation_methods[method_key] = _as_dict(_substitute_placeholders(method_block))
+            extrapolation_methods[method_key] = _as_dict(substitute_help_placeholders(method_block))
+
+        fitting_options: dict[str, dict] = {}
+        for option_key, option_data in _as_dict(help_specs.get("fitting_options", {})).items():
+            option_map = _as_dict(option_data)
+            fitting_options[option_key] = _as_dict(option_map.get(lang)) or _as_dict(option_map.get("zh"))
 
         return current_app.response_class(
             response=json.dumps(
                 {
                     "formula_help": formula_help,
                     "extrapolation_methods": extrapolation_methods,
+                    "fitting_options": fitting_options,
                 },
                 ensure_ascii=False,
             ),

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app_web.progress import report_stage
+
 from dataclasses import dataclass
 
 from .._security_shim import mpmath_synchronized
@@ -18,15 +20,22 @@ from .common import (
     _format_number,
     _latex_to_plain,
     _parse_int,
-    _parse_precision,
+    parse_web_precision,
 )
 
 
-# Web MVP exposes the single-equation ("scalar") and system ("system") solves.
-# The desktop's polynomial / scan_multiple modes and the units / constants /
-# scan-config panels are intentionally out of scope for this subset.
+# Web MVP exposes the single-equation ("scalar") and system ("system") solves,
+# with constants (shared "NAME value" text format, 1.23(4) uncertainties) for
+# uncertainty propagation. The desktop's polynomial / scan_multiple modes and
+# the units / scan-config panels are intentionally out of scope for this subset.
 _MODE_CHOICES = ("scalar", "system")
 _UNCERTAINTY_METHODS = ("off", "taylor", "monte_carlo")
+
+_NO_UNCERTAIN_INPUTS_WARNING = _dual_msg(
+    "已选择不确定度方法，但方程中没有用到带不确定度的常数，因此未计算根的不确定度。",
+    "An uncertainty method was selected, but the equations use no constants with an uncertainty, "
+    "so no root uncertainty was computed.",
+)
 
 
 @dataclass
@@ -103,12 +112,22 @@ def _build_uncertainty_options(form) -> dict[str, object]:
     method = (form.get("root_uncertainty_method") or "off").strip()
     if method not in _UNCERTAINTY_METHODS:
         method = "off"
-    return {
+    options: dict[str, object] = {
         "method": method,
         "taylor_order": 1,
-        "monte_carlo_samples": 2000,
-        "monte_carlo_seed": "",
+        "monte_carlo_seed": (form.get("root_mc_seed") or "").strip(),
     }
+    # Blank keeps the core default; the core validates the allowed range.
+    samples = _parse_int(form.get("root_mc_samples"))
+    if samples is not None:
+        options["monte_carlo_samples"] = samples
+    return options
+
+
+def _uncertainty_inputs_missing(result) -> bool:
+    # The core attaches "uncertainty_method" whenever it propagated (or tried to
+    # propagate) uncertainty; without it no uncertain constant reached the roots.
+    return bool(result.roots) and "uncertainty_method" not in result.details
 
 
 def _root_latex(name: str, value_text: str, uncertainty, uncertainty_digits: int) -> str:
@@ -121,7 +140,7 @@ def _root_latex(name: str, value_text: str, uncertainty, uncertainty_digits: int
 
 @mpmath_synchronized
 def _run_root_solving(form, lang: str = "zh") -> RootSolvingResultBundle:
-    mp_precision = _parse_precision(form.get("root_mp_precision"))
+    mp_precision = parse_web_precision(form.get("root_mp_precision"), default=16)
     display_digits = _parse_int(form.get("root_display_digits")) or 12
     uncertainty_digits = _parse_int(form.get("root_uncertainty_digits"))
     if uncertainty_digits is None:
@@ -133,34 +152,34 @@ def _run_root_solving(form, lang: str = "zh") -> RootSolvingResultBundle:
     equations = _parse_equations(form.get("root_equations") or "")
     unknown_rows = _parse_unknowns(form.get("root_unknowns") or "")
     uncertainty_options = _build_uncertainty_options(form)
+    constants_text = (form.get("root_constants_text") or "").strip()
 
     with _precision_guard(mp_precision) as applied_precision:
-        try:
-            request = build_root_solving_request(
-                equations=equations,
-                unknown_rows=unknown_rows,
-                mode=mode,
-                uncertainty_options=uncertainty_options,
-                precision_digits=applied_precision,
-                display_digits=display_digits,
-                uncertainty_digits=uncertainty_digits,
-                request_id="web-root-solving",
-            )
-        except Exception as exc:  # noqa: BLE001 - preserve the web form error boundary.
-            raise ValueError(str(exc)) from exc
-        try:
-            core_result = create_core_session_service().submit(request)
-        except Exception as exc:  # noqa: BLE001 - preserve the web form error boundary.
-            raise ValueError(str(exc)) from exc
+        request = build_root_solving_request(
+            equations=equations,
+            unknown_rows=unknown_rows,
+            constants_enabled=bool(constants_text),
+            constants_view="text",
+            constants_text=constants_text,
+            mode=mode,
+            uncertainty_options=uncertainty_options,
+            precision_digits=applied_precision,
+            display_digits=display_digits,
+            uncertainty_digits=uncertainty_digits,
+            request_id="web-root-solving",
+        )
+        core_result = create_core_session_service().submit(request)
         if core_result.status is not ResultStatus.SUCCEEDED:
             raise ValueError(_core_failure_message(core_result.payload, "Root solving failed."))
 
         batch = root_batch_payload_to_result(core_result.payload["batch"])
         warnings = [str(value) for value in core_result.warnings]
 
+        report_stage("latex")
         roots: list[RootRow] = []
         backend = ""
         failure: str | None = None
+        uncertainty_inputs_missing = False
         for row in batch.rows:
             warnings.extend(str(value) for value in row.warnings)
             if row.failure is not None:
@@ -170,6 +189,8 @@ def _run_root_solving(form, lang: str = "zh") -> RootSolvingResultBundle:
                 continue
             backend = backend or str(row.result.backend)
             warnings.extend(str(value) for value in row.result.warnings)
+            if uncertainty_options["method"] != "off" and _uncertainty_inputs_missing(row.result):
+                uncertainty_inputs_missing = True
             for root in row.result.roots:
                 value_text = _format_number(root.value, display_digits)
                 uncertainty_text = (
@@ -186,6 +207,8 @@ def _run_root_solving(form, lang: str = "zh") -> RootSolvingResultBundle:
                     )
                 )
 
+    if uncertainty_inputs_missing:
+        warnings.append(_NO_UNCERTAIN_INPUTS_WARNING)
     if not roots and failure is None:
         failure = _dual_msg("未找到根。", "No roots found.")
 

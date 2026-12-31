@@ -23,10 +23,13 @@ and gives better error locality for end users debugging their YAML.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
+
+from shared.bilingual import _dual_msg
 
 __all__ = [
     "ALLOWED_OPERATIONS",
@@ -181,6 +184,37 @@ def _coerce_job(raw: dict[str, Any], index: int) -> BatchJob:
     )
 
 
+def _reject_shared_output_files(jobs: list[BatchJob]) -> None:
+    """Fail before running anything if two jobs would write the same JSON.
+
+    The runner writes ``output_dir / f"{name}.json"``; compare the resolved
+    absolute targets, case-folded so a config that would overwrite on a
+    case-insensitive filesystem (macOS, Windows) is rejected everywhere.
+    """
+    owners: dict[str, list[int]] = {}
+    targets: dict[str, Path] = {}
+    for index, job in enumerate(jobs):
+        target = (job.output_dir / f"{job.name}.json").resolve()
+        key = os.path.normcase(str(target)).casefold()
+        owners.setdefault(key, []).append(index)
+        targets.setdefault(key, target)
+    conflicts = [
+        ", ".join(f"#{index} {jobs[index].name!r}" for index in indices)
+        + f" → {targets[key]}"
+        for key, indices in owners.items()
+        if len(indices) > 1
+    ]
+    if conflicts:
+        details = "; ".join(conflicts)
+        raise ValueError(
+            _dual_msg(
+                f"多个作业会写入同一个输出文件（后者会覆盖前者）：{details}",
+                f"Multiple jobs would write the same output file "
+                f"(later results would overwrite earlier ones): {details}",
+            )
+        )
+
+
 def load_batch_config(path: Path) -> BatchConfig:
     """Load + validate a YAML batch file into a ``BatchConfig``.
 
@@ -244,4 +278,5 @@ def load_batch_config(path: Path) -> BatchConfig:
         )
 
     jobs = [_coerce_job(j, i) for i, j in enumerate(jobs_raw)]
+    _reject_shared_output_files(jobs)
     return BatchConfig(jobs=jobs)

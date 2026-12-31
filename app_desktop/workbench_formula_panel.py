@@ -18,6 +18,8 @@ from PySide6.QtWidgets import (
 
 from app_desktop.formula_preview import (
     FormulaPreviewLabel,
+    equation_preview_rows,
+    preview_editor_text,
     update_formula_preview_with_empty_text,
 )
 from formula_help import get_function_tooltip
@@ -138,6 +140,8 @@ def build_formula_workspace_panel(owner: Any) -> QWidget:
     owner._workbench_formula_refresh_timer.setSingleShot(True)
     owner._workbench_formula_refresh_timer.setInterval(120)
     owner._workbench_formula_refresh_timer.timeout.connect(owner.refresh_workbench_formula_panel)
+    owner.workbench_formula_preview_label.set_pending_refresh(
+        owner._workbench_formula_refresh_timer, lambda: owner.refresh_workbench_formula_panel())
     owner._workbench_formula_focus_filter = _FormulaFocusFilter(owner)
     _install_formula_focus_filters(owner)
     return panel
@@ -156,10 +160,7 @@ def populate_formula_workspace_panel(owner: Any) -> None:
             owner._workbench_formula_population_error = None
             owner._workbench_formula_population_missing_attrs = ()
         else:
-            # Non-missing-attribute failures are implementation defects rather
-            # than user-repairable state. Keep the cached failure state so later
-            # refreshes do not repeat a partial reparent/populate pass, but
-            # raise a fresh exception instance to avoid traceback growth.
+            # Non-missing-attribute failures are defects; keep cached state to skip repeat reparenting.
             raise _fresh_population_error(population_error)
     if bool(getattr(owner, "_workbench_formula_populating", False)):
         raise RuntimeError("Formula workbench population is already in progress")
@@ -409,17 +410,13 @@ def refresh_formula_workspace_panel(owner: Any) -> None:
     label = getattr(owner, "workbench_formula_preview_label", None)
     if label is None:
         return
-    # Re-apply the preview surface style for the CURRENT theme. It was set once at construction
-    # (before the theme was applied), so a dark session kept the light-theme box → a light,
-    # near-invisible border in the dark UI (looked like no/incomplete rounded border). This
-    # refresh runs on theme + mode change.
+    # Re-apply preview surface QSS for the active theme on theme/mode refresh.
     from app_desktop.theme import formula_inline_preview_style, is_dark_theme
 
     label.setStyleSheet(formula_inline_preview_style(dark=is_dark_theme()))
     if not bool(getattr(owner, "_workbench_formula_populated", False)):
         populate_formula_workspace_panel(owner)
-    panel = getattr(owner, "workbench_formula_panel", None)
-    stack = getattr(owner, "workbench_formula_editor_stack", None)
+    panel, stack = getattr(owner, "workbench_formula_panel", None), getattr(owner, "workbench_formula_editor_stack", None)
     title = getattr(owner, "workbench_formula_panel_title", None)
     mode = str(owner.mode_combo.currentData() or "")
     pages = getattr(owner, "_workbench_formula_pages", {})
@@ -456,11 +453,12 @@ def refresh_formula_workspace_panel(owner: Any) -> None:
     if actions_stack is not None:
         _reserve_formula_actions_width(owner, actions_stack.currentWidget())
     _set_formula_description(owner, mount)
-    text = editor.toPlainText().strip() if hasattr(editor, "toPlainText") else editor.text().strip()
+    text = preview_editor_text(editor).strip()
     result = update_formula_preview_with_empty_text(
         label,
         text,
         lhs=mount.lhs,
+        formulas=equation_preview_rows(text) if mount.editor_attr == "root_equations_edit" else None,
         constrain_size=True,
         empty_text=owner._tr(
             "输入公式后将在此渲染预览；点击预览可放大查看。",
@@ -743,6 +741,11 @@ def _formula_editor_candidate(editor: QWidget | None) -> bool:
 
 def _localize_preview_label(owner: Any, label: QWidget) -> None:
     text = owner._tr("点击放大公式", "Click to enlarge formula")
+    notice = label.property("datalab_preview_limit_message")
+    if notice:
+        from shared.bilingual import _split_dual
+
+        text = owner._tr(*_split_dual(str(notice))) + "\n" + text
     label.setToolTip(text)
     label.setAccessibleDescription(text)
 

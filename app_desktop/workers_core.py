@@ -209,6 +209,7 @@ def _attach_mcmc_refinement_to_fit(best_fit: Any, job: Any) -> None:
             n_steps=800,
             n_burn_in=200,
             proposal_scale=proposal_scale,
+            seed=getattr(job, "mcmc_seed", None),
         )
     except Exception as exc:  # noqa: BLE001
         _logger.warning("MCMC run failed: %s", exc)
@@ -248,6 +249,7 @@ def _attach_mcmc_refinement_to_fit(best_fit: Any, job: Any) -> None:
         "lo_ci": mcmc_result.lo_ci,
         "hi_ci": mcmc_result.hi_ci,
         "acceptance_fraction": mcmc_result.acceptance_fraction,
+        "seed": mcmc_result.seed,
     }
     if chain_warning:
         best_fit.details["mcmc_warning"] = chain_warning
@@ -446,9 +448,6 @@ def _mp_precision_guard(dps: int | None):
     would normally enforce. Interactive callers are already clamped upstream
     by the Qt spinner; this is the defense-in-depth layer.
     """
-    if dps is None:
-        yield mp.mp.dps
-        return
     with precision_guard(
         dps,
         clamp_min=MIN_MPMATH_DPS,
@@ -1524,6 +1523,8 @@ class FitJob:
     parallel_config: ParallelConfig = field(default_factory=ParallelConfig)
     core_request: ComputeJobRequest | None = None
     refine_with_mcmc: bool = False
+    scale_errors_by_reduced_chi2: bool = False
+    mcmc_seed: int | None = None
 
 
 @dataclass(frozen=True)
@@ -2318,6 +2319,8 @@ def _serialize_fit_job(job: FitJob) -> dict[str, Any]:
         "timeout_seconds": job.timeout_seconds,
         "custom_constants": dict(job.custom_constants or {}),
         "parallel_config": _serialize_parallel_config(job.parallel_config),
+        "scale_errors_by_reduced_chi2": job.scale_errors_by_reduced_chi2,
+        "mcmc_seed": job.mcmc_seed,
     }
 
 
@@ -2369,6 +2372,13 @@ def _deserialize_fit_job(payload: dict[str, Any]) -> FitJob:
             timeout_seconds=payload.get("timeout_seconds"),
             custom_constants=dict(payload.get("custom_constants") or {}),
             parallel_config=_deserialize_parallel_config(payload.get("parallel_config")),
+            scale_errors_by_reduced_chi2=_payload_bool(
+                payload, "scale_errors_by_reduced_chi2", False, namespace="fit_job"
+            ),
+            mcmc_seed=(
+                _payload_int(payload, "mcmc_seed", 0, namespace="fit_job")
+                if payload.get("mcmc_seed") is not None else None
+            ),
         )
 
 
@@ -2695,6 +2705,7 @@ def _execute_fit_job_payload(job: FitJob, *, should_cancel=None) -> FitResultPay
                     precision=job.precision,
                     weights=job.weights,
                     data_sigmas=job.sigma_series,
+                    scale_errors_by_reduced_chi2=job.scale_errors_by_reduced_chi2,
                 )
             fit_result.details["implicit_variable"] = job.implicit_definition.implicit_variable
             fit_result.details["equation"] = job.implicit_definition.equation
@@ -2778,6 +2789,7 @@ def _direct_fit_input_from_job(job: FitJob) -> DirectFitInput:
         weighted=job.weighted,
         label=job.label,
         custom_constants=job.custom_constants,
+        scale_errors_by_reduced_chi2=job.scale_errors_by_reduced_chi2,
     )
 
 

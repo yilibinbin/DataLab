@@ -10,12 +10,14 @@ Author: Security Hardening Patch 2025-12-12
 
 import hmac
 import os
+import re
 import secrets
 import threading
 import logging
 from functools import wraps
 from flask import request, session, abort, current_app, has_app_context, has_request_context, render_template
 
+from app_web.progress import report_stage
 from shared.bilingual import _dual_msg
 from shared.latex_escaping import latex_escape as _canonical_latex_escape
 
@@ -206,6 +208,7 @@ def mpmath_synchronized(f):
     @wraps(f)
     def decorated(*args, **kwargs):
         with _mpmath_lock:
+            report_stage("computing")
             return f(*args, **kwargs)
     return decorated
 
@@ -296,13 +299,16 @@ def configure_app_security(app):
         # inline style= attributes); img data: covers base64-rendered plots;
         # connect 'self' covers the SSE stream and /api fetches. Nonces would let
         # us drop 'unsafe-inline' but need per-request injection — out of scope.
+        collab_connect = ""
+        if app.config.get("COLLAB_ENABLED") and re.fullmatch(r"[A-Za-z0-9.:[\]_-]+", request.host):
+            collab_connect = f" ws://{request.host} wss://{request.host}"
         response.headers['Content-Security-Policy'] = (
             "default-src 'self'; "
             "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
             "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
             "font-src 'self' data: https://cdn.jsdelivr.net; "
             "img-src 'self' data:; "
-            "connect-src 'self'; "
+            f"connect-src 'self'{collab_connect}; "
             "object-src 'none'; "
             "base-uri 'self'; "
             "frame-ancestors 'none'"

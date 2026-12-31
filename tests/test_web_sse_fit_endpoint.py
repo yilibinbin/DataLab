@@ -107,17 +107,19 @@ def test_fit_stream_rejects_mismatched_xy(_client):
         assert error_events, f"expected error event, got {events}"
 
 
-def test_fit_stream_clamps_precision(_client):
-    """precision=10_000_000 must not crash — clamp at 1000."""
+def test_fit_stream_rejects_precision_above_limit(_client):
+    """Explicit precision above the SSE cap must produce a BadRequest."""
     resp = _client.get(
         "/api/fit/stream?x=1,2,3,4,5&y=2,4,6,8,10&model=polynomial"
         "&precision=10000000"
     )
     assert resp.status_code == 200
     events = _parse_sse_stream(resp.data)
-    # No error expected — precision gets clamped silently
-    result_events = [e for e in events if e["event"] == "result"]
-    assert result_events, "precision clamp should still produce a result"
+    assert len(events) == 1
+    assert events[0]["event"] == "error"
+    assert events[0]["data"]["error"] == "BadRequest"
+    assert "精度不能超过 1000" in events[0]["data"]["message"]
+    assert "Precision must not exceed 1000" in events[0]["data"]["message"]
 
 
 def test_fit_stream_error_event_has_json_payload(_client):

@@ -38,6 +38,7 @@ from shared.ui_schema import (
 # Import help text from shared formula_help module
 from formula_help import (
     EXTRAPOLATION_METHODS,  # noqa: F401 - preserve module-level compatibility
+    get_fitting_option_help,
     get_function_help,
     get_function_tooltip,
     get_method_description,
@@ -281,6 +282,23 @@ POWER_LAW_PARAMS = form_section(
     ],
     visible_when=VisibilityRule.equals("method", "power_law"),
 )
+
+
+def power_law_default_x_values() -> tuple[str, str, str]:
+    """Default x1/x2/x3 of ``POWER_LAW_PARAMS`` as exact decimal text.
+
+    The desktop prefill, the web form prefill and the web backend fallback all
+    use this, so the same data yields the same power-law limit in both UIs.
+    """
+    defaults: dict[str, Any] = {field.key: field.default_value for field in POWER_LAW_PARAMS.fields}
+
+    def _text(value: Any) -> str:
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return str(value)
+
+    return (_text(defaults["x1"]), _text(defaults["x2"]), _text(defaults["x3"]))
+
 
 # Richardson Method Parameters — mpmath's mp.richardson(seq) takes no tunable
 # knobs, so (like shanks/wynn) this section carries no fields. The former "p"
@@ -546,6 +564,14 @@ FITTING_MODEL_FIELD = select_field(
     tooltip_zh="选择曲线拟合模型。",
     tooltip_en="Choose the curve fitting model.",
 )
+FITTING_SCALE_ERRORS_FIELD = checkbox_field(
+    key="fitting.scale_errors_by_reduced_chi2",
+    label_zh="按 √χ²_red 缩放参数误差",
+    label_en="Scale parameter errors by √χ²_red",
+    default_value=False,
+    tooltip_zh="仅对加权拟合有效。默认把 σ 当作已知绝对误差（协方差 (JᵀWJ)⁻¹）；勾选后再乘以 χ²/dof。",
+    tooltip_en="Weighted fits only. By default σ is treated as the known absolute error (covariance (JᵀWJ)⁻¹); when checked it is also multiplied by χ²/dof.",
+)
 ROOT_FORMULA_FIELD = textarea_field(
     key="root_solving.equation",
     label_zh="方程：",
@@ -807,7 +833,7 @@ DESKTOP_FORM_SECTIONS: dict[str, FormSectionSpec] = {
         key="fitting",
         title_zh="曲线拟合",
         title_en="Curve fitting",
-        fields=[FITTING_MODEL_FIELD],
+        fields=[FITTING_MODEL_FIELD, FITTING_SCALE_ERRORS_FIELD],
     ),
     "root_solving": form_section(
         key="root_solving",
@@ -1138,6 +1164,7 @@ __all__ = [
 
     # Parameter groups
     "POWER_LAW_PARAMS",
+    "power_law_default_x_values",
     "RICHARDSON_PARAMS",
     "LEVIN_U_PARAMS",
     "CUSTOM_FORMULA_PARAMS",
@@ -1147,6 +1174,9 @@ __all__ = [
     # Error propagation
     "ERROR_FORMULA_FIELD",
     "ERROR_FORMULA_SPEC",
+
+    # Fitting options
+    "FITTING_SCALE_ERRORS_FIELD",
 
     # Desktop registries
     "DESKTOP_FORM_SECTIONS",
@@ -1167,6 +1197,7 @@ __all__ = [
     "validate_method_parameters",
 
     # Re-export from formula_help for convenience
+    "get_fitting_option_help",
     "get_function_help",
     "get_function_tooltip",
     "get_method_description",

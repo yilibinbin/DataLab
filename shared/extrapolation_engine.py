@@ -11,6 +11,7 @@ from mpmath import mp
 from extrapolation_methods import (
     PowerLawComputationError,
     PowerLawConfig,
+    PowerLawDomainError,
     SequenceAcceleratorConfig,
     SequenceAccelerationError,
     apply_sequence_accelerator,
@@ -272,12 +273,13 @@ def process_extrapolation_rows(
                     levin_variant=levin_variant,
                     verbose=verbose,
                 )
-            except (PowerLawComputationError, SequenceAccelerationError) as exc:
+            except (PowerLawComputationError, PowerLawDomainError, SequenceAccelerationError) as exc:
+                zh_error, en_error = _split_dual(str(exc))
                 _append_option_warning(
                     opts,
                     _dual_msg(
-                        f"第 {row_number} 行无法外推，已跳过：{exc}",
-                        f"Row {row_number} could not be extrapolated and was skipped: {exc}",
+                        f"第 {row_number} 行无法外推，已跳过：{zh_error}",
+                        f"Row {row_number} could not be extrapolated and was skipped: {en_error}",
                     ),
                     verbose,
                 )
@@ -341,6 +343,9 @@ def _compute_row_result(
             method_values,
             SequenceAcceleratorConfig(precision=precision, levin_variant=levin_variant),
         )
+        warning = accel_result.metadata.get("warning")
+        if isinstance(warning, str):
+            _append_option_warning(options, warning, verbose)
         ref_idx = _reference_index_for_result(
             headers,
             row_tuple,

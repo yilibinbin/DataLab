@@ -28,3 +28,8 @@ def _string_option(value: Any, *, default: str, field_name: str) -> str:
     if not isinstance(value, str):
         raise ValueError(_dual_msg(f"{field_name} 必须是字符串。", f"{field_name} must be a string."))
     return value.strip() or default
+
+
+def _snapshot_clean_text(value: Any) -> str:
+    """Normalize snapshot scalar text while preserving valid falsey values."""
+    return str(value).strip() if value is not None else ""

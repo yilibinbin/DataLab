@@ -16,7 +16,11 @@ from PySide6.QtWidgets import (
 )
 
 from app_desktop.detected_rows_table import DetectedRowsTable
-from app_desktop.formula_preview import open_formula_preview_dialog
+from app_desktop.formula_preview import (
+    equation_preview_rows,
+    open_formula_preview_dialog,
+    preview_editor_text,
+)
 from app_desktop.schema_widgets import make_editor_header
 from app_desktop.ui_schema_binder import bind_choices, bind_field
 from app_desktop.ui_schema_runtime import register_schema_text_refresh
@@ -228,21 +232,13 @@ def build_root_solving_mode_view(owner: Any) -> QGroupBox:
 
 
 def open_root_formula_preview(owner: Any) -> None:
-    lines = [
-        line.strip()
-        for line in owner.root_equations_edit.toPlainText().splitlines()
-        if line.strip()
-    ]
-    if not lines:
-        expression = ""
-        lhs = "F"
-    elif len(lines) == 1:
-        expression = lines[0]
-        lhs = "F"
+    rows = equation_preview_rows(preview_editor_text(owner.root_equations_edit))
+    if not rows:
+        open_formula_preview_dialog(owner, "", "F")
+    elif len(rows) == 1 and not getattr(rows, "truncated", False):
+        open_formula_preview_dialog(owner, *rows[0])
     else:
-        expression = "\n".join(lines)
-        lhs = "F_i"
-    open_formula_preview_dialog(owner, expression, lhs)
+        open_formula_preview_dialog(owner, formulas=rows)
 
 
 def _bind_root_schema_fields(
@@ -304,6 +300,14 @@ def _bind_root_schema_fields(
         widget=owner.root_equations_edit,
         help_button=owner.root_equations_help_button,
     )
+    view_helpers.configure_help_button(
+        owner,
+        owner.root_equations_help_button,
+        name_zh="帮助：方程",
+        name_en="Help: equations",
+        description_zh="打开方程输入帮助",
+        description_en="Open help for equation input",
+    )
     view_helpers.register_schema_label_refresh(owner, lbl_root_equations, root_equations_field)
     bind_field(
         field=root_mode_field,
@@ -312,6 +316,14 @@ def _bind_root_schema_fields(
         help_button=owner.root_mode_help_button,
         lang=lang,
     )
+    view_helpers.configure_help_button(
+        owner,
+        owner.root_mode_help_button,
+        name_zh="帮助：求解模式",
+        name_en="Help: solve mode",
+        description_zh="打开求解模式帮助",
+        description_en="Open help for solve mode",
+    )
     bind_choices(owner.root_mode_combo, root_mode_field.choices, lang=lang)
     bind_field(
         field=root_unknowns_field,
@@ -319,6 +331,14 @@ def _bind_root_schema_fields(
         widget=owner.root_unknowns_table,
         help_button=owner.root_unknowns_help_button,
         lang=lang,
+    )
+    view_helpers.configure_help_button(
+        owner,
+        owner.root_unknowns_help_button,
+        name_zh="帮助：未知量",
+        name_en="Help: unknowns",
+        description_zh="打开未知量输入帮助",
+        description_en="Open help for unknown inputs",
     )
 
 

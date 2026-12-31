@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from math import comb
-from typing import Any
+from typing import Any, TypeVar
 
 import mpmath as mp
 
@@ -11,6 +11,7 @@ from shared.bilingual import _dual_msg
 from shared.unit_annotations import first_unit_annotation_text, normalize_display_only_family_units
 from shared.precision import precision_guard
 
+from .session import check_cancelled
 from ._payload import normalize_json_payload
 from .results import AnalysisRow, analysis_rows_from_json, analysis_rows_to_json
 
@@ -60,6 +61,7 @@ _RESULT_KEYS = {
     "sample_size_a",
     "sample_size_b",
     "category_count",
+    "structural_zero_count",
     "total_observed",
     "expected_source",
     "probability_normalized",
@@ -87,6 +89,15 @@ class _HypothesisOptions:
     fitted_parameter_count: int = 0
 
 
+_T = TypeVar("_T")
+
+
+def _cancellable_items(values: Iterable[_T]) -> Iterator[_T]:
+    for value in values:
+        check_cancelled()
+        yield value
+
+
 def run_statistics_hypothesis(
     *,
     values: Sequence[mp.mpf],
@@ -98,7 +109,7 @@ def run_statistics_hypothesis(
     """Run hidden-core hypothesis tests for the statistics workflow."""
 
     options = _normalize_options(inputs)
-    value_list = [mp.mpf(value) for value in values]
+    value_list = [mp.mpf(value) for value in _cancellable_items(values)]
     if not value_list:
         raise ValueError(_dual_msg("假设检验数值至少需要包含一个值。", "hypothesis test values must contain at least one value."))
     if any(not mp.isfinite(value) for value in value_list):
@@ -286,6 +297,7 @@ def validate_statistics_hypothesis_payload(payload: Mapping[str, Any]) -> None:
         key in result
         for key in (
             "category_count",
+            "structural_zero_count",
             "total_observed",
             "expected_source",
             "probability_normalized",
@@ -380,6 +392,10 @@ def validate_statistics_hypothesis_payload(payload: Mapping[str, Any]) -> None:
             result.get("fitted_parameter_count"),
             field_name="result.fitted_parameter_count",
         )
+        structural_zero_count = _nonnegative_int(
+            result.get("structural_zero_count", 0),
+            field_name="result.structural_zero_count",
+        )
         if category_count < 2:
             raise ValueError(_dual_msg("chi_square_gof 的 category_count 必须至少为 2。", "chi_square_gof category_count must be at least 2."))
         if sample_size != category_count:
@@ -388,8 +404,8 @@ def validate_statistics_hypothesis_payload(payload: Mapping[str, Any]) -> None:
         if df_raw is None:
             raise ValueError(_dual_msg("chi_square_gof 结果需要 degrees_of_freedom。", "chi_square_gof result requires degrees_of_freedom."))
         df = _finite_numeric_string(df_raw, field_name="result.degrees_of_freedom")
-        if df != category_count - 1 - fitted_parameter_count or df <= 0:
-            raise ValueError(_dual_msg("chi_square_gof 的 degrees_of_freedom 必须等于 category_count - 1 - fitted_parameter_count 且大于 0。", "chi_square_gof degrees_of_freedom must equal category_count - 1 - fitted_parameter_count and be > 0."))
+        if df != category_count - structural_zero_count - 1 - fitted_parameter_count or df <= 0:
+            raise ValueError(_dual_msg("chi_square_gof 的 degrees_of_freedom 必须等于 category_count - structural_zero_count - 1 - fitted_parameter_count 且大于 0。", "chi_square_gof degrees_of_freedom must equal category_count - structural_zero_count - 1 - fitted_parameter_count and be > 0."))
     _effect_rows(result.get("effect_rows"), field_name="result.effect_rows")
     _diagnostics(payload.get("diagnostics"), field_name="diagnostics")
     if "analysis_rows" in payload:
@@ -677,9 +693,9 @@ def _one_sample_t_payload(
     n = len(values)
     if n < 2:
         raise ValueError(_dual_msg("one_sample_t 至少需要两个值。", "one_sample_t requires at least two values."))
-    mean = mp.fsum(values) / n
-    centered = [value - mean for value in values]
-    variance = mp.fsum([value * value for value in centered]) / (n - 1)
+    mean = mp.fsum(_cancellable_items(values)) / n
+    centered = [value - mean for value in _cancellable_items(values)]
+    variance = mp.fsum([value * value for value in _cancellable_items(centered)]) / (n - 1)
     if not (variance > 0) or not mp.isfinite(variance):
         raise ValueError(_dual_msg("one_sample_t 需要一个正的有限样本方差。", "one_sample_t requires a positive finite sample variance."))
     std = mp.sqrt(variance)
@@ -738,6 +754,7 @@ def _sign_test_payload(
     negative_count = 0
     tie_count = 0
     for value in values:
+        check_cancelled()
         delta = value - options.null_parameter_value
         if delta > 0:
             positive_count += 1
@@ -808,7 +825,7 @@ def _paired_t_payload(
     normalized_source_row_ids_b = _default_source_row_ids(source_row_ids_b, count=len(paired_values))
     if normalized_source_row_ids_a != normalized_source_row_ids_b:
         raise ValueError(_dual_msg("paired_t 需要 source_row_ids 与 source_row_ids_b 完全一致。", "paired_t requires identical source_row_ids and source_row_ids_b."))
-    differences = [mp.mpf(a) - mp.mpf(b) for a, b in zip(values, paired_values)]
+    differences = [mp.mpf(a) - mp.mpf(b) for a, b in _cancellable_items(zip(values, paired_values))]
     payload = _one_sample_t_like_payload(
         values=differences,
         options=options,
@@ -817,7 +834,7 @@ def _paired_t_payload(
         value_columns=(value_column_a or "A", value_column_b or "B"),
         test_kind="paired_t",
         effect_prefix_rows=[
-            {"key": "mean_a", "value": _format_mpf(mp.fsum(values) / len(values), precision_digits)},
+            {"key": "mean_a", "value": _format_mpf(mp.fsum(_cancellable_items(values)) / len(values), precision_digits)},
             {
                 "key": "mean_b",
                 "value": _format_mpf(mp.fsum(paired_values) / len(paired_values), precision_digits),
@@ -914,7 +931,7 @@ def _chi_square_gof_payload(
         raise ValueError(_dual_msg("chi_square_gof 只接受 expected_counts 或 expected_probabilities 之一，不能同时提供。", "chi_square_gof accepts expected_counts or expected_probabilities, not both."))
     if expected_counts is None and expected_probabilities is None:
         raise ValueError(_dual_msg("chi_square_gof 需要 expected_counts 或 expected_probabilities。", "chi_square_gof requires expected_counts or expected_probabilities."))
-    observed_values = [_validate_observed_count(value, index) for index, value in enumerate(observed)]
+    observed_values = [_validate_observed_count(value, index) for index, value in _cancellable_items(enumerate(observed))]
     if len(observed_values) < 2:
         raise ValueError(_dual_msg("chi_square_gof 至少需要两个类别。", "chi_square_gof requires at least two categories."))
     total_observed = mp.fsum(observed_values)
@@ -925,13 +942,14 @@ def _chi_square_gof_payload(
     if expected_probabilities is not None:
         if len(expected_probabilities) != len(observed_values):
             raise ValueError(_dual_msg("expected_probabilities 必须与观测类别数匹配。", "expected_probabilities must match observed category count."))
-        probability_sum = mp.fsum(expected_probabilities)
+        probability_sum = mp.fsum(_cancellable_items(expected_probabilities))
         if not (mp.isfinite(probability_sum) and probability_sum > 0):
             raise ValueError(_dual_msg("期望概率之和必须为一个正的有限值。", "expected probabilities must sum to a positive finite value."))
         for index, probability in enumerate(expected_probabilities):
+            check_cancelled()
             if not (mp.isfinite(probability) and probability >= 0):
                 raise ValueError(_dual_msg(f"expected_probabilities[{index}] 必须是有限且非负的。", f"expected_probabilities[{index}] must be finite and non-negative."))
-        expected = [total_observed * mp.mpf(probability) / probability_sum for probability in expected_probabilities]
+        expected = [total_observed * mp.mpf(probability) / probability_sum for probability in _cancellable_items(expected_probabilities)]
         expected_source = "probabilities"
         probability_normalized = probability_sum != 1
     else:
@@ -940,6 +958,7 @@ def _chi_square_gof_payload(
             raise ValueError(_dual_msg("expected_counts 必须与观测类别数匹配。", "expected_counts must match observed category count."))
         expected = []
         for index, count in enumerate(expected_counts):
+            check_cancelled()
             if not (mp.isfinite(count) and count >= 0):
                 raise ValueError(_dual_msg(f"expected_counts[{index}] 必须是有限且非负的。", f"expected_counts[{index}] must be finite and non-negative."))
             expected.append(mp.mpf(count))
@@ -950,7 +969,7 @@ def _chi_square_gof_payload(
 
     statistic_terms: list[mp.mpf] = []
     diagnostics: list[dict[str, str]] = []
-    if any(expected_value < 5 for expected_value in expected):
+    if any(expected_value != 0 and expected_value < 5 for expected_value in expected):
         diagnostics.append(
             {
                 "code": "chi_square_expected_count_lt_5",
@@ -958,14 +977,30 @@ def _chi_square_gof_payload(
                 "message": "Some expected counts are below 5; chi-square approximation may be unreliable.",
             }
         )
+    structural_zero_indices: list[int] = []
     for index, (observed_value, expected_value) in enumerate(zip(observed_values, expected)):
+        check_cancelled()
         if expected_value == 0 and observed_value > 0:
             raise ValueError(_dual_msg(f"类别 {index} 处观测计数为正，但期望计数为零。", f"expected count is zero for positive observed count at category {index}."))
         if expected_value == 0:
+            structural_zero_indices.append(index)
             continue
         statistic_terms.append(((observed_value - expected_value) ** 2) / expected_value)
+    if structural_zero_indices:
+        joined = ", ".join(str(index) for index in structural_zero_indices)
+        diagnostics.append(
+            {
+                "code": "chi_square_structural_zero_excluded",
+                "severity": "info",
+                "message": _dual_msg(
+                    f"期望与观测计数均为零的结构零类别已从卡方统计量与自由度中排除：类别 {joined}。",
+                    "Structural-zero categories (zero expected and observed counts) were excluded from the "
+                    f"chi-square statistic and degrees of freedom: category {joined}.",
+                ),
+            }
+        )
     statistic = mp.fsum(statistic_terms)
-    df = len(observed_values) - 1 - options.fitted_parameter_count
+    df = len(observed_values) - len(structural_zero_indices) - 1 - options.fitted_parameter_count
     if df <= 0:
         raise ValueError(_dual_msg("chi_square_gof 的自由度必须大于 0。", "chi_square_gof degrees of freedom must be > 0."))
     p_value, backend, backend_version = _chi_square_p_value(
@@ -1004,6 +1039,8 @@ def _chi_square_gof_payload(
         },
         diagnostics=diagnostics,
     )
+    if structural_zero_indices:
+        payload["result"]["structural_zero_count"] = len(structural_zero_indices)
     payload["inputs"]["expected_source"] = expected_source
     payload["inputs"]["fitted_parameter_count"] = options.fitted_parameter_count
     return payload
@@ -1263,8 +1300,8 @@ def _tail_p_value(cdf: mp.mpf, survival: mp.mpf, alternative: str) -> mp.mpf:
 
 def _sign_test_p_value(positive_count: int, effective_n: int, alternative: str) -> mp.mpf:
     denominator = mp.power(2, effective_n)
-    lower = mp.fsum(comb(effective_n, index) for index in range(positive_count + 1)) / denominator
-    upper = mp.fsum(comb(effective_n, index) for index in range(positive_count, effective_n + 1)) / denominator
+    lower = mp.fsum(comb(effective_n, index) for index in _cancellable_items(range(positive_count + 1))) / denominator
+    upper = mp.fsum(comb(effective_n, index) for index in _cancellable_items(range(positive_count, effective_n + 1))) / denominator
     return _tail_p_value(lower, upper, alternative)
 
 
@@ -1276,9 +1313,9 @@ def _sample_mean_variance(
 ) -> tuple[mp.mpf, mp.mpf]:
     if len(values) < 2:
         raise ValueError(_dual_msg(f"{field_name} 至少需要两个值。", f"{field_name} requires at least two values."))
-    mean = mp.fsum(values) / len(values)
-    centered = [value - mean for value in values]
-    variance = mp.fsum([value * value for value in centered]) / (len(values) - 1)
+    mean = mp.fsum(_cancellable_items(values)) / len(values)
+    centered = [value - mean for value in _cancellable_items(values)]
+    variance = mp.fsum([value * value for value in _cancellable_items(centered)]) / (len(values) - 1)
     if not mp.isfinite(variance) or variance < 0:
         raise ValueError(_dual_msg(f"{field_name} 需要一个有限的非负样本方差。", f"{field_name} requires a finite non-negative sample variance."))
     if require_positive and not variance > 0:
@@ -1391,7 +1428,7 @@ def _optional_nonnegative_int_option(value: Any, *, default: int, field_name: st
 def _parse_mpf_sequence(value: Any, *, field_name: str) -> list[mp.mpf]:
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray, memoryview)):
         raise ValueError(_dual_msg(f"{field_name} 必须是一个数值字符串列表。", f"{field_name} must be a list of numeric strings."))
-    parsed = [_finite_numeric_string(item, field_name=f"{field_name}[{index}]") for index, item in enumerate(value)]
+    parsed = [_finite_numeric_string(item, field_name=f"{field_name}[{index}]") for index, item in _cancellable_items(enumerate(value))]
     if not parsed:
         raise ValueError(_dual_msg(f"{field_name} 至少需要包含一个值。", f"{field_name} must contain at least one value."))
     return parsed

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app_web.progress import report_stage
+
 import re
 import tempfile
 from dataclasses import dataclass
@@ -24,6 +26,7 @@ from data_extrapolation_latex_latest import ExtrapolationOptions, _precision_gua
 from extrapolation_methods import PowerLawConfig
 from shared.extrapolation_engine import parse_extrapolation_string
 from shared.formula_export import inline_formula_summary_or_none
+from shared.ui_specs import power_law_default_x_values
 
 from .common import (
     _core_failure_message,
@@ -32,7 +35,7 @@ from .common import (
     _generate_csv_from_rows,
     _is_checked,
     _parse_int,
-    _parse_precision,
+    parse_web_precision,
 )
 from .plots import _render_extrapolation_plot
 
@@ -105,9 +108,10 @@ def _render_latex(
 
 
 def _build_power_config(form, mp_precision: int | None) -> PowerLawConfig:
-    x1 = form.get("x1") or "1"
-    x2 = form.get("x2") or "2"
-    x3 = form.get("x3") or "3"
+    default_x1, default_x2, default_x3 = power_law_default_x_values()
+    x1 = form.get("x1") or default_x1
+    x2 = form.get("x2") or default_x2
+    x3 = form.get("x3") or default_x3
     exponent_override = form.get("power_exponent") or None
     initial_guess = form.get("power_seed") or None
     seed_guesses_raw = (form.get("power_seed_guesses") or "").strip()
@@ -161,7 +165,11 @@ def _method_options_payload(
 @mpmath_synchronized
 def _run_extrapolation(data_text: str, form, lang: str = "zh") -> ExtrapolationResultBundle:
     method = (form.get("method") or "power_law").strip()
-    mp_precision = _parse_precision(form.get("mp_precision"))
+    accelerators = {"richardson", "shanks", "levin_u", "wynn_epsilon"}
+    # Power-law and sequence accelerators need extra working digits by default;
+    # custom/quadratic keep the ordinary page default.
+    default_precision = 80 if (method in accelerators or method == "power_law") else 16
+    mp_precision = parse_web_precision(form.get("mp_precision"), default=default_precision)
     latex_precision = _parse_int(form.get("latex_precision"))
     latex_group_size = _parse_int(form.get("latex_group_size"))
     if latex_group_size is None:
@@ -181,10 +189,6 @@ def _run_extrapolation(data_text: str, form, lang: str = "zh") -> ExtrapolationR
     # Dynamic (ui_specs) fields may use shorter names; keep legacy names as fallback.
     levin_variant = (form.get("variant") or form.get("levin_variant") or "u").strip() or "u"
     custom_formula = (form.get("custom_formula") or "").strip() or None
-
-    accelerators = {"richardson", "shanks", "levin_u", "wynn_epsilon"}
-    if mp_precision is None and (method in accelerators or method == "power_law"):
-        mp_precision = 80
 
     power_config = _build_power_config(form, mp_precision) if method == "power_law" else None
 
@@ -224,23 +228,26 @@ def _run_extrapolation(data_text: str, form, lang: str = "zh") -> ExtrapolationR
         data_rows = extrapolation_payload_to_rows(core_result.payload)
         raw_results = extrapolation_payload_to_results(core_result.payload)
         warnings = [*options.warnings, *core_result.warnings]
-    latex_text = _render_latex(
-        headers,
-        data_rows,
-        raw_results,
-        caption=caption,
-        latex_precision=latex_precision,
-        latex_group_size=latex_group_size,
-        use_dcolumn=use_dcolumn,
-        result_digits=result_digits,
-        formula_summary=custom_formula if method == "custom" else None,
-    )
-    formatted_rows = _format_rows(headers, data_rows, raw_results, digits=12, uncertainty_digits=result_digits, mp_precision=mp_precision)
+    with _precision_guard(applied_precision):
+        report_stage("latex")
+        latex_text = _render_latex(
+            headers,
+            data_rows,
+            raw_results,
+            caption=caption,
+            latex_precision=latex_precision,
+            latex_group_size=latex_group_size,
+            use_dcolumn=use_dcolumn,
+            result_digits=result_digits,
+            formula_summary=custom_formula if method == "custom" else None,
+        )
+        formatted_rows = _format_rows(headers, data_rows, raw_results, digits=12, uncertainty_digits=result_digits, mp_precision=applied_precision)
 
     # Generate plots if requested
     generate_plots = _is_checked(form, "generate_plots", default=False)
     plot_b64_list = None
     if generate_plots and data_rows and raw_results:
+        report_stage("plots")
         plot_b64_list = []
         for idx, (row, result) in enumerate(zip(data_rows, raw_results), 1):
             try:
@@ -256,6 +263,7 @@ def _run_extrapolation(data_text: str, form, lang: str = "zh") -> ExtrapolationR
 
     pdf_b64 = None
     if compile_pdf:
+        report_stage("pdf")
         validated_engine = validate_latex_engine(latex_engine)
         pdf_bytes = compile_latex_safe(latex_text, validated_engine, warnings, "extrapolation")
         if pdf_bytes:

@@ -1,0 +1,1 @@
+--8<-- "capabilities.zh.md"

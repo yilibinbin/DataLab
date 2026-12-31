@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="datalab-language" content="{{ request.args.get('lang', request.cookies.get('datalab_lang', '')) }}">
   <title>DataLab Web</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='ui_specs.css') }}">
@@ -21,10 +23,20 @@
           integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg"
           crossorigin="anonymous"></script>
   <script defer src="{{ url_for('static', filename='js/formula-preview.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/stream-submit.js') }}"></script>
   <!-- Double-submit guard for the compute forms (disables submit + shows busy). -->
   <script defer src="{{ url_for('static', filename='js/form-submit.js') }}"></script>
+  <!-- Shared UI-spec runtime (window.uiSpecsModule): method-selector panels and
+       the "?" help dialog used by every page. Not async: it must not miss
+       DOMContentLoaded, and it reads the language from i18n.js above. -->
+  <script defer src="{{ url_for('static', filename='ui_specs.js') }}"></script>
+  {% if collab_enabled %}
+  <script defer src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/collab.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/collab-ui.js') }}"></script>
+  {% endif %}
 </head>
-<body class="theme-dark" id="body-root">
+<body class="theme-dark" id="body-root" data-collab-page="{{ active_page }}">
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark">DL</span>
@@ -42,6 +54,9 @@
       <a href="{{ url_for('docs.docs_index') }}" data-docs-entry="1" class="{% if active_page == 'docs' %}active{% endif %} muted" data-i18n-title="nav.docsTitle" title="查看文档" data-i18n="nav.docs">文档</a>
     </nav>
     <div class="top-actions">
+      {% if collab_enabled %}
+      <button id="collab-open" type="button" aria-haspopup="dialog" aria-controls="collab-dialog" data-i18n="collab.open">协作</button>
+      {% endif %}
       <select id="lang-toggle" class="lang-select" data-i18n-aria="aria.langToggle" aria-label="语言切换">
         <option value="zh">中文</option>
         <option value="en">English</option>
@@ -50,26 +65,55 @@
     </div>
   </header>
 
-  {% with messages = get_flashed_messages(with_categories=true) %}
+  {% if collab_enabled %}
+  <section id="collab-dialog" class="collab-dialog" role="dialog" aria-modal="true" aria-labelledby="collab-title" hidden>
+    <h2 id="collab-title" data-i18n="collab.open">协作</h2>
+    <button id="collab-close" type="button" data-i18n="collab.close">关闭</button>
+    <label for="collab-name" data-i18n="collab.name">显示名</label>
+    <input id="collab-name" type="text" maxlength="128" autocomplete="nickname">
+    <div class="collab-actions">
+      <button id="collab-create" type="button" data-i18n="collab.create">创建会话</button>
+      <button id="collab-join" type="button" data-i18n="collab.join">加入会话</button>
+      <button id="collab-leave" type="button" data-i18n="collab.leave">离开</button>
+    </div>
+    <label for="collab-link" data-i18n="collab.link">分享链接（持有者可读写）</label>
+    <input id="collab-link" type="text" readonly>
+    <button id="collab-copy" type="button" data-i18n="collab.copy">复制链接</button>
+    <h3 data-i18n="collab.participants">参与者</h3>
+    <ul id="collab-participants"></ul>
+  </section>
+  <p id="collab-status" class="collab-notice" role="status" aria-live="polite"></p>
+  {% endif %}
+
+  {% with messages = page_messages if page_messages is defined else get_flashed_messages(with_categories=true) %}
     {% if messages %}
       <div class="flash-area">
         {% for category, message in messages %}
+          {% set live_role = 'alert' if category == 'error' else 'status' %}
           {% if message and message[:5] == 'i18n:' %}
-            <div class="flash {{ category }}" data-i18n="{{ message[5:] }}">{{ message[5:] }}</div>
+            <div class="flash {{ category }}" role="{{ live_role }}" data-i18n="{{ message[5:] }}">{{ message[5:] }}</div>
           {% else %}
-            <div class="flash {{ category }}">{{ message }}</div>
+            <div class="flash {{ category }}" role="{{ live_role }}" data-dual-text="{{ message }}">{{ message }}</div>
           {% endif %}
         {% endfor %}
       </div>
     {% endif %}
   {% endwith %}
+  <!-- Visible + announced feedback for copy / PDF-preview failures (window.DataLabFeedback). -->
+  <script defer src="{{ url_for('static', filename='js/feedback.js') }}"></script>
 
   <main class="page">
+    <div id="stream-progress" class="stream-progress" role="status" aria-live="polite" hidden>
+      <span id="stream-stage" data-i18n="stream.stage.queued">排队等待计算</span>
+      <span data-i18n="stream.elapsed">已用时间</span> <span id="stream-elapsed">00:00</span>
+      <button id="stream-cancel" type="button" data-i18n="stream.cancel">取消</button>
+      <button id="stream-resubmit" type="button" data-i18n="stream.resubmit" hidden>重新提交</button>
+    </div>
     {% block content %}{% endblock %}
   </main>
 
   <footer class="footer">
-    <div data-i18n="footer.version">DataLab Web - 版本 1.0</div>
+    <div><span data-i18n="footer.version">DataLab Web - 版本</span> <span class="app-version">{{ app_version }}</span></div>
     <div class="footer-hint">
       <span data-i18n="footer.deployHint">生产环境部署请参考</span>
       <a href="{{ url_for('docs.docs_index') }}" data-docs-entry="1" data-i18n="footer.docsLink">使用与技术文档</a>
@@ -80,7 +124,7 @@
   <script>
     // Server-rendered form values (POST back) for restoring dynamic UI fields.
     // Note: request.form is empty on GET renders.
-    window.DATALAB_PAGE_PATH = {{ (request.path or '/') | tojson }};
+    window.DATALAB_PAGE_PATH = {{ (page_path or request.path or '/') | tojson }};
     window.DATALAB_FORM_VALUES = {{ (form_values or {}) | tojson }};
   </script>
 
@@ -89,18 +133,24 @@
     // The language-toggle IIFE below is kept inline because it touches
     // other module state (i18nModule, uiSpecsModule) that loads later.
     (function() {
+      // "中文 / English" -> [zh, en], split on the FIRST " / " only (same rule as
+      // shared/bilingual.split_dual) so English containing " / " is kept whole.
+      function splitDualText(raw) {
+        const text = String(raw);
+        const index = text.indexOf(' / ');
+        if (index < 0) return [text, text];
+        return [text.slice(0, index).trim(), text.slice(index + 3).trim()];
+      }
+      window.splitDualText = splitDualText;
+
       // Language toggle
       function applyDualText(root) {
         const scope = root || document;
         const lang = (window.i18nModule && window.i18nModule.getLang && window.i18nModule.getLang()) || (localStorage.getItem('datalab_lang') || 'zh');
         scope.querySelectorAll && scope.querySelectorAll('[data-dual-text]').forEach(el => {
           const raw = el.getAttribute('data-dual-text') || el.textContent || '';
-          const parts = raw.split(' / ');
-          if (parts.length >= 2) {
-            el.textContent = (lang === 'zh' ? parts[0] : parts[1]).trim();
-          } else {
-            el.textContent = raw;
-          }
+          const [zh, en] = splitDualText(raw);
+          el.textContent = lang === 'zh' ? zh : en;
         });
       }
       window.applyDualText = applyDualText;
@@ -122,7 +172,7 @@
 
       const langToggle = document.getElementById('lang-toggle');
       if (langToggle) {
-        const saved = localStorage.getItem('datalab_lang') || 'zh';
+        const saved = window.i18nModule ? window.i18nModule.getLang() : (localStorage.getItem('datalab_lang') || 'zh');
         langToggle.value = saved;
         setLangCookie(saved);
         updateDocsLinks(saved);

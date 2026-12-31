@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app_web.progress import report_stage
+
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,15 +27,14 @@ from statistics_utils import generate_statistics_latex
 from .common import (
     _core_failure_message,
     _encode_b64,
-    _format_number,
-    _format_with_precision,
+    _serialize_number,
     _generate_csv_from_rows,
     _is_checked,
     _latex_to_plain,
     _merged_core_warnings,
     _norm_token,
     _parse_int,
-    _parse_precision,
+    parse_web_precision,
 )
 from .plots import _render_statistics_plot, _render_statistics_plots
 from shared.uncertainty import has_explicit_uncertainty, parse_uncertainty_format
@@ -102,11 +103,12 @@ def _parse_stats_data(text: str):
                     if has_explicit_uncertainty(token)
                     else None
                 )
-            except Exception as exc:
+            except ValueError as exc:
+                # Echo the offending cell only; inner error text is not user-facing.
                 raise ValueError(
                     _dual_msg(
-                        f"第 {line_num} 行无法解析数字: {parts[0]} ({exc})",
-                        f"Could not parse number on line {line_num}: {parts[0]} ({exc})",
+                        f"第 {line_num} 行无法解析数字: {parts[0]}",
+                        f"Could not parse number on line {line_num}: {parts[0]}",
                     )
                 ) from exc
 
@@ -130,12 +132,11 @@ def _parse_stats_data(text: str):
                     sigma_val = mp.mpf(uv2.value)
                 except Exception:
                     sigma_val = mp.mpf(token2)
-
-            except Exception as exc:
+            except ValueError as exc:
                 raise ValueError(
                     _dual_msg(
-                        f"第 {line_num} 行无法解析为数字: {line} ({exc})",
-                        f"Could not parse line {line_num} as numbers: {line} ({exc})",
+                        f"第 {line_num} 行无法解析为数字: {line}",
+                        f"Could not parse line {line_num} as numbers: {line}",
                     )
                 ) from exc
             # Raised OUTSIDE the parse try so this already-bilingual message is not
@@ -170,7 +171,7 @@ def _format_statistics_rows(stats_result: dict, row_count: int, mp_precision: in
 
 @mpmath_synchronized
 def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle:
-    mp_precision = _parse_precision(form.get("stats_mp_precision"))
+    mp_precision = parse_web_precision(form.get("stats_mp_precision"), default=16)
     latex_precision = _parse_int(form.get("stats_digits")) or 12
     latex_group_size = _parse_int(form.get("stats_latex_group_size"))
     if latex_group_size is None:
@@ -194,26 +195,20 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
     with _precision_guard(mp_precision) as applied_precision:
         headers, values, sigmas, data_rows, sigma_rows = _parse_stats_data(data_text)
         value_col = headers[0] if headers else "value"
-        try:
-            core_batches = build_statistics_requests(
-                headers=(value_col,),
-                rows=data_rows,
-                sigma_rows=sigma_rows,
-                value_col=value_col,
-                stats_mode=stats_mode,
-                use_sample=use_sample,
-                use_weighted_variance=use_weighted_variance,
-                trim_fraction=trim_fraction,
-                precision_digits=applied_precision,
-                uncertainty_digits=result_digits,
-                request_id_prefix="web-statistics",
-            )
-        except Exception as exc:  # noqa: BLE001 - preserve the web form error boundary.
-            raise ValueError(str(exc)) from exc
-        try:
-            core_result = create_core_session_service().submit(core_batches[0].request)
-        except Exception as exc:  # noqa: BLE001 - preserve the web form error boundary.
-            raise ValueError(str(exc)) from exc
+        core_batches = build_statistics_requests(
+            headers=(value_col,),
+            rows=data_rows,
+            sigma_rows=sigma_rows,
+            value_col=value_col,
+            stats_mode=stats_mode,
+            use_sample=use_sample,
+            use_weighted_variance=use_weighted_variance,
+            trim_fraction=trim_fraction,
+            precision_digits=applied_precision,
+            uncertainty_digits=result_digits,
+            request_id_prefix="web-statistics",
+        )
+        core_result = create_core_session_service().submit(core_batches[0].request)
         if core_result.status is not ResultStatus.SUCCEEDED:
             raise ValueError(_core_failure_message(core_result.payload, "Statistics failed."))
         stats_result = statistics_payload_to_compute_result(
@@ -221,6 +216,7 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
             core_result.warnings,
         )
         warnings.extend(_merged_core_warnings(core_result.payload, core_result.warnings))
+        report_stage("latex")
         with tempfile.TemporaryDirectory() as tmpdir:
             tex_path = Path(tmpdir) / "stats.tex"
             generate_statistics_latex(
@@ -251,7 +247,7 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
         display_result: dict[str, object] = {}
         for key, val in stats_result.items():
             if isinstance(val, mp.mpf):
-                display_result[key] = _format_number(val, 12)
+                display_result[key] = _serialize_number(val, applied_precision)
             else:
                 display_result[key] = val
         display_result["mean_latex"] = mean_latex
@@ -259,6 +255,7 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
         plot_b64 = None
         plot_b64_list = None
         if generate_plots and values:
+            report_stage("plots")
             plot_bytes_list = _render_statistics_plots(values, sigmas, stats_result, lang=lang)
             if plot_bytes_list:
                 plot_b64_list = [_encode_b64(plot_bytes) for plot_bytes in plot_bytes_list]
@@ -270,7 +267,7 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
                     plot_b64_list = [plot_b64]
 
         csv_data = None
-        stats_rows = _format_statistics_rows(stats_result, len(values), mp_precision)
+        stats_rows = _format_statistics_rows(stats_result, len(values), applied_precision)
         if stats_rows:
             csv_headers = ["metric", "value", "uncertainty"]
             csv_data = _generate_csv_from_rows(stats_rows, headers=csv_headers)
@@ -284,12 +281,12 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
                 csv_row: dict[str, object] = {"index": idx}
                 for h_idx, header in enumerate(headers):
                     if h_idx < len(row):
-                        csv_row[header] = _format_with_precision(row[h_idx], mp_precision)
+                        csv_row[header] = _serialize_number(row[h_idx], applied_precision)
                 if has_sigma and idx <= len(sigma_rows):
                     sigma_row = sigma_rows[idx - 1]
                     for h_idx, header in enumerate(headers):
                         if sigma_row and h_idx < len(sigma_row) and sigma_row[h_idx] is not None:
-                            csv_row[f"{header}_sigma"] = _format_with_precision(sigma_row[h_idx], mp_precision)
+                            csv_row[f"{header}_sigma"] = _serialize_number(sigma_row[h_idx], applied_precision)
                 raw_rows.append(csv_row)
 
             if raw_rows:
@@ -300,6 +297,7 @@ def _run_statistics(data_text: str, form, lang: str = "zh") -> StatsResultBundle
 
     pdf_b64 = None
     if compile_pdf:
+        report_stage("pdf")
         validated_engine = validate_latex_engine(latex_engine)
         pdf_bytes = compile_latex_safe(latex_text, validated_engine, warnings, "stats")
         if pdf_bytes:

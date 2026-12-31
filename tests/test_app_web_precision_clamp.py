@@ -36,8 +36,8 @@ def test_parse_precision_returns_default_when_absent() -> None:
 
 
 def test_every_compute_route_parses_precision_through_the_clamp() -> None:
-    """Guardrail: the compute routes must use the clamping `_parse_precision`, not the raw
-    `_parse_int`, for their *_mp_precision fields — otherwise the clamp is bypassed."""
+    """Guardrail: the compute routes must use the bounded `parse_web_precision`, not the raw
+    `_parse_int`, for their *_mp_precision fields — otherwise the budget limit is bypassed."""
     import pathlib
 
     root = pathlib.Path(__file__).resolve().parents[1] / "app_web" / "logic"
@@ -50,9 +50,9 @@ def test_every_compute_route_parses_precision_through_the_clamp() -> None:
     }
     for filename, field in fields.items():
         source = (root / filename).read_text(encoding="utf-8")
-        assert f'_parse_precision(form.get("{field}"))' in source, (
-            f"{filename}: compute-precision field '{field}' must be parsed via _parse_precision "
-            f"(clamped), not _parse_int"
+        assert f'parse_web_precision(form.get("{field}")' in source, (
+            f"{filename}: compute-precision field '{field}' must be parsed via parse_web_precision "
+            f"(bounded), not _parse_int"
         )
         assert f'_parse_int(form.get("{field}"))' not in source, (
             f"{filename}: '{field}' still parsed via unclamped _parse_int"

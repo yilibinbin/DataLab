@@ -23,6 +23,7 @@ is chosen (``corner``, ``arviz``, or ``matplotlib`` directly).
 from __future__ import annotations
 
 import logging
+import secrets
 from dataclasses import dataclass
 from typing import Any, Callable, Sequence
 
@@ -87,6 +88,7 @@ class MCMCResult:
     lo_ci: dict[str, float]
     hi_ci: dict[str, float]
     acceptance_fraction: float
+    seed: int | None = None
 
 
 def run_mcmc(
@@ -98,6 +100,7 @@ def run_mcmc(
     n_steps: int = 2000,
     n_burn_in: int = 500,
     proposal_scale: float = 1e-3,
+    seed: int | None = None,
 ) -> MCMCResult:
     """Run emcee on the supplied log-probability function.
 
@@ -178,7 +181,8 @@ def run_mcmc(
             )
         )
 
-    rng = _np.random.default_rng()
+    used_seed = secrets.randbits(32) if seed is None else int(seed)
+    rng = _np.random.default_rng(used_seed)
     p0 = _np.array(list(initial_guess), dtype=float)
     walker_start = p0 + proposal_scale * rng.standard_normal(
         (n_walkers, n_params)
@@ -186,6 +190,7 @@ def run_mcmc(
     sampler = _emcee.EnsembleSampler(
         n_walkers, n_params, log_probability
     )
+    sampler.random_state = _np.random.RandomState(used_seed).get_state()
     sampler.run_mcmc(walker_start, n_steps, progress=False)
 
     chain = sampler.get_chain(discard=n_burn_in)
@@ -204,6 +209,7 @@ def run_mcmc(
         lo_ci=lo_ci,
         hi_ci=hi_ci,
         acceptance_fraction=float(_np.mean(sampler.acceptance_fraction)),
+        seed=used_seed,
     )
 
 

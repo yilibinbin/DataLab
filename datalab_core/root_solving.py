@@ -19,8 +19,9 @@ from .results import (
     analysis_rows_to_json,
 )
 from .session import check_cancelled
+from .statistics_helpers import _snapshot_clean_text
 from .table_payload import normalize_headers
-from shared.precision import precision_guard
+from shared.precision import MAX_MPMATH_DPS, precision_guard
 from shared.root_solving_engine import (
     deserialize_root_batch_result,
     execute_root_batch_from_payload,
@@ -128,7 +129,7 @@ def run_root_solving(request: ComputeJobRequest) -> ResultEnvelope:
     if request.mode is not JobMode.ROOT_SOLVING:
         raise ValueError(f"Unsupported root-solving request mode: {request.mode.value}.")
     precision_digits = 16 if request.options.precision_digits is None else request.options.precision_digits
-    with precision_guard(precision_digits) as precision_used:
+    with precision_guard(precision_digits, clamp_max=MAX_MPMATH_DPS) as precision_used:
         check_cancelled()
         equations = _required_string_sequence(request.inputs.get("equations"), field_name="equations")
         unknown_rows = _required_mapping_sequence(request.inputs.get("unknown_rows"), field_name="unknown_rows")
@@ -279,7 +280,7 @@ def build_root_result_snapshot(
     )
     precision_payload["compute_digits"] = compute_digits
     try:
-        with precision_guard(compute_digits):
+        with precision_guard(compute_digits, clamp_max=MAX_MPMATH_DPS):
             batch = deserialize_root_batch_result(batch_payload)
     except (TypeError, ValueError):
         return None
@@ -417,7 +418,7 @@ def render_root_snapshot_outputs(
         )
         from root_solving.formatting import render_root_batch_result
 
-        with precision_guard(compute_digits):
+        with precision_guard(compute_digits, clamp_max=MAX_MPMATH_DPS):
             batch = deserialize_root_batch_result(batch_payload)
             root_units_by_name = _root_units_by_name(snapshot.get("units"), batch)
             text, csv_rows, csv_headers = render_root_batch_result(
@@ -773,7 +774,10 @@ def _root_scan_evidence_analysis_rows(
         kind_value = _root_scan_evidence_value("kind", raw_evidence.get("kind"))
         if kind_value not in {"exact_sample", "bracketed_sign_change", "local_minimum"}:
             continue
-        for field_name in ("kind", "left", "right", "left_value", "right_value", "sample", "merged_candidates"):
+        for field_name in (
+            "kind", "left", "right", "left_value", "right_value", "sample", "merged_candidates",
+            "refinement_incomplete",
+        ):
             row_value = _root_scan_evidence_value(field_name, raw_evidence.get(field_name))
             if row_value is None:
                 continue
@@ -803,6 +807,8 @@ def _root_scan_evidence_index(value: object) -> int | None:
 
 
 def _root_scan_evidence_value(field_name: str, value: object) -> str | int | None:
+    if field_name == "refinement_incomplete":
+        return "true" if value is True else None
     if value is None or isinstance(value, (bool, float)):
         return None
     if field_name == "merged_candidates":
@@ -1032,10 +1038,6 @@ def _snapshot_plain_mapping(value: Mapping[str, Any]) -> dict[str, object]:
             clean[str(key)] = item
     normalized = normalize_json_payload(clean, path="root_result_snapshot.mapping")
     return dict(normalized) if isinstance(normalized, Mapping) else {}
-
-
-def _snapshot_clean_text(value: Any) -> str:
-    return str(value or "").strip()
 
 
 def _snapshot_dedupe_text(values: Sequence[str]) -> list[str]:

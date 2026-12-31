@@ -4,10 +4,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
 
+import pytest
+
 from app_desktop.update_controller import UpdateController
 from shared.update_checker import ReleaseInfo, UpdateCheckResult
 from shared.update_payload import InstallerAsset, UpdatePayload
 from shared.update_preferences import CachedReleaseNotes
+
+
+@pytest.fixture(autouse=True)
+def _isolate_update_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("shared.update_payload.update_cache_dir", lambda: tmp_path)
 
 
 class FakePreferences:
@@ -109,7 +116,7 @@ def payload() -> UpdatePayload:
         asset=InstallerAsset(
             platform_key="macos",
             name="DataLab.pkg",
-            url="https://example.invalid/pkg",
+            url="https://github.com/pkg",
             sha256="0" * 64,
             size_bytes=10,
         ),
@@ -166,6 +173,8 @@ def test_qt_window_update_download_runs_in_worker_thread(
     tmp_path: Path,
 ) -> None:
     from PySide6.QtWidgets import QWidget
+    import hashlib
+    from dataclasses import replace
 
     from app_desktop.update_controller import UpdateController, UpdateState
     from shared.update_payload import DownloadProgress
@@ -205,7 +214,15 @@ def test_qt_window_update_download_runs_in_worker_thread(
     window = QtFakeWindow()
     qtbot.addWidget(window)
     installer = tmp_path / "DataLab.pkg"
-    installer.write_bytes(b"installer")
+    installer.write_bytes(b"0123456789")
+    checked_payload = replace(
+        payload(),
+        asset=replace(
+            payload().asset,
+            sha256=hashlib.sha256(installer.read_bytes()).hexdigest(),
+            size_bytes=installer.stat().st_size,
+        ),
+    )
     calls: list[str] = []
 
     class TrackingPreferences(FakePreferences):
@@ -258,14 +275,24 @@ def test_qt_window_update_download_runs_in_worker_thread(
             latest_version="2.3.0",
             release=release(),
         ),
-        resolve_payload=lambda _release, current_version: payload(),
+        resolve_payload=lambda _release, current_version: checked_payload,
         download_installer=download_installer,
         launch_installer=launch_installer,
         now=lambda: datetime(2026, 5, 26, tzinfo=timezone.utc),
     )
 
-    controller.check_now()
-    qtbot.waitUntil(lambda: window.exited, timeout=3000)
+    controller._handle_result(
+        UpdateCheckResult(
+            status="update-available",
+            current_version="2.2.0",
+            latest_version="2.3.0",
+            release=release(),
+        ),
+        manual=True,
+        resolved_payload=checked_payload,
+    )
+    qtbot.waitUntil(lambda: bool(window.exited or window.warnings), timeout=3000)
+    assert window.exited, window.warnings
 
     assert calls[0] == "lock-enter"
     assert "download" in calls
@@ -579,7 +606,7 @@ def test_startup_update_notice_ignores_cache_for_other_version(monkeypatch: Any)
     prefs.cached_notice = CachedReleaseNotes(
         version="2.2.0",
         notes="Old notes",
-        url="https://example.invalid/old",
+        url="https://github.com/old",
         published_at="2026-05-25T00:00:00Z",
     )
     window = FakeWindow()

@@ -28,7 +28,7 @@ def test_render_extrapolation_latex_adds_custom_formula_summary() -> None:
         formula_summary="d0 + d2/(n-delta)^2",
     )
 
-    expected = r"Formula: $d_{0} + \frac{d_{2}}{(n-\delta)^{2}}$"
+    expected = r"Formula: $d_{0} + \frac{d_{2}}{\left(n - \delta\right)^{2}}$"
     assert expected in tex
     assert tex.index(expected) < tex.index(r"\begin{table}")
 

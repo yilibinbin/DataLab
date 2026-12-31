@@ -41,5 +41,5 @@ def test_custom_params_json_syntax_error_is_wrapped_once() -> None:
     message = str(exc_info.value)
     assert message.count(" / ") == 1
     # The wrap identifies the failing stage in both languages.
-    assert "自定义模型解析失败" in message
-    assert "Failed to parse custom model" in message
+    assert "自定义模型参数配置 JSON 解析失败" in message
+    assert "Failed to parse custom model parameter config JSON" in message

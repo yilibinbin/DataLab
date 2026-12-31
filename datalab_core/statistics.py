@@ -9,7 +9,7 @@ from typing import Any
 import mpmath as mp
 
 from shared.parallel_options import parallel_config_from_mapping
-from shared.precision import precision_guard
+from shared.precision import MAX_MPMATH_DPS, precision_guard
 from shared.unit_annotations import (
     canonical_unit_symbol_map,
     first_unit_annotation_text,
@@ -33,7 +33,7 @@ from .results import (
     analysis_rows_to_json,
 )
 from .session import check_cancelled
-from .statistics_helpers import _bool_option, _string_option
+from .statistics_helpers import _bool_option, _snapshot_clean_text, _string_option
 from .statistics_bootstrap import (
     BOOTSTRAP_PAYLOAD_SCHEMA,
     BOOTSTRAP_WORKFLOW_MODE,
@@ -43,6 +43,7 @@ from .statistics_bootstrap import (
     validate_statistics_bootstrap_payload,
 )
 from .statistics_compute import compute_statistics
+from .statistics_table_input import validate_selected_statistics_columns
 from .statistics_hypothesis import (
     HYPOTHESIS_RESULT_CACHE_KIND,
     HYPOTHESIS_WORKFLOW_MODE,
@@ -421,19 +422,18 @@ def build_statistics_requests(
     """Build string-only statistics core requests from normalized tabular data."""
 
     normalized_headers = tuple(str(header) for header in headers)
+    validate_selected_statistics_columns(normalized_headers, (value_col, (sigma_col or "").strip()))
     if not value_col:
         raise ValueError("value_col must be provided.")
     if value_col not in normalized_headers:
         raise ValueError(f"Column not found: {value_col}.")
     value_index = normalized_headers.index(value_col)
-
     sigma_index: int | None = None
     normalized_sigma_col = (sigma_col or "").strip()
     if normalized_sigma_col:
         if normalized_sigma_col not in normalized_headers:
             raise ValueError(f"Column not found: {normalized_sigma_col}.")
         sigma_index = normalized_headers.index(normalized_sigma_col)
-
     normalized_segments = normalize_segments(segments, row_count=len(rows))
     all_source_row_ids = (
         statistics_source_row_ids(len(rows))
@@ -674,7 +674,7 @@ def run_statistics(request: ComputeJobRequest) -> ResultEnvelope:
             warnings=tuple(_warning_message_text(item) for item in warning_items),
         )
 
-    with precision_guard(precision_digits) as precision_used:
+    with precision_guard(precision_digits, clamp_max=MAX_MPMATH_DPS) as precision_used:
         check_cancelled()
         values = _parse_values(request.inputs.get("values"), field_name="values")
         source_row_ids = _parse_source_row_ids(request.inputs.get("source_row_ids"), count=len(values))
@@ -2498,7 +2498,7 @@ def _snapshot_numeric_text(value: Any, *, precision_digits: int | None) -> str |
         raise TypeError("JSON floats are not allowed in statistics snapshot numeric values.")
     try:
         digits = max(1, precision_digits or mp.mp.dps)
-        with precision_guard(digits):
+        with precision_guard(digits, clamp_max=MAX_MPMATH_DPS):
             text = str(mp.nstr(mp.mpf(value), n=digits))
     except Exception:
         text = str(value)
@@ -2728,10 +2728,6 @@ def _snapshot_cell_text(value: Any) -> str:
     if isinstance(value, int | str):
         return str(value)
     return str(value)
-
-
-def _snapshot_clean_text(value: Any) -> str:
-    return value if isinstance(value, str) else ""
 
 
 def _statistics_row_is_outlier_flag(row: AnalysisRow | Mapping[str, Any]) -> bool:

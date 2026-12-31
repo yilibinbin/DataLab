@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-import ast
 from dataclasses import dataclass
 from enum import Enum
 from functools import lru_cache
 import re
 from typing import Final
 
+from shared.expression_registry import detect_lowercase_allowed_function_calls
 from shared.formula_mathtext_png import render_mathtext_png as _render_mathtext_png
+from shared.formula_latex_export import (
+    FUNCTION_LATEX_MAP, _FUNCTION_ALIASES, _render_function, expression_to_latex,
+)
 
 
 class InputLanguage(str, Enum):
@@ -53,24 +56,11 @@ class FormulaPreviewMetadata:
 
 _IDENTIFIER_RE: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _FUNCTION_NAMES: Final = {
-    "sin": r"\sin",
-    "cos": r"\cos",
-    "tan": r"\tan",
-    "sinh": r"\sinh",
-    "cosh": r"\cosh",
-    "tanh": r"\tanh",
-    "asin": r"\arcsin",
-    "acos": r"\arccos",
-    "atan": r"\arctan",
-    "arcsin": r"\arcsin",
-    "arccos": r"\arccos",
-    "arctan": r"\arctan",
-    "log": r"\ln",
-    "ln": r"\ln",
-    "exp": r"\exp",
-    "sqrt": r"\sqrt",
-    "abs": r"\left|",
+    alias: FUNCTION_LATEX_MAP[canonical]
+    for alias, canonical in _FUNCTION_ALIASES.items()
+    if FUNCTION_LATEX_MAP[canonical]
 }
+_FUNCTION_NAMES.update({"abs": r"\left|", "Abs": r"\left|", "power": ""})
 _UNSAFE_LATEX_RE: Final = re.compile(
     r"\\(?:input|include|includeonly|openin|openout|read|write|write18|"
     r"immediate|newcommand|renewcommand|def|edef|gdef|xdef|catcode|"
@@ -188,6 +178,8 @@ def _protect_non_ascii_for_mathtext(latex: str) -> str:
         # the span scan would inject a brace that shifts span boundaries and
         # could re-nest \text{\text{...}}.
         segment = segment.translate(_FULL_WIDTH_PUNCT_MAP)
+        # Keep the compact mathtext operator layout; text-span spaces stay literal.
+        segment = segment.replace(" + ", "+").replace(" - ", "-")
         return _MATHTEXT_NON_ASCII_RUN_RE.sub(lambda m: rf"\text{{{m.group(0)}}}", segment)
 
     parts: list[str] = []
@@ -206,11 +198,7 @@ def clear_formula_render_cache() -> None:
 
 def format_formula_latex(source: str) -> str:
     """Format a compute formula for LaTeX output without rendering an image."""
-    text = source or ""
-    try:
-        return _format_latex_formula_sympy(text)
-    except Exception:
-        return _format_latex_formula_manual(text)
+    return expression_to_latex(source or "", language="datalab")
 
 
 def render_formula(request: RenderRequest) -> RenderResult:
@@ -348,10 +336,20 @@ def _source_to_latex(source: str, language: InputLanguage) -> str:
     _reject_unsafe_latex_fragments(text)
     _reject_unsafe_latex_environments(text)
     _validate_balanced(text)
+    # Preview syntax intentionally keeps the historical permissive identifier
+    # handling (including CJK names and arbitrary model symbols). The exported
+    # compute-formula API above uses the strict whitelist parser.
     if language is InputLanguage.PYTHON:
         return _convert_expression(text, allow_mathematica=False, allow_python=True)
     if language is InputLanguage.MATHEMATICA:
         return _convert_expression(text, allow_mathematica=True, allow_python=False)
+    # Lowercase aliases are known non-DataLab syntax. Keep their fallback
+    # metadata-only, without importing the numerical engine just to reject them.
+    if not detect_lowercase_allowed_function_calls(text):
+        try:
+            return expression_to_latex(text)
+        except ValueError:
+            pass  # Model symbols/fragments keep the permissive preview path.
     return _convert_expression(text, allow_mathematica=True, allow_python=True)
 
 
@@ -399,6 +397,20 @@ def _convert_expression(
     allow_python: bool = True,
 ) -> str:
     text = expression
+    # Complete compute expressions use the same structural renderer as export.
+    call_delimiters = ("[" if allow_mathematica else "") + ("(" if allow_python else "")
+    incompatible_calls = (
+        (not allow_mathematica and re.search(r"\b\w+\s*\[", text))
+        or (not allow_python and re.search(r"\b\w+\s*\(", text))
+    )
+    if not incompatible_calls and re.search(
+        r"\b(?:Power|BesselJ|BesselY|PolyLog|Hyp0f1|Hyp1f1|Hyp2f1|Log10)\s*["
+        + re.escape(call_delimiters) + "]", text,
+    ):
+        try:
+            return expression_to_latex(text)
+        except ValueError:
+            pass  # Model symbols/fragments keep the permissive preview path.
     text = re.sub(r"(?<!\\)\bPi\b", r"\\pi", text, flags=re.IGNORECASE)
     if allow_mathematica:
         text = _convert_mathematica_functions(text, allow_python=allow_python)
@@ -422,30 +434,53 @@ def _find_matching_delimiter(expr: str, start: int, *, open_char: str, close_cha
     return -1
 
 
+def _split_preview_arguments(source: str) -> list[str]:
+    """Split source arguments at top-level commas, before any LaTeX conversion."""
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for index, char in enumerate(source):
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(source[start:index].strip())
+            start = index + 1
+    parts.append(source[start:].strip())
+    return parts
+
+
+def _preview_function(name: str, source: str, *, allow_mathematica: bool, allow_python: bool) -> str:
+    canonical = _FUNCTION_ALIASES.get(name.lower())
+    args = [
+        _convert_expression(part, allow_mathematica=allow_mathematica, allow_python=allow_python)
+        for part in _split_preview_arguments(source)
+    ]
+    if canonical is not None:
+        return _render_function(canonical, args).text
+    body = ", ".join(args)
+    return rf"{_escape_identifier(name)}\left({body}\right)"
+
+
 def _convert_mathematica_functions(text: str, *, allow_python: bool = True) -> str:
-    pattern = re.compile(r"\b([A-Za-z][A-Za-z0-9_]*)\s*\[([^\[\]]+)\]")
-
-    def repl(match: re.Match[str]) -> str:
-        name = match.group(1)
-        body = _convert_expression(
-            match.group(2),
-            allow_mathematica=True,
-            allow_python=allow_python,
-        )
-        func = _FUNCTION_NAMES.get(name.lower())
-        if func is None:
-            return f"{_escape_identifier(name)}\\left({body}\\right)"
-        if name.lower() == "sqrt":
-            return rf"\sqrt{{{body}}}"
-        if name.lower() == "abs":
-            return rf"\left|{body}\right|"
-        return rf"{func}\left({body}\right)"
-
-    previous = None
-    while previous != text:
-        previous = text
-        text = pattern.sub(repl, text)
-    return text
+    # Scan outer calls first so nested commas remain associated with their call.
+    pattern = re.compile(r"\b([A-Za-z][A-Za-z0-9_]*)\s*\[")
+    out: list[str] = []
+    cursor = 0
+    while match := pattern.search(text, cursor):
+        start = match.end() - 1
+        end = _find_matching_delimiter(text, start, open_char="[", close_char="]")
+        if end == -1:
+            break
+        out.append(text[cursor:match.start()])
+        out.append(_preview_function(
+            match.group(1), text[start + 1:end],
+            allow_mathematica=True, allow_python=allow_python,
+        ))
+        cursor = end + 1
+    out.append(text[cursor:])
+    return "".join(out)
 
 
 def _convert_python_functions(text: str, *, allow_mathematica: bool = True) -> str:
@@ -471,18 +506,10 @@ def _convert_python_functions(text: str, *, allow_mathematica: bool = True) -> s
         if lower_name in _FUNCTION_NAMES and j < len(text) and text[j] == "(":
             end = _find_matching_delimiter(text, j, open_char="(", close_char=")")
             if end != -1:
-                body = _convert_expression(
-                    text[j + 1 : end],
-                    allow_mathematica=allow_mathematica,
-                    allow_python=True,
-                )
-                command = _FUNCTION_NAMES[lower_name]
-                if lower_name == "sqrt":
-                    out.append(rf"{command}{{{body}}}")
-                elif lower_name == "abs":
-                    out.append(rf"\left|{body}\right|")
-                else:
-                    out.append(rf"{command}\left({body}\right)")
+                out.append(_preview_function(
+                    name, text[j + 1:end],
+                    allow_mathematica=allow_mathematica, allow_python=True,
+                ))
                 i = end + 1
                 continue
 
@@ -613,80 +640,13 @@ def _is_identifier(value: str) -> bool:
     return bool(_IDENTIFIER_RE.fullmatch((value or "").strip()))
 
 
-def _reject_unsafe_formula_ast(formula_str: str) -> None:
-    """Reject sandbox-escape gadgets before the formula reaches ``parse_expr``.
-
-    ``parse_expr`` will happily evaluate attribute access (``sqrt(1).__class__``)
-    and subscripting, which are the first rungs of a SymPy sandbox escape.  Mirror
-    the security-critical checks in ``shared.symbolic_math._validate_symbolic_ast``
-    here, but without its capitalized-function whitelist so lowercase names
-    (``sin``/``cos``/…) that this formatter accepts keep working.  ``^`` is a valid
-    formula operator but not valid Python, so translate it to ``**`` for the AST
-    check only — the real parse still applies ``convert_xor`` to the raw string.
-    """
-    try:
-        tree = ast.parse(formula_str.replace("^", "**"), mode="eval")
-    except SyntaxError:
-        # Let parse_expr surface the syntax error with its own message.
-        return
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute | ast.Subscript | ast.Lambda | ast.NamedExpr):
-            raise ValueError("Unsupported formula syntax.")
-        if isinstance(node, ast.Name) and "__" in node.id:
-            raise ValueError("Unsupported formula name.")
-
-
 def _format_latex_formula_sympy(formula_str: str) -> str:
-    """Primary LaTeX formatter for compute formulas.
+    """Compatibility name for the former SymPy formatter.
 
-    Keep this in the shared render service so desktop previews and generated
-    LaTeX output do not grow separate formatter ownership again.  Imports stay
-    local to avoid making ordinary preview-service import do SymPy setup work.
+    The implementation now uses the validated expression-engine AST shared by
+    preview and export paths; no dynamic Python evaluation is involved.
     """
-    _reject_unsafe_formula_ast(formula_str)
-
-    import sympy as sp
-    from sympy.parsing.sympy_parser import convert_xor, parse_expr, standard_transformations
-
-    local_funcs = {
-        "sin": sp.sin,
-        "cos": sp.cos,
-        "tan": sp.tan,
-        "asin": sp.asin,
-        "acos": sp.acos,
-        "atan": sp.atan,
-        "sinh": sp.sinh,
-        "cosh": sp.cosh,
-        "tanh": sp.tanh,
-        "exp": sp.exp,
-        "log": sp.log,
-        "ln": sp.log,
-        "sqrt": sp.sqrt,
-        "abs": sp.Abs,
-        "Abs": sp.Abs,
-        "pi": sp.pi,
-        "Pi": sp.pi,
-        "e": sp.E,
-        "E": sp.E,
-    }
-    global_dict = {
-        "Symbol": sp.Symbol,
-        "Integer": sp.Integer,
-        "Float": sp.Float,
-        "Rational": sp.Rational,
-        "Add": sp.Add,
-        "Mul": sp.Mul,
-        "Pow": sp.Pow,
-        "Function": sp.Function,
-    }
-    expr = parse_expr(
-        formula_str,
-        local_dict=local_funcs,
-        global_dict=global_dict,
-        transformations=standard_transformations + (convert_xor,),
-        evaluate=False,
-    )
-    return str(sp.latex(expr, mul_symbol="dot"))
+    return expression_to_latex(formula_str, language="datalab")
 
 
 def _format_latex_formula_manual(formula_str: str) -> str:

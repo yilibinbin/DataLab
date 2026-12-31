@@ -70,6 +70,7 @@ from PySide6.QtWidgets import QMessageBox
 from datalab_core.fitting import build_fitting_request
 from datalab_core.fitting_comparison import build_fitting_comparison_request
 from data_extrapolation_latex_latest import _dual_msg
+from shared.ui_specs import get_fitting_option_help
 from fitting import (
     ImplicitModelDefinition,
     ImplicitSolveOptions,
@@ -105,6 +106,19 @@ class CustomFitConfig(TypedDict):
 class WindowFittingModelsMixin:
     def _current_parallel_config(self):
         return current_parallel_config_from_widgets(self)
+
+    def _fit_scale_errors_checked(self) -> bool:
+        checkbox = getattr(self, "fit_scale_errors_checkbox", None)
+        return bool(checkbox is not None and checkbox.isChecked())
+
+    def _show_fit_scale_errors_help(self) -> None:
+        host = cast(Any, self)
+        entry = get_fitting_option_help("scale_errors_by_reduced_chi2", "en" if host._is_en() else "zh")
+        QMessageBox.information(
+            self,
+            entry["title"] or host._tr("误差口径说明", "Error convention help"),
+            entry["content"] or host._tr("暂无详细说明。", "No detailed description available."),
+        )
 
     def _collect_custom_constants(self) -> dict[str, str]:
         host = cast(Any, self)
@@ -200,6 +214,7 @@ class WindowFittingModelsMixin:
                     precision=precision,
                     weights=weights,
                     data_sigmas=sigma_series,
+                    scale_errors_by_reduced_chi2=self._fit_scale_errors_checked(),
                 )
             substituted = self._build_substituted_expression(expr, fit_result.params)
             fit_result.details["expression"] = expr
@@ -410,6 +425,8 @@ class WindowFittingModelsMixin:
             pade_n=pade_n,
             auto_identifier=None,
             weighted=self.fit_weighted_checkbox.isChecked(),
+            scale_errors_by_reduced_chi2=self._fit_scale_errors_checked(),
+            mcmc_seed=None,
             label=label,
             is_multidim=is_multidim,
             implicit_definition=implicit_definition,
@@ -477,6 +494,7 @@ class WindowFittingModelsMixin:
                 if hasattr(self, "fit_mcmc_refine")
                 else False
             ),
+            scale_errors_by_reduced_chi2=self._fit_scale_errors_checked(),
         )
 
     def _comparison_candidates_from_text(self) -> list[dict[str, object]]:
@@ -573,6 +591,7 @@ class WindowFittingModelsMixin:
             weights=weights,
             precision_digits=precision,
             uncertainty_digits=uncertainty_digits,
+            scale_errors_by_reduced_chi2=self._fit_scale_errors_checked(),
             parallel={
                 "mode": parallel_config.mode,
                 "max_workers": parallel_config.max_workers,

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from app_desktop.formula_preview import open_formula_preview_dialog
+from app_desktop.formula_preview import open_formula_preview_dialog, preview_editor_text
 from app_desktop.theme import (
     CARD_MARGIN_H,
     CARD_MARGIN_V,
@@ -46,10 +46,7 @@ def get_table_style() -> str:
 
 
 def open_formula_preview(owner: Any, edit_widget: Any, lhs: Any = None) -> None:
-    if hasattr(edit_widget, "toPlainText"):
-        text = edit_widget.toPlainText().strip()
-    else:
-        text = edit_widget.text().strip()
+    text = preview_editor_text(edit_widget).strip()
     left_hand_side = lhs() if callable(lhs) else lhs
     open_formula_preview_dialog(owner, text, left_hand_side)
 
@@ -95,11 +92,29 @@ def make_formula_preview_button(
 def make_small_help_button() -> QPushButton:
     button = QPushButton("?")
     button.setFlat(True)
-    button.setFocusPolicy(Qt.NoFocus)
+    button.setFocusPolicy(Qt.StrongFocus)
     button.setFixedWidth(24)
+    button.setAccessibleName("帮助 / Help")
+    button.setAccessibleDescription("打开帮助 / Open help")
     return button
 
 
+def configure_help_button(
+    owner: Any,
+    button: QPushButton,
+    *,
+    name_zh: str,
+    name_en: str,
+    description_zh: str,
+    description_en: str,
+) -> QPushButton:
+    """Give a question-mark control a localized name and keyboard focus."""
+    button.setFocusPolicy(Qt.StrongFocus)
+    button.setAccessibleName(_translate_owner(owner, name_zh, name_en))
+    button.setAccessibleDescription(_translate_owner(owner, description_zh, description_en))
+    owner._register_text(button, name_zh, name_en, "setAccessibleName")
+    owner._register_text(button, description_zh, description_en, "setAccessibleDescription")
+    return button
 
 
 def make_workbench_section_card_view(
@@ -276,6 +291,7 @@ __all__ = [
     "fit_table_height_to_contents",
     "get_table_style",
     "make_formula_preview_button",
+    "configure_help_button",
     "make_small_help_button",
     "make_workbench_section_card_view",
     "open_formula_preview",

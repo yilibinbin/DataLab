@@ -97,6 +97,23 @@ def test_run_calc_preserves_requested_high_precision_in_limit(tmp_path: Path):
     digits = len(limit.replace(".", "").replace("-", "").lstrip("0"))
     assert digits > 20, f"limit truncated to ambient dps: {limit!r} ({digits} digits)"
 
+    # Counting output digits is not enough: the limit must be computed from
+    # the CSV's 60-digit terms, not from their binary64 roundings (P0-2).
+    from extrapolation_methods.accelerators import (
+        SequenceAcceleratorConfig,
+        apply_sequence_accelerator,
+    )
+    from shared.precision import precision_guard
+
+    with precision_guard(50):
+        terms = [mp.mpf(row.split(",")[1]) for row in rows[1:]]
+        reference = apply_sequence_accelerator(
+            "wynn_epsilon", terms, SequenceAcceleratorConfig(precision=50)
+        ).value
+        assert mp.almosteq(mp.mpf(limit), reference, rel_eps=mp.mpf("1e-40")), (
+            f"limit {limit!r} does not match the full-precision reference {mp.nstr(reference, 50)}"
+        )
+
 
 def test_load_batch_config_round_trips(_batch_config: Path):
     """Parse a batch YAML into a BatchConfig dataclass."""

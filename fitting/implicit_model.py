@@ -16,6 +16,8 @@ from fitting.constraints import ParameterState
 from fitting.hp_fitter import FitResult, combine_error_components
 from fitting.statistics import compute_fit_statistics
 from shared.bilingual import _dual_msg
+from shared.cancellation import check_cancelled
+from shared.fitting_uncertainty import covariance_scale_factor, error_scaling_mode, uses_known_sigma
 from shared.precision import precision_guard
 from shared.uncertainty import parse_numeric_value
 
@@ -26,6 +28,7 @@ _BranchSignature = tuple[_MpfKey, ...] | None
 _CacheKey = tuple[int, int, _BranchSignature, tuple[_MpfKey, ...], tuple[_MpfKey, ...]]
 _MAX_IMPLICIT_CACHE_ENTRIES = 10_000
 _IMPLICIT_CACHE_EVICT_BATCH = 1_000
+_OBSERVED_REWEIGHT_ITERATIONS = 8
 
 
 @dataclass(frozen=True)
@@ -200,6 +203,7 @@ def fit_observed_implicit_variable_linear_model(
     precision: int = 80,
     weights: list[mp.mpf] | None = None,
     data_sigmas: list[mp.mpf | None] | None = None,
+    scale_errors_by_reduced_chi2: bool = False,
 ) -> FitResult:
     """Fit an implicit-variable target through a direct linear least-squares path.
 
@@ -281,15 +285,42 @@ def fit_observed_implicit_variable_linear_model(
             basis_rows.append(row)
 
         _assert_linear_in_free_params(definition, parameter_state, variable_data, targets, offsets, basis_rows)
-        return _solve_observed_linear_least_squares(
-            definition=definition,
-            parameter_state=parameter_state,
-            targets=targets,
-            offsets=offsets,
-            basis_rows=basis_rows,
-            weights=weight_vec,
-            data_sigmas=data_sigmas,
+        if weight_vec is None:
+            return _solve_observed_linear_least_squares(
+                definition=definition, parameter_state=parameter_state, targets=targets,
+                offsets=offsets, basis_rows=basis_rows, weights=None, data_sigmas=data_sigmas,
+                scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
+            )
+        implicit_name = definition.implicit_variable
+        effective_weights = weight_vec
+        for _ in range(_OBSERVED_REWEIGHT_ITERATIONS):
+            check_cancelled()
+            result = _solve_observed_linear_least_squares(
+                definition=definition, parameter_state=parameter_state, targets=targets,
+                offsets=offsets, basis_rows=basis_rows, weights=effective_weights,
+                data_sigmas=data_sigmas, scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
+            )
+            transformed: list[mp.mpf] = []
+            for row_index, target in enumerate(targets):
+                scope = _observed_scope_for(definition, variable_data, targets, row_index)
+                slope = mp.diff(lambda u: _eval_equation_with_params(
+                    definition, {**scope, implicit_name: u}, result.params
+                ), target) - 1
+                if slope == 0:
+                    raise ValueError(_dual_msg("隐式残差无法传播目标不确定度。", "Cannot propagate target uncertainty through the implicit residual."))
+                transformed.append(weight_vec[row_index] / (slope * slope))
+            if all(mp.almosteq(old, new, rel_eps=mp.sqrt(mp.eps)) for old, new in zip(effective_weights, transformed)):
+                return result
+            effective_weights = transformed
+        result = _solve_observed_linear_least_squares(
+            definition=definition, parameter_state=parameter_state, targets=targets,
+            offsets=offsets, basis_rows=basis_rows, weights=effective_weights,
+            data_sigmas=data_sigmas, scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
         )
+        result.details["diagnostic_warnings"] = [_dual_msg(  # the linear solve sets no other diagnostics
+            "隐式残差权重的重加权迭代未收敛，参数误差按最后一轮权重计算。",
+            "Implicit residual reweighting did not converge; parameter errors use the last weights.")]
+        return result
 
 
 def default_implicit_template() -> ImplicitModelDefinition:
@@ -730,6 +761,7 @@ def _solve_observed_linear_least_squares(
     basis_rows: list[list[mp.mpf]],
     weights: list[mp.mpf] | None,
     data_sigmas: list[mp.mpf | None] | None,
+    scale_errors_by_reduced_chi2: bool = False,
 ) -> FitResult:
     row_count = len(targets)
     free_params = list(parameter_state.free_params)
@@ -768,18 +800,24 @@ def _solve_observed_linear_least_squares(
         for i in range(row_count)
     ]
     residuals = [fitted_curve[i] - targets[i] for i in range(row_count)]
+    error_scaling = error_scaling_mode(
+        weighted=bool(weights),
+        scale_errors_by_reduced_chi2=scale_errors_by_reduced_chi2,
+    )
     statistics = compute_fit_statistics(
         targets,
         residuals,
         weights,
         free_param_count=col_count,
+        known_sigma=uses_known_sigma(error_scaling),
     )
 
     covariance, stat_errors, cov_warning = _linear_covariance(
         design=design,
         free_params=free_params,
         chi2=statistics.chi2,
-        dof=statistics.dof if statistics.dof > 0 else 1,
+        dof=statistics.dof,
+        error_scaling=error_scaling,
     )
     for name in definition.parameters:
         stat_errors.setdefault(name, mp.mpf("0"))
@@ -790,6 +828,7 @@ def _solve_observed_linear_least_squares(
         "dof": int(statistics.dof),
         "covariance_parameters": list(free_params),
         "implicit_fast_path": "observed_implicit_linear",
+        "error_scaling": error_scaling,
     }
     if weights:
         details["weighted"] = True
@@ -831,6 +870,7 @@ def _linear_covariance(
     free_params: list[str],
     chi2: mp.mpf,
     dof: int,
+    error_scaling: str,
 ) -> tuple[list[list[mp.mpf]], dict[str, mp.mpf], str | None]:
     col_count = len(free_params)
     try:
@@ -841,7 +881,7 @@ def _linear_covariance(
             {name: mp.nan for name in free_params},
             "协方差矩阵奇异，参数不确定度不可用。 / Covariance matrix is singular; parameter uncertainties unavailable.",
         )
-    sigma2 = chi2 / dof if dof > 0 else mp.nan
+    sigma2 = covariance_scale_factor(error_scaling, chi2, dof)
     covariance = [[inv[i, j] * sigma2 for j in range(col_count)] for i in range(col_count)]
     errors = {
         name: (

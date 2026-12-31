@@ -890,6 +890,7 @@ class ExtrapolationWindow(
             "caption_checkbox",
             "fit_weighted_checkbox",
             "fit_mcmc_refine",
+            "fit_scale_errors_checkbox",
             "custom_constraints_checkbox",
             "implicit_constraints_checkbox",
             "stats_sample_checkbox",
@@ -2254,7 +2255,13 @@ class ExtrapolationWindow(
         if hasattr(self, "result_edit"):
             self.result_edit.setStyleSheet(result_style(dark=new_dark))
         if hasattr(self, "_latex_highlighter"):
-            self._latex_highlighter.refresh_theme()
+            # Re-highlighting re-formats the document, which emits textChanged;
+            # a colour refresh is not an edit and must not mark the workspace dirty.
+            previous_blocked = self.latex_edit.blockSignals(True)
+            try:
+                self._latex_highlighter.refresh_theme()
+            finally:
+                self.latex_edit.blockSignals(previous_blocked)
         toolbar_qss = workbench_toolbar_style(dark=new_dark)
         region_qss = workbench_region_style(dark=new_dark)
         if hasattr(self, "workbench_root"):
@@ -2275,18 +2282,24 @@ class ExtrapolationWindow(
             self.refresh_workbench_variable_panel()
         # Re-apply theme-dependent styles that are otherwise set once at construction, so a live
         # light↔dark toggle updates them too (Codex review P2/P3):
-        # - the formula rendered-preview surface (restyled inside refresh_workbench_formula_panel);
-        # - the input_data_tabs rounded chrome.
-        if hasattr(self, "refresh_workbench_formula_panel"):
+        # - the formula rendered-preview surface (restyle directly if unpopulated);
+        # - the input_data_tabs rounded chrome;
+        # - the constants editor's button colors.
+        if getattr(self, "_workbench_formula_populated", False) and hasattr(
+            self, "refresh_workbench_formula_panel"
+        ):
             self.refresh_workbench_formula_panel()
+        else:
+            preview_label = getattr(self, "workbench_formula_preview_label", None)
+            if preview_label is not None:
+                from app_desktop.theme import formula_inline_preview_style
+
+                preview_label.setStyleSheet(formula_inline_preview_style(dark=new_dark))
         input_tabs = getattr(self, "input_data_tabs", None)
         if input_tabs is not None:
             from app_desktop.theme import input_data_tabs_style
 
             input_tabs.setStyleSheet(input_data_tabs_style(dark=new_dark))
-        # The constants editor's style (incl. theme-varying button colors) is set once at
-        # construction/embedding — refresh it too so its buttons follow a live theme toggle
-        # (same class as the formula-preview/tabs stale-style fix, Claude self-review C-G).
         constants_editor = getattr(self, "input_constants_editor", None)
         if constants_editor is not None and hasattr(constants_editor, "refresh_theme_style"):
             constants_editor.refresh_theme_style()
@@ -3447,22 +3460,23 @@ class ExtrapolationWindow(
             event.ignore()
             return
 
-        if self._has_running_worker():
+        if self._has_running_task():
             reply = QMessageBox.question(
                 self,
                 self._tr("确认退出", "Confirm Exit"),
                 self._tr(
-                    "有任务正在运行。确定要退出吗？\n正在运行的任务将被停止。",
-                    "A task is currently running. Are you sure you want to exit?\nThe running task will be stopped."
+                    "有任务或更新正在运行。确定要退出吗？\n运行中的计算将停止，更新任务将取消并等待。",
+                    "A task or update is running. Are you sure you want to exit?\nCalculations will stop; update tasks will be cancelled and awaited."
                 ),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No
             )
             if reply == QMessageBox.StandardButton.Yes:
-                # Stop all running workers
                 self._stop_current_worker()
+                update_controller = getattr(self, "_update_controller", None)
+                if update_controller is not None:
+                    update_controller.cancel_and_wait(2000)
 
-                # Wait a short time for workers to stop gracefully
                 max_wait_ms = 2000
                 while self._has_running_worker() and max_wait_ms > 0:
                     QApplication.processEvents()
@@ -3477,7 +3491,7 @@ class ExtrapolationWindow(
                         latex_worker.wait(100)
                     max_wait_ms -= 100
 
-                # Force terminate if still running
+                # Calculation workers retain their existing bounded shutdown behavior.
                 if self._calc_worker and self._calc_worker.isRunning():
                     self._calc_worker.terminate()
                     self._calc_worker.wait()

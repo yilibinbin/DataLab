@@ -14,7 +14,7 @@
   </div>
 </section>
 
-<form class="panel" method="post" enctype="multipart/form-data" novalidate>
+<form class="panel" method="post" data-stream-endpoint="/api/run/fit" enctype="multipart/form-data" novalidate>
   <!-- CSRF Protection -->
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <!-- 第一行：数据输入 -->
@@ -70,7 +70,13 @@
           <input type="checkbox" name="fit_mcmc_refine" value="1" {% if fit_mcmc_refine %}checked{% endif %}>
           <span data-i18n="fit.mcmcRefineCheckbox">MCMC 精修（多项式/反幂）</span>
         </label>
+        <label class="checkbox inline" data-i18n-title="fit.scaleErrorsTooltip" title="仅对加权拟合有效。默认把 σ 当作已知绝对误差（协方差 (JᵀWJ)⁻¹）；勾选后再乘以 χ²/dof。">
+          <input type="checkbox" id="fit_scale_errors" name="fit_scale_errors" value="1" {% if request.form.get('fit_scale_errors') %}checked{% endif %}>
+          <span data-i18n="fit.scaleErrorsCheckbox">按 √χ²_red 缩放参数误差</span>
+        </label>
+        <button type="button" class="help-btn" id="fit_scale_errors_help_btn" data-help-section="fitting_options" data-help-key="scale_errors_by_reduced_chi2" data-i18n-title="fit.scaleErrorsHelpBtn" data-i18n-aria="fit.scaleErrorsHelpBtn" title="误差口径说明" aria-label="误差口径说明" aria-controls="fit_scale_errors_help" aria-expanded="false">?</button>
       </div>
+      <div class="hint" id="fit_scale_errors_help" style="white-space: pre-wrap;" hidden></div>
       <label class="field-label" for="fit_mode" data-i18n="fit.modeLabel">拟合模式</label>
       {% set mode = fit_mode or 'polynomial' %}
       <select id="fit_mode" name="fit_mode">
@@ -186,7 +192,7 @@
           <span data-i18n="checkbox.useDcolumn">使用 dcolumn 对齐数值</span>
         </label>
         <div class="inline-field">
-          <span class="inline-label" data-i18n="extrap.groupSizeLabel">分组位数</span>
+          <label class="inline-label" for="fit_latex_group_size" data-i18n="extrap.groupSizeLabel">分组位数</label>
           <input
             id="fit_latex_group_size"
             name="fit_latex_group_size"
@@ -205,6 +211,7 @@
           <input type="checkbox" name="fit_use_caption" value="1" {% if use_caption_checked %}checked{% endif %} data-caption-checkbox>
           <span data-i18n="checkbox.useCaption">使用标题</span>
         </label>
+        <label class="visually-hidden" for="fit_caption" data-i18n="label.tableCaption">表格标题</label>
         <input
           id="fit_caption"
           name="fit_caption"
@@ -463,11 +470,11 @@
   <div class="latex-block">
     <div class="label" data-i18n="label.latexTable">LaTeX 表格</div>
     <div class="muted" data-i18n="fit.latexCopyHint">可直接复制到 .tex。</div>
-    <div class="md-output"><pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" onclick="var btn=this;navigator.clipboard.writeText(btn.parentElement.querySelector('code').textContent).then(function(){var orig=btn.textContent;btn.textContent='✓';setTimeout(function(){btn.textContent=orig},1500)}).catch(function(e){console.warn('Clipboard failed:',e)})">复制</button><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
+    <div class="md-output"><pre><button type="button" class="copy-btn" data-i18n="btn.copyCode" onclick="window.DataLabFeedback && window.DataLabFeedback.copyCode(this)">复制</button><code class="lang-latex">{{ result.latex_text }}</code></pre></div>
     {% if result.pdf_b64 %}
       <a class="download" href="data:application/pdf;base64,{{ result.pdf_b64 }}" download="fitting_results.pdf" data-i18n="btn.downloadPDF">下载 PDF</a>
       <div class="pdf-view" data-pdf="{{ result.pdf_b64 }}">
-        <iframe class="pdf-frame" width="100%" height="500" frameborder="0"></iframe>
+        <iframe class="pdf-frame" title="PDF 预览" data-i18n-title="label.pdfPreviewTitle" width="100%" height="500" frameborder="0"></iframe>
         <div class="pdf-fallback" data-i18n="label.pdfFallback">若浏览器未内嵌显示，请点击上方"下载 PDF"在系统查看。</div>
       </div>
     {% endif %}
@@ -506,6 +513,7 @@
         frame.src = url + '#toolbar=0&navpanes=0';
       } catch (e) {
         console.warn('PDF embed failed:', e);
+        if (window.DataLabFeedback) window.DataLabFeedback.pdfPreviewFailed(container);
       }
     });
 
@@ -519,6 +527,41 @@
     if (fitModeSelect) {
       fitModeSelect.addEventListener('change', (e) => toggleFitBlocks(e.target.value));
       toggleFitBlocks(fitModeSelect.value || '{{ fit_mode or "polynomial" }}');
+    }
+
+    // The √χ²_red scaling option only applies to weighted fits.
+    const fitWeightedBox = document.querySelector('input[name="fit_weighted"]');
+    const fitScaleErrorsBox = document.getElementById('fit_scale_errors');
+    function syncScaleErrorsEnabled() {
+      if (fitWeightedBox && fitScaleErrorsBox) fitScaleErrorsBox.disabled = !fitWeightedBox.checked;
+    }
+    if (fitWeightedBox) fitWeightedBox.addEventListener('change', syncScaleErrorsEnabled);
+    syncScaleErrorsEnabled();
+
+    // Help text comes from shared/help_specs.json via /api/help_specs (same source as desktop).
+    const fitScaleHelpBtn = document.getElementById('fit_scale_errors_help_btn');
+    const fitScaleHelpBox = document.getElementById('fit_scale_errors_help');
+    if (fitScaleHelpBtn && fitScaleHelpBox) {
+      fitScaleHelpBtn.addEventListener('click', async () => {
+        if (!fitScaleHelpBox.hidden) {
+          fitScaleHelpBox.hidden = true;
+          fitScaleHelpBtn.setAttribute('aria-expanded', 'false');
+          return;
+        }
+        const lang = (window.i18nModule && window.i18nModule.getLang) ? window.i18nModule.getLang() : 'zh';
+        let content = '';
+        try {
+          const response = await fetch(`/api/help_specs?lang=${encodeURIComponent(lang)}`);
+          const data = response.ok ? await response.json() : {};
+          const section = (data && data[fitScaleHelpBtn.dataset.helpSection]) || {};
+          content = (section[fitScaleHelpBtn.dataset.helpKey] || {}).content || '';
+        } catch (e) {
+          console.warn('Help load failed:', e);
+        }
+        fitScaleHelpBox.textContent = content;
+        fitScaleHelpBox.hidden = !content;
+        fitScaleHelpBtn.setAttribute('aria-expanded', content ? 'true' : 'false');
+      });
     }
 
     const fitCsvBtn = document.getElementById('fit-csv-download-btn');

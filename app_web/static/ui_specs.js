@@ -13,14 +13,21 @@
  */
 
 // Global state
-let uiSpecs = null;
-let uiSpecsCache = null;    // { lang, data } in-memory cache
-let helpSpecsCache = null;  // Cache help specs to avoid repeated fetching
-let isInitialized = false;  // Prevent duplicate initialization
+var uiSpecs = null;
+var uiSpecsCache = null;    // { lang, data } in-memory cache
+var helpSpecsCache = null;  // Cache help specs to avoid repeated fetching
+var isInitialized = false;  // Prevent duplicate initialization
 
 // Cache versions (bump to invalidate localStorage)
-const UI_SPECS_CACHE_VERSION = '2025-12-13.1';
-const HELP_SPECS_CACHE_VERSION = '2025-12-15.1';
+var UI_SPECS_CACHE_VERSION = '2025-12-13.1';
+var HELP_SPECS_CACHE_VERSION = '2025-12-15.1';
+
+// Methods whose parameter panels are server-rendered in the template.
+var TEMPLATE_PANEL_METHODS = new Set(['power_law', 'custom']);
+
+var UI_SPECS_ERROR_KEY = 'errors.ui_specs_load_failed';
+var UI_SPECS_ERROR_FALLBACK = '界面参数加载失败：方法参数与帮助可能不可用，请刷新页面重试。 / '
+    + 'Failed to load UI parameters: method options and help may be unavailable. Please reload the page.';
 
 function _debugPerfEnabled() {
     try {
@@ -90,7 +97,7 @@ function _getServerFormValue(name) {
 }
 
 // Initialize on page load (only once)
-document.addEventListener('DOMContentLoaded', async function() {
+async function initUiSpecs() {
     if (isInitialized) {
         console.log('[UI Specs] Already initialized, skipping...');
         return;
@@ -123,17 +130,67 @@ document.addEventListener('DOMContentLoaded', async function() {
                 // Render current method dynamic panel once specs are ready
                 onMethodChange();
             } catch (error) {
-                console.error('[UI Specs] Deferred initialization failed:', error);
+                showUiSpecsInitError(error);
             }
         });
 
         isInitialized = true;
         console.log('[UI Specs] Initialization complete');
     } catch (error) {
-        console.error('[UI Specs] Initialization failed:', error);
-        // Fall back to existing hardcoded UI
+        // The template blocks keep working; tell the user the dynamic part did not.
+        showUiSpecsInitError(error);
     }
-});
+}
+
+/**
+ * Report a UI-spec initialization failure on the page (translated through
+ * i18n, bilingual fallback) in addition to the console, so it is never silent.
+ */
+function showUiSpecsInitError(error) {
+    console.error('[UI Specs] Initialization failed:', error);
+    const methodSelect = document.getElementById('method');
+    if (!methodSelect || !methodSelect.parentNode) return;
+
+    let notice = document.getElementById('ui-specs-error');
+    if (!notice) {
+        notice = document.createElement('div');
+        notice.id = 'ui-specs-error';
+        notice.className = 'flash error';
+        notice.setAttribute('role', 'alert');
+        notice.setAttribute('data-i18n', UI_SPECS_ERROR_KEY);
+        const container = document.getElementById('dynamic-params-container');
+        if (container && container.parentNode) {
+            container.parentNode.insertBefore(notice, container);
+        } else {
+            methodSelect.parentNode.insertBefore(notice, methodSelect.nextSibling);
+        }
+    }
+    const i18n = window.i18nModule;
+    const translated = i18n && typeof i18n.t === 'function' ? i18n.t(UI_SPECS_ERROR_KEY) : '';
+    notice.textContent = translated && translated !== UI_SPECS_ERROR_KEY ? translated : UI_SPECS_ERROR_FALLBACK;
+}
+
+function clearUiSpecsInitError() {
+    const notice = document.getElementById('ui-specs-error');
+    if (notice && notice.parentNode) notice.parentNode.removeChild(notice);
+}
+
+/**
+ * Pure: whether a template block (data-methods="a, b") belongs to methodKey.
+ */
+function blockShowsForMethod(methodsAttr, methodKey) {
+    return String(methodsAttr || '').split(',').map((m) => m.trim()).includes(methodKey);
+}
+
+/**
+ * Pure: the shared parameter specs rendered dynamically for a method
+ * (template-rendered methods get none).
+ */
+function dynamicParamSpecs(specs, methodKey) {
+    if (TEMPLATE_PANEL_METHODS.has(methodKey)) return [];
+    const params = specs && specs.param_specs ? specs.param_specs[methodKey] : null;
+    return Array.isArray(params) ? params : [];
+}
 
 /**
  * Load UI specifications from backend API
@@ -254,9 +311,8 @@ function onMethodChange() {
     });
 
     // Show legacy blocks that match
-    document.querySelectorAll(`[data-methods*="${selectedMethod}"]`).forEach(block => {
-        const methods = (block.dataset.methods || '').split(',').map(m => m.trim());
-        if (methods.includes(selectedMethod)) {
+    document.querySelectorAll('[data-methods]').forEach(block => {
+        if (blockShowsForMethod(block.dataset.methods, selectedMethod)) {
             block.style.display = 'block';
         }
     });
@@ -300,22 +356,16 @@ function renderParameterPanel(methodKey) {
 
     _perfMark(`ui-specs:params:${methodKey}:start`);
 
-    // Avoid duplicating legacy panels that already exist in templates.
-    const skipDynamic = new Set(['power_law', 'custom']);
-    if (skipDynamic.has(methodKey)) {
-        container.innerHTML = '';
-        _perfMark(`ui-specs:params:${methodKey}:end`);
-        _perfMeasure(`ui-specs:params:${methodKey}`, `ui-specs:params:${methodKey}:start`, `ui-specs:params:${methodKey}:end`);
-        return;
-    }
-
-    const params = uiSpecs.param_specs[methodKey];
+    // Template-rendered methods (power_law, custom) get no duplicate panel.
+    const params = dynamicParamSpecs(uiSpecs, methodKey);
 
     // Clear existing content
     container.innerHTML = '';
 
-    if (!params || params.length === 0) {
-        console.log('[UI Specs] No parameters for method:', methodKey);
+    if (params.length === 0) {
+        console.log('[UI Specs] No dynamic parameters for method:', methodKey);
+        _perfMark(`ui-specs:params:${methodKey}:end`);
+        _perfMeasure(`ui-specs:params:${methodKey}`, `ui-specs:params:${methodKey}:start`, `ui-specs:params:${methodKey}:end`);
         return;
     }
 
@@ -659,6 +709,7 @@ async function showMethodHelp() {
  * Show modal dialog
  */
 function showModal(title, content) {
+    const previousActiveElement = document.activeElement;
     // Create modal if it doesn't exist
     let modal = document.getElementById('help-modal');
 
@@ -666,9 +717,12 @@ function showModal(title, content) {
         modal = document.createElement('div');
         modal.id = 'help-modal';
         modal.className = 'modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'modal-title');
         modal.innerHTML = `
             <div class="modal-content">
-                <span class="modal-close">&times;</span>
+                <button type="button" class="modal-close" data-i18n-aria="help.close">&times;</button>
                 <h2 id="modal-title"></h2>
                 <div id="modal-body"></div>
             </div>
@@ -676,16 +730,42 @@ function showModal(title, content) {
         document.body.appendChild(modal);
 
         // Close button
-        modal.querySelector('.modal-close').onclick = () => {
+        modal._previousActiveElement = null;
+        modal._close = () => {
             modal.style.display = 'none';
+            if (modal._previousActiveElement && typeof modal._previousActiveElement.focus === 'function') {
+                modal._previousActiveElement.focus();
+            }
         };
+        modal.querySelector('.modal-close').onclick = modal._close;
 
         // Click outside to close
         modal.onclick = (e) => {
             if (e.target === modal) {
-                modal.style.display = 'none';
+                modal._close();
             }
         };
+        modal.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                modal._close();
+                return;
+            }
+            if (event.key !== 'Tab') return;
+            const focusable = Array.from(modal.querySelectorAll(
+                'button, [href], input, select, textarea, [tabindex]'
+            )).filter(el => !el.disabled && !el.hidden && el.tabIndex >= 0);
+            if (!focusable.length) return;
+            const current = document.activeElement;
+            const index = focusable.indexOf(current);
+            if (event.shiftKey && index <= 0) {
+                event.preventDefault();
+                focusable[focusable.length - 1].focus();
+            } else if (!event.shiftKey && (index < 0 || index === focusable.length - 1)) {
+                event.preventDefault();
+                focusable[0].focus();
+            }
+        });
     }
 
     // Set content
@@ -703,7 +783,11 @@ function showModal(title, content) {
     bodyDiv.appendChild(pre);
 
     // Show modal
+    if (window.i18nModule) window.i18nModule.applyI18n(modal);
+    modal._previousActiveElement = previousActiveElement;
     modal.style.display = 'block';
+    const closeButton = modal.querySelector('.modal-close');
+    if (closeButton && typeof closeButton.focus === 'function') closeButton.focus();
 }
 
 /**
@@ -757,10 +841,11 @@ async function onLanguageChange(newLang) {
     // Reload UI specs in new language and rerender dynamic panel
     try {
         await loadUISpecs();
+        clearUiSpecsInitError();
         addMethodHelpButton();
         onMethodChange();
     } catch (error) {
-        console.error('[UI Specs] Failed to reload on language change:', error);
+        showUiSpecsInitError(error);
     }
 }
 
@@ -779,3 +864,11 @@ window.uiSpecsModule = {
         console.log('[UI Specs] Cache cleared');
     }
 };
+
+// Deferred scripts run after parsing, before DOMContentLoaded; if this file is
+// ever executed later than that, initialize immediately instead of never.
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initUiSpecs);
+} else {
+    initUiSpecs();
+}

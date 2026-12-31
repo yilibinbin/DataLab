@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 from flask import Blueprint, flash, make_response, redirect, render_template, request, url_for
@@ -22,6 +23,8 @@ DOCS_PAGES: list[dict[str, object]] = [
     {"slug": "fitting", "title": {"zh": "拟合", "en": "Fitting"}},
     {"slug": "statistics", "title": {"zh": "统计平均", "en": "Statistics"}},
     {"slug": "export", "title": {"zh": "导出与排版", "en": "Export & Typesetting"}},
+    {"slug": "collaboration", "title": {"zh": "实时协作", "en": "Collaboration"}},
+    {"slug": "capabilities", "title": {"zh": "能力矩阵", "en": "Capability Matrix"}},
     {"slug": "deploy", "title": {"zh": "部署与配置", "en": "Deployment"}},
     {"slug": "faq", "title": {"zh": "常见问题", "en": "FAQ"}},
     {"slug": "roadmap", "title": {"zh": "开发路线图", "en": "Roadmap"}},
@@ -118,10 +121,13 @@ def docs_page(page: str):
         return maybe_persist_lang_cookie(resp, lang)
 
     md_filename = f"{page}.{lang}.md"
-    docs_dir = ROOT / "docs" / "web"
-    md_path = docs_dir / md_filename
+    docs_dirs = [
+        ROOT / "docs" / "web",
+        Path(sys.prefix) / "share" / "datalab" / "docs" / "web",
+    ]
+    md_path = next((directory / md_filename for directory in docs_dirs if (directory / md_filename).is_file()), None)
 
-    if not md_path.exists():
+    if md_path is None:
         if lang == "en":
             content = (
                 "<h2>This page is not available in English yet.</h2>"

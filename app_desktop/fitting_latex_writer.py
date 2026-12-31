@@ -19,6 +19,7 @@ from data_extrapolation_latex_latest import (
 from datalab_latex.sisetup_block import build_sisetup_block
 from fitting.diagnostic_formatting import build_fitting_diagnostic_latex_entries
 from fitting.hp_fitter import FitResult
+from shared.fitting_uncertainty import ERROR_SCALING_NOTE_LATEX, errors_scaled_by_reduced_chi2
 from shared.unit_annotations import unit_annotation_text, unit_annotations_for_labels
 
 
@@ -315,6 +316,8 @@ def build_fit_latex_block(
         )
     if solver_details:
         lines.append("\\\\ ".join(solver_details))
+    if errors_scaled_by_reduced_chi2(fit_result.details):
+        lines.extend(["", ERROR_SCALING_NOTE_LATEX])
     lines.extend(diagnostic_warning_lines)
 
     value_cells = [val for _, val, _unit in table_rows]

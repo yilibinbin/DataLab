@@ -97,6 +97,16 @@ def make_toolbar_button(
     return button
 
 
+def set_toolbar_run_state(owner: object, *, running: bool) -> None:
+    """Enable toolbar Run only when idle and toolbar Stop only while a calculation runs."""
+    run_button = getattr(owner, "workbench_run_button", None)
+    if run_button is not None:
+        run_button.setEnabled(not running)
+    stop_button = getattr(owner, "workbench_stop_button", None)
+    if stop_button is not None:
+        stop_button.setEnabled(running)
+
+
 def build_workbench_toolbar(owner: object) -> QWidget:
     dynamic_owner = _dynamic_owner(owner)
     toolbar = QFrame()
@@ -189,8 +199,7 @@ def build_workbench_toolbar(owner: object) -> QWidget:
         "Run",
         "workbench_run_button",
         QStyle.StandardPixmap.SP_MediaPlay,
-        "run_extrapolation",
-        "run_calculation",
+        "_start_calculation_if_idle",
         tooltip_zh="运行当前配置的计算。",
         tooltip_en="Run the calculation with the current configuration.",
     )
@@ -200,7 +209,6 @@ def build_workbench_toolbar(owner: object) -> QWidget:
         "Stop",
         "workbench_stop_button",
         QStyle.StandardPixmap.SP_MediaStop,
-        "stop_calculation",
         "_stop_current_worker",
         tooltip_zh="停止正在运行的计算。",
         tooltip_en="Stop the running calculation.",
@@ -215,6 +223,7 @@ def build_workbench_toolbar(owner: object) -> QWidget:
     dynamic_owner.workbench_stop_button.setEnabled(False)
     layout.addWidget(dynamic_owner.workbench_run_button)
     layout.addWidget(dynamic_owner.workbench_stop_button)
+    set_toolbar_run_state(owner, running=False)
 
     # 计算 options button. Opens a resizable, non-modal QDialog window — see
     # app_desktop.options_dialogs. Only the button lives here; panels.py builds the dialog
@@ -266,7 +275,6 @@ def build_workbench_toolbar(owner: object) -> QWidget:
         "Docs",
         "docs_button",
         QStyle.StandardPixmap.SP_MessageBoxQuestion,
-        "_open_docs",
         "_show_docs",
         tooltip_zh="打开离线桌面帮助文档。",
         tooltip_en="Open the offline desktop documentation.",
@@ -277,7 +285,6 @@ def build_workbench_toolbar(owner: object) -> QWidget:
         "Updates",
         "check_updates_button",
         QStyle.StandardPixmap.SP_BrowserReload,
-        "check_for_updates",
         "_check_for_updates",
         tooltip_zh="检查 GitHub 发布页上的新版本。",
         tooltip_en="Check GitHub releases for a newer version.",

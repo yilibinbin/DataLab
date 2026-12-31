@@ -203,7 +203,6 @@ def compute_statistics(
         weights: list[tuple[mp.mpf, mp.mpf]] = []
         consistency_terms: list[tuple[mp.mpf, mp.mpf]] = []
         used_values: list[mp.mpf] = []
-        epsilon = mp.power(10, -max(8, mp.dps // 2))
         for value, sigma in zip(values_mp, sigmas_norm):
             if sigma is None:
                 dropped += 1
@@ -222,7 +221,7 @@ def compute_statistics(
                         "Negative uncertainty encountered; data invalid.",
                     )
                 )
-            if mp.fabs(sigma) <= epsilon:
+            if sigma == 0:
                 zero_sigma_values.append(mp.mpf(value))
                 continue
             value_mp = mp.mpf(value)
@@ -336,7 +335,12 @@ def compute_statistics(
                         warning_codes.append("weighted_dof")
                         dof = mp.mpf("0")
                     else:
-                        dof = W - (W2 / W)
+                        prior_weight = mp.mpf("0")
+                        pairwise_weight_products: list[mp.mpf] = []
+                        for _, weight in weights:
+                            pairwise_weight_products.append(weight * prior_weight)
+                            prior_weight = mp.fsum((prior_weight, weight))
+                        dof = 2 * mp.fsum(pairwise_weight_products) / W
                     denom = dof if dof > 0 else W
                     if dof <= 0:
                         warnings_list.append(

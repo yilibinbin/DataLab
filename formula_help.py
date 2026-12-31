@@ -58,13 +58,13 @@ def _candidate_help_specs_paths() -> list[Path]:
     return unique_paths
 
 
-def _substitute_placeholders(value: object) -> object:
+def substitute_help_placeholders(value: object) -> object:
     if isinstance(value, str):
         return value.replace("{{DEFAULT_THREE_POINT_FORMULA}}", DEFAULT_THREE_POINT_FORMULA)
     if isinstance(value, dict):
-        return {key: _substitute_placeholders(item) for key, item in value.items()}
+        return {key: substitute_help_placeholders(item) for key, item in value.items()}
     if isinstance(value, list):
-        return [_substitute_placeholders(item) for item in value]
+        return [substitute_help_placeholders(item) for item in value]
     return value
 
 
@@ -100,7 +100,7 @@ def _formula_help_block(lang: str) -> dict[str, Any]:
     block = _as_dict(formula_help.get(normalized_lang))
     if not block and normalized_lang != "zh":
         block = _as_dict(formula_help.get("zh"))
-    return _as_dict(_substitute_placeholders(block))
+    return _as_dict(substitute_help_placeholders(block))
 
 
 def _method_block(method_key: str, lang: str) -> dict[str, Any]:
@@ -111,7 +111,7 @@ def _method_block(method_key: str, lang: str) -> dict[str, Any]:
     block = _as_dict(method.get(normalized_lang))
     if not block and normalized_lang != "zh":
         block = _as_dict(method.get("zh"))
-    return _as_dict(_substitute_placeholders(block))
+    return _as_dict(substitute_help_placeholders(block))
 
 
 def _method_parameters(method_key: str) -> list[dict[str, object]]:
@@ -144,8 +144,8 @@ def _build_extrapolation_methods() -> dict[str, dict[str, object]]:
         if not isinstance(method_key, str):
             continue
         method = _as_dict(method_value)
-        zh = _as_dict(_substitute_placeholders(_as_dict(method.get("zh"))))
-        en = _as_dict(_substitute_placeholders(_as_dict(method.get("en"))))
+        zh = _as_dict(substitute_help_placeholders(_as_dict(method.get("zh"))))
+        en = _as_dict(substitute_help_placeholders(_as_dict(method.get("en"))))
         compatibility[method_key] = {
             "name_zh": str(zh.get("name", method_key)),
             "name_en": str(en.get("name", method_key)),
@@ -192,3 +192,12 @@ def get_method_name(method_key: str, lang: str = "zh") -> str:
 def get_method_parameters(method_key: str) -> list[dict[str, object]]:
     """Get parameter definitions for a method."""
     return _method_parameters(method_key)
+
+
+def get_fitting_option_help(option_key: str, lang: str = "zh") -> dict[str, str]:
+    """Get the localized ``{"title", "content"}`` help of a fitting option."""
+    specs = _load_help_specs()
+    option = _as_dict(_as_dict(specs.get("fitting_options")).get(option_key))
+    normalized_lang = _normalize_lang(lang)
+    block = _as_dict(option.get(normalized_lang)) or _as_dict(option.get("zh"))
+    return {"title": str(block.get("title", "")), "content": str(block.get("content", ""))}
