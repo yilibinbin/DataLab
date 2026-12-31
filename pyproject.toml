@@ -89,6 +89,7 @@ test = [
     "pytest>=8.0",
     "pytest-qt>=4.4.0",
     "pytest-cov>=5.0.0",
+    "pytest-timeout>=2.3",
 ]
 
 # Benchmarks (Phase 4 #24). Kept separate so benchmark collection
@@ -177,6 +178,7 @@ addopts = [
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
     "benchmark: marks tests as benchmarks",
+    "timeout: per-test timeout guard (enforced by pytest-timeout)",
 ]
 
 # ------------------------------------------------------------------
